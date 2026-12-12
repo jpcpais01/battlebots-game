@@ -1,0 +1,49 @@
+extends SceneTree
+# Run with a graphical renderer and VSync off. Compare the same frames, viewport,
+# renderer and machine after shader warm-up. No player save is modified.
+var game
+
+
+func _initialize():
+	game = preload("res://main.tscn").instantiate()
+	root.add_child(game)
+	run.call_deferred()
+
+
+func run():
+	game.set_process(false)
+	game.audio.enabled = false
+	game.parts = [0, 0, 0, 0, 0, 0]
+	game.paint = 0
+	game.rebuild()
+	for scene in ["garage", "octagon"]:
+		if scene == "octagon":
+			seed(3)
+			game.start("quick")
+		var times = []
+		var count = 0.
+		var verts = 0.
+		for i in 64:
+			var start = Time.get_ticks_usec()
+			game._process(1. / 30.)
+			await process_frame
+			await RenderingServer.frame_post_draw
+			if i >= 16:
+				times.append((Time.get_ticks_usec() - start) * .001)
+				count += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+				verts += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+		times.sort()
+		print(
+			scene,
+			" viewport ",
+			root.size,
+			" median ",
+			times[24],
+			" ms / p90 ",
+			times[43],
+			" ms / calls ",
+			round(count / 48.),
+			" / primitives ",
+			round(verts / 48.)
+		)
+	quit()

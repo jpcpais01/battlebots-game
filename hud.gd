@@ -66,8 +66,9 @@ func gradient_sides():
 	var edge = Color("030911f8")
 	var clear = Color("03091100")
 	fade(0, 0, w * .352, h, edge, clear)
-	fade(w, 0, -w * .352, h, edge, clear)
-	fade(w, 0, -w * .295, h, edge, clear)
+	var knee = Color("030911ae")
+	fade(w, 0, -w * .16, h, edge, knee)
+	fade(w * .84, 0, -w * .192, h, knee, clear)
 	fade(0, 0, w, 118, Color("020814ed"), clear, true)
 	fade(0, h, w, -110, Color("040916a5"), clear, true)
 

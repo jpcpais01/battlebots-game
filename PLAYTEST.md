@@ -1,5 +1,31 @@
 # Playtest record
 
+## Version 0.2.0
+
+- In 200 seeded matchups each of the 16 moves landed, including all eight equipment specials. Side wins were 106 and 94. Fights lasted 13.27 to 31.13 simulated seconds with a mean of 20.61. Every bout ended in a knockout. This batch gives no evidence about the decision branch or player preferences.
+- An isolated guard test required exactly one contact per special. The swept contact tests also checked a miss, an approaching forearm intercepting a strike aimed at a head, disabled limbs, foot planting and conservation of momentum during body separation.
+- Career tests exercised Native and Eco modes, shop and equipment persistence, coaching, replays, evacuation, results and cup rewards. Three synthetic audio cues passed with tempo changes. The test did not use a physical microphone.
+- The APK was built for ARM64 and API 24 or later. Installation, sustained frame rates, thermal behavior and battery consumption still need testing on phones.
+
+### Lighting comparison
+
+Godot 4.7.2 ran the same seeded frames on Mesa llvmpipe with OpenGL ES 3.2 at 960 × 540 and VSync off. Each scene used 16 warm-up frames and 48 measured frames. These are single-run timings from CPU rendering. The small differences in frame time may reflect run-to-run variation.
+
+| Scene | Median before / after | 90th percentile before / after | Mean draws before / after | Mean primitives before / after |
+| --- | --- | --- | --- | --- |
+| Garage | 107.2 / 111.1 ms | 149.0 / 153.6 ms | 195 / 191 | 31,606 / 31,626 |
+| Octagon | 128.9 / 127.0 ms | 170.7 / 165.4 ms | 124 / 115 | 79,553 / 71,282 |
+
+Reproduce in a graphical session with a fresh save folder.
+
+```sh
+XDG_DATA_HOME=$(mktemp -d) godot --audio-driver Dummy --disable-vsync --rendering-driver opengl3_es --resolution 960x540 -s tests/render_benchmark.gd
+```
+
+The baseline is commit `998c5bb` with the same benchmark script. The update uses a precomputed reflection texture for the armor, one instanced batch for projected shadows and blurred lower-body reflections, and simpler shading on the cage. Reflections do not capture moving opponents. The model approximates limb contact, grip and surface damage. Near guards can intersect and a joint can stretch during extreme poses.
+
+## Version 0.1.0 history
+
 Three reviewers played separate sessions with isolated saves, virtual displays, simulated pointer input and dummy audio. The project also ran with the OpenGL ES 3.2 software renderer at 1380 × 648. Mobile device results remain unmeasured.
 
 | Pass | Observation | Builder response |
@@ -8,7 +34,7 @@ Three reviewers played separate sessions with isolated saves, virtual displays, 
 | 2 | After a Pacific Cup win, leaving results lost the first win. Energy, coaching duration and breakage were unclear. | Saved per-city progress and added a restart test, recovery display, coaching explanation and damage key. Changed venue signs and floor accents by city. |
 | 3 | At 960 × 432 a reviewer won the Atlantic opener, collected 290 credits, bought a 240-credit head, repainted and reopened the game. The second bout resumed with the correct balance and equipment. | Separated health and energy labels, improved small text and fixed direct shop navigation. Close guards can still overlap. |
 
-## Measurements
+### Earlier measurements
 
 - A fixed batch of 200 seeded bouts completed in 15.0 to 36.5 simulation seconds, averaging 24.6 seconds. The two sides won 95 and 105 times. Every attack type, blocks, counters and knockdowns appeared. These numbers measure coverage. Further balance testing is needed.
 - In the opening shot, visible triangle counts for the arena dropped from 121,360 to 24,500 after simplifying crowd profiles and cage links. The total including two bots fell from about 147,000 to about 50,000. Counts exclude HUD, sprites and particles. They do not predict frame rate, battery use or thermals.
@@ -18,6 +44,6 @@ Three reviewers played separate sessions with isolated saves, virtual displays, 
 ## Work before a commercial release
 
 1. Test installation, suspend and resume, safe areas, input permissions, sustained frame pacing, memory, thermals and battery use across physical ARM64 phones. Validate the voice matcher against varied speakers, game audio, room noise and denied permissions.
-2. Refine foot planting, guard separation, throw contacts and the transition between live damage and replay. Combat uses timed reach checks and authored poses. Broken panels and limb removal use damage thresholds and simplified debris motion.
+2. Refine foot planting, guard separation, throw contacts and the transition between live damage and replay. Broken panels and limb removal use damage thresholds and simplified debris motion.
 3. Expand opponent silhouettes, audience variation and arena dressing. Refine the mix on phone speakers. Test tuning and economy with players over many sessions.
 4. Clear the proposed title and branding before distribution, provide production signing and store materials, and run a separate iOS device pass after export.

@@ -1,8 +1,8 @@
 # BattleBots
 
-[Download the Android APK](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.1.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.1.0)
+[Previous Android APK (0.1.0)](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.1.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.1.0)
 
-Version 0.1.0 is a test build for ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+Version 0.2.0 targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the release template and a local test signing identity. It has not been submitted to a store.
 
@@ -14,6 +14,19 @@ An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a 
 - **Coaching** — Tap Attack, Defend or Target Head. Each call biases decisions for five simulation seconds. A new call replaces the previous one. Calls cannot force an animation, guarantee a hit or interrupt a knockdown. Pause explains the damage key.
 - **World Tour** — Select a cup from the globe or list. Win three consecutive fights in that cup to earn its title and a bonus. A loss ends that run. Other cities retain their own progress. Wins, purchases, paint, options and cup records are stored in the local career file.
 - **Voice Coach** — Optional and off by default. From Settings, train one example of each phrase and grant microphone access if prompted. Wait for the prompt before speaking. Use headphones and a quiet room. It compares patterns locally and may miss or confuse similar calls. Retrain a cue or clear all samples in the same menu. Stored features are in `user://calls.cfg`. Raw microphone audio stays in memory during processing. No cloud recognition or account is involved.
+
+## Equipment in 0.2.0
+
+The powered moves come from the installed fists and legs. Mix manufacturers freely. An attack needs energy, a working assembly and a completed cooldown. The AI decides when to use it. A guard, slip or miss can still spoil the shot.
+
+| Manufacturer | Construction and core | Fists | Legs |
+| --- | --- | --- | --- |
+| Forge | Copper rams and a spinning turbine that increases special impact | Piston Punch extends the striking face | Rocket Knee steps through the guard |
+| Kite | Swept vanes and flux cells that recharge energy quickly | Arc Flash drains energy even on a block | Cyclone Kick sweeps high |
+| Bastion | Overlapping shields and a pressure stack that absorbs recoil | Pile Driver drives down through a guard | Quake Stomp takes away balance |
+| Vector | Split rails and a rotating gyroscope with a shorter special cooldown | Lance Strike extends on telescoping rails | Comet Heel delivers extra push |
+
+To compare the silhouettes, enable **Unlock all parts** in Settings, fit six parts from the same maker in the garage and drag to turn the bot. Keep the paint the same as you change manufacturers. Head sensors change tracking and response time. Torso and arm designs affect rotation, guard, reach, acceleration and armor. The garage shows the selected part's ability.
 
 ## Run and export
 
@@ -31,10 +44,11 @@ The Android preset targets ARM64 with OpenGL ES 3, SDK 36 and a minimum API leve
 
 ## Implementation
 
-- `forge.gd` and `chassis.gd` generate beveled rigid assemblies, pistons, part details and a two-link inverse kinematics rig. `metal.gdshader` implements analytic studio lighting. Each rigid assembly shares one mesh surface. `hall.gd` batches the audience and arena, hides near cage panels and builds the garage.
-- `bout.gd` runs seeded decisions at 60 ticks per second. It samples actions from range, equipment, stamina, momentum, damage, opponent behavior and active calls. Contact resolves against timing, range, guard and evasion. This is a rule-based fight model with procedural motion. It does not simulate rigid-body contacts or material fracture.
+- `forge.gd`, `workshop.gd` and `chassis.gd` generate and articulate the 24 modular assemblies. `rig.gd` solves the feet, limbs, torso and head, then attaches 21 collision volumes to each bot. The rig drives both live and recorded poses.
+- `bout.gd` runs at 60 ticks per second. The AI considers the opponent, available equipment, balance, stamina, momentum and coaching. During the active stroke the first swept sphere contact determines which part was hit. Effective mass, normal closing speed, guard and leverage drive recoil and damage. Movement combines foot placement, impulses and constrained body positions. Throws, flinches and falls use procedural poses with simplified dynamics.
+- `metal.gdshader` combines direct lighting, colored impact light and a prefiltered studio reflection map. Rebuild the map with `godot --headless -s tests/bake_studio.gd` followed by an import. `ground.gd` batches soft limb shadows, foot contact and partial floor reflections. `hall.gd` batches and culls audience sections and near cage panels.
 - `broadcast.gd` controls the camera, interpolated replay history, effects, detached pieces and evacuation. `audio.gd` synthesizes the game audio. `voice.gd` uses short spectral windows and dynamic time warping against enrolled sounds.
-- `hud.gd` draws a scalable touch interface. Godot scales the 3D view at native resolution by default. Eco mode uses 77% on each axis. `globe.gd`, `earth.gdshader` and `map.svg` use a hand-drawn approximate coastline and procedural terrain and clouds.
+- `hud.gd` draws a scalable touch interface. Godot scales the 3D view at native resolution by default. Eco mode uses 77% on each axis, disables 2× MSAA and skips arm shadows and reflected joints. `globe.gd`, `earth.gdshader` and `map.svg` use a hand-drawn approximate coastline and procedural terrain and clouds.
 - All game models, animations, effects, sounds, icons and map art were authored for this project. The Godot runtime, its bundled UI font and platform libraries have their own licenses. See [engine notices](ENGINE-NOTICES.txt).
 
 ## Verification
@@ -42,9 +56,10 @@ The Android preset targets ARM64 with OpenGL ES 3, SDK 36 and a minimum API leve
 Run the development engine for assertions. Use separate save storage for the career test.
 
 ```sh
+godot --headless -s tests/contact.gd
 godot --headless -s tests/simulation.gd
 godot --headless -s tests/voice_test.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/career.gd
 ```
 
-The simulation test covers 200 seeded matchups. The career test injects cup outcomes to cover reward branches, reloads the save, then plays a full quick fight through replay, evacuation and results. The voice test exercises synthetic tones with tempo changes. See [playtest notes](PLAYTEST.md) for limitations.
+The contact test checks tunneling, misses, guard interception, disabled parts, momentum, planting and all eight special moves. The simulation test covers 200 seeded matchups. The career test injects cup outcomes to cover reward branches, reloads the save, then plays a full quick fight through replay, evacuation and results. The voice test exercises synthetic tones with tempo changes. See [playtest notes](PLAYTEST.md) for limitations.

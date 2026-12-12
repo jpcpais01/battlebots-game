@@ -14,7 +14,6 @@ var actuator
 var limbs = []
 var shields = []
 var fractures = []
-var shadow
 var knuckles = []
 var shafts = []
 

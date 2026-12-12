@@ -14,10 +14,10 @@ void vertex(){
 	VERTEX.y+=arm*(response*(.21+.18*surge)+.038*sin(phase+TIME*4.45));
 	VERTEX.x+=arm*(.043+.109*response)*cos(phase+TIME*6.4);
 	float follow=pow(max(0.,cos(VERTEX.x*.52+VERTEX.z*.4+TIME*.76)),10.);
-	light=(.31+.087*surge+.238*cheer+follow*.44)*(.61+.39*max(0.,NORMAL.y));
+	light=(.235+.072*surge+.236*cheer+follow*.44)*(.61+.39*max(0.,NORMAL.y));
 	phone=COLOR.b>.91 ? (smoothstep(.82,.985,sin(TIME*3.47+phase*37.))+.16) : 0.;
 
 }
 void fragment(){
-	ALBEDO=COLOR.rgb*(COLOR.b>.91?phone:light)+vec3(.008,.015,.035);
+	ALBEDO=COLOR.rgb*(COLOR.b>.91?vec3(phone):light*vec3(.71,.84,1.))+vec3(.008,.015,.035);
 }

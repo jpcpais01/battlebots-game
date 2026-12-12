@@ -13,6 +13,7 @@ func _init():
 	if !alloy:
 		alloy = ShaderMaterial.new()
 		alloy.shader = shader
+		alloy.set_shader_parameter("studio", preload("res://studio.png"))
 
 
 func tri(a: Vector3, b: Vector3, c: Vector3):
@@ -31,7 +32,17 @@ func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3):
 
 func paint(col, lit = false):
 	tint = Color(col)
-	tint.a = 1.0 if lit else 0.0
+	# Encode finish per face so a complete assembly stays in one draw.
+	if lit:
+		tint.a = 1.
+	elif col == "080c12":
+		tint.a = .79
+	elif col in ["9caebb", "d8e6e9", "c47740", "deb15e", "81919f", "a4b7c8", "b2bed1"]:
+		tint.a = .59
+	elif col in ["1b2330", "394557", "090d15"]:
+		tint.a = 0.
+	else:
+		tint.a = .29
 	st.set_color(tint)
 
 
@@ -119,6 +130,8 @@ func ring(
 
 func finish(parent, material = null):
 	var m = MeshInstance3D.new()
+	if vertices > 512:
+		st.index()
 	m.mesh = st.commit()
 	m.material_override = material if material else alloy
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

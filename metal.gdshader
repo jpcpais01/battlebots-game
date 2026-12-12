@@ -1,38 +1,61 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
+
+// Square-root encoded radiance. An octahedral lookup replaces a live probe.
+uniform sampler2D studio : filter_linear_mipmap,repeat_disable;
+uniform vec4 flash; // world position and intensity
+uniform vec3 flash_color;
 varying vec3 wp;
 varying vec3 lp;
 varying vec3 wn;
+
 void vertex(){
-	lp=VERTEX;
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
+	lp=VERTEX;
 	wn=MODEL_NORMAL_MATRIX*NORMAL;
 }
-float line_light(float k,float w){return 1.-smoothstep(w,w+.071,abs(k));}
+
+vec3 environment(vec3 d, float blur){
+	d/=dot(abs(d),vec3(1.));
+	vec2 uv=d.y<0. ? (1.-abs(d.zx))*sign(d.xz) : d.xz;
+	vec3 enc=textureLod(studio,uv*.5+.5,blur).rgb;
+	return enc*enc*8.;
+}
+
 void fragment(){
 	vec3 n=normalize(wn);
 	vec3 v=normalize(CAMERA_POSITION_WORLD-wp);
+	n*=dot(n,v)<0. ? -1. : 1.;
 	vec3 r=reflect(-v,n);
-	float rim=1.-abs(dot(n,v));
-	float lum=dot(COLOR.rgb,vec3(.3,.55,.15));
-	float steel=1.-smoothstep(.064,.228,max(COLOR.r,COLOR.g)-min(COLOR.b,COLOR.r));
-	float brush=fract(52.982*fract(dot(floor(lp*405.),vec3(.06711,.005837,.053))));
-	float brushed=fract(72.82*fract(dot(floor(lp*vec3(16.,361.,24.)),vec3(.01713,.0858,.193))));
-	float top=max(0.,dot(n,vec3(-.44,.78,.45)));
+	float facing=clamp(dot(n,v),0.,1.);
+	float fresnel=1.-facing;
+	fresnel*=fresnel;
+	fresnel*=fresnel;
+	// Vertex alpha describes the finish, independently of paint hue.
+	float bare=step(.49,COLOR.a);
+	float enamel=step(.18,COLOR.a)-bare;
+	float glass=step(.73,COLOR.a);
+	float grain=fract(52.982*fract(dot(floor(lp*vec3(39.,425.,52.)),vec3(.06711,.005837,.011))));
+	float rough=3.0-enamel*1.0-bare*1.0-glass*1.0;
+	vec3 spec=environment(r,rough);
+	float key=max(0.,dot(n,vec3(-.44,.78,.45)));
 	float soft=max(0.,dot(n,vec3(.85,.38,.35)));
-	float edge=pow(max(0.,dot(n,vec3(.48,.65,-.59))),3.);
-	vec3 strip=vec3(.55,.79,1.)*(line_light(r.y-.3,.105)*.71+line_light(r.y-.72,.025)+line_light(r.y+.29,.023)*.4);
-	strip+=vec3(.6,.81,1.)*pow(max(0.,r.y),4.);
-	strip+=vec3(.52,.8,1.)*smoothstep(.82,.92,abs(r.x))*.69;
-	strip+=vec3(.96,.98,1.)*pow(max(0.,dot(r,vec3(-.48,.76,.44))),54.)*3.1;
-	float wear=smoothstep(.72,.96,brushed)*step(.89,brush);
-	vec3 base=mix(COLOR.rgb,vec3(.63,.66,.68),wear*.245);
-	vec3 c=base*(vec3(.24,.28,.34)+vec3(1.,.945,.84)*top*.94+vec3(.46,.58,.76)*soft);
-	c+=strip*(.055+base*.16+steel*lum*.296)+edge*vec3(.54,.81,1.)+rim*rim*vec3(.19,.34,.51);
-	c+=vec3(.95,.29,.066)*pow(max(0.,dot(n,vec3(-.81,.06,-.58))),5.)*.82;
-	c*=smoothstep(-.23,.48,wp.y)*.48+.52;
-	c*=.935+brush*.064+brushed*.027;
-	c*=.89+.14*smoothstep(-.21,.2,lp.y);
-	c=pow(max(c,vec3(0.)),vec3(1.09));
-	ALBEDO=mix(c,COLOR.rgb*1.52,step(.8,COLOR.a));
+	float edge=max(0.,dot(n,vec3(.48,.65,-.59)));
+	float amber=max(0.,dot(n,vec3(-.81,.06,-.58)));
+	vec3 illumination=vec3(.15,.18,.24)+vec3(1.,.945,.84)*key*1.07+vec3(.46,.61,.79)*soft*.83;
+	vec3 albedo=COLOR.rgb;
+	vec3 c=albedo*illumination*(1.-bare*.27);
+	vec3 f0=mix(vec3(.086)+albedo*.092,albedo*.72+.084,bare);
+	f0=mix(f0,vec3(.32,.44,.49),glass);
+	c+=spec*mix(f0,vec3(.81),fresnel);
+	c+=edge*edge*edge*vec3(.57,.81,1.)+fresnel*vec3(.15,.23,.34);
+	c+=vec3(.98,.31,.069)*amber*amber*amber*amber*.89;
+	c*=.54+.46*smoothstep(-.05,.48,wp.y);
+	c*=(.89+.14*smoothstep(-.21,.2,lp.y))*(.972+grain*.049);
+	vec3 delta=flash.xyz-wp;
+	c+=flash_color*(flash.w/(.21+dot(delta,delta)))*(.23+.77*max(dot(delta,n),0.));
+	// Soft rolloff preserves contour highlights in the mobile LDR framebuffer.
+	vec3 shoulder=max(c-.79,vec3(0));
+	c=min(c,vec3(.79))+shoulder/(1.+shoulder*4.74);
+	ALBEDO=mix(c,COLOR.rgb*1.42,step(.92,COLOR.a));
 }

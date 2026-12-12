@@ -21,6 +21,16 @@ func open():
 
 func test():
 	open()
+	game._process(.03)
+	var full = game.lighting.used
+	game.action("quality")
+	game._process(.03)
+	assert(game.scale_3d < 1. and game.lighting.used < full and game.lighting.used > 0)
+	assert(game.get_viewport().msaa_3d == Viewport.MSAA_DISABLED)
+	game.action("quality")
+	game._process(.03)
+	assert(game.scale_3d == 1. and game.lighting.used == full)
+	assert(game.get_viewport().msaa_3d == Viewport.MSAA_2X)
 	game.action("shop")
 	game.action("back")
 	assert(game.page == "home")

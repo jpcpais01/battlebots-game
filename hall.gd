@@ -103,7 +103,13 @@ func hangar():
 				.035,
 				"1c2b36"
 			)
-	f.box(Vector3(0, 2, -6), Vector3(35, 12, .1), "0c1520", 0, Vector3.ZERO, 1, true)
+	var wall = MeshInstance3D.new()
+	wall.mesh = QuadMesh.new()
+	wall.mesh.size = Vector2(12, 7)
+	wall.position = Vector3(0, 1.81, -2.61)
+	wall.material_override = ShaderMaterial.new()
+	wall.material_override.shader = preload("res://backdrop.gdshader")
+	add_child(wall)
 	f.ring(p, 2.1, .29, "101c29", true, true)
 	f.ring(p, 2.13, .025, "55849f", true, true)
 	f.ring(p, 2.4, .016, "3e637d", true, true)
@@ -157,11 +163,9 @@ func hangar():
 			var loc = Vector3(s * (1.9 + i * .65), 3.12 + i * .48, -1.7)
 			f.box(loc, Vector3(.52, .051, .035), "cbf3ff", 0, Vector3(0, 0, s * .65), 1, true)
 			mist(self, loc, "7ed4ff86", 2.5, 1.25)
-		mist(self, Vector3(s * 1.72, 1.4, -2.1), "338aff65", 4., 5.)
 		mist(self, Vector3(s * 2.67, .37, -1.9), "ff501b65", 1.33, 1.33)
 		mist(self, Vector3(s * 1.25, .04, -1.4), "92deff8a", 3.1, .57)
 		mist(self, Vector3(s * 1.74, 2.53, -2.16), "5cc5ffd5", 1.63, 1.22)
-	mist(self, Vector3(0, 1.9, -2.25), "508bb3dd", 7, 6)
 	f.finish(self, mat)
 	f = Forge.new()
 	for i in 36:
@@ -175,12 +179,15 @@ func hangar():
 	f.ring(Vector3.ZERO, 1.245, .009, "89a7b5")
 	f.ring(Vector3.ZERO, 1.11, .007, "3e5a71")
 	f.finish(self, mat)
-	mist(self, Vector3(0, .01, 0), "010306fa", 2.87, 1.83, false, false)
 	return self
 
 
 func arena():
 	deck(true)
+	var links = ShaderMaterial.new()
+	links.shader = preload("res://cage.gdshader")
+	var haze_mat = ShaderMaterial.new()
+	haze_mat.shader = preload("res://beam.gdshader")
 	var f = Forge.new()
 	for i in 8:
 		var a = TAU * i / 8.
@@ -235,11 +242,11 @@ func arena():
 		for j in range(1, 20):
 			for s in [-1, 1]:
 				b.ribbon(Vector3(2 * s, j * .1, 0), Vector3((2 - 1.92 + j * .1) * s, 1.92, 0), .005, "243240")
-		fence.append(b.finish(self))
+		fence.append(b.finish(self, links))
 		var beam = Forge.new()
 		beam.trans = b.trans
 		for x in [-1.43, 1.43]:
-			var loc = Vector3(x, 4.57, 2.11)
+			var loc = Vector3(x, 4.54, 2.11)
 			var bottom = Vector3(x * .6, .07, -.76)
 			beam.paint("87caff", true)
 			for idx in [0, 1, 2, 2, 1, 3]:
@@ -256,9 +263,11 @@ func arena():
 			f.box(
 				loc + Vector3(0, -.11, -.108), Vector3(.314, .125, .274), "a1e5ff", 0, Vector3.ZERO, 1, true
 			)
-			mist(self, b.trans * loc, "60c3ffa1", 2.4, 1.49)
-		var haze_mat = ShaderMaterial.new()
-		haze_mat.shader = preload("res://beam.gdshader")
+			mist(fence[-1], b.trans * loc, "60c3ffa1", 2.4, 1.49)
+		for x in [-1.52, 1.52]:
+			for cell in range(5):
+				var lamp = Vector3(x + (cell - 2) * .103, 2.76, 1.86)
+				f.box(lamp, Vector3(.069, .049, .169), "caf0ff", 0, Vector3.ZERO, 1, true)
 		beam.finish(fence[-1], haze_mat)
 		var barrier = Forge.new()
 		barrier.trans = b.trans
@@ -333,8 +342,7 @@ func arena():
 		fence[-1].add_child(sign)
 		sign.position -= dir * .082
 		banners.append(sign)
-		mist(self, dir * 8.15 + Vector3.UP * 4.21, "65bcffcc", 6.2, 3.)
-		mist(self, dir * 8.12 + Vector3.UP * 3.2, "288cff58", 3.2, 7.)
+		mist(fence[-1], dir * 7.61 + Vector3.UP * 3.15, "4ea9ff9b", 3.9, 2.4)
 		for j in 2:
 			f.box(
 				Vector3((j - .5) * 1.78, .005, -.59),
@@ -430,9 +438,12 @@ func arena():
 			crowd.trans = Transform3D(Basis.from_euler(Vector3(lean, a, lean)), p)
 			crowd.profile(Vector3(0, -.36, 0), Vector3(0, .206, 0), .148, shirt, .21)
 			crowd.profile(Vector3.UP * .21, Vector3.UP * .451, .108, skin, .116)
-			crowd.profile(Vector3.UP * .405, Vector3.UP * .49, .122, "151b25", .088)
+			if row < 3:
+				crowd.profile(Vector3.UP * .405, Vector3.UP * .49, .122, "151b25", .088)
+			else:
+				crowd.ribbon(Vector3(0, .405, -.093), Vector3(0, .49, -.093), .114, "151b25")
 			if seed_rng.randf() < .33:
-				crowd.profile(Vector3(0, .332, -.113), Vector3(0, .382, -.113), .072, "161829", .084)
+				crowd.ribbon(Vector3(0, .332, -.113), Vector3(0, .382, -.113), .072, "161829")
 			for s in [-1, 1]:
 				crowd.st.set_uv(Vector2(phase, 0.))
 				var lift = seed_rng.randf()
@@ -441,17 +452,9 @@ func arena():
 				crowd.st.set_uv(Vector2(phase, .56))
 				var hand = elbow + Vector3(-.097 * s, .014 + .25 * lift, -.21 + .095 * lift)
 				crowd.ribbon(elbow, hand, .047, skin)
-				crowd.profile(hand - Vector3.UP * .038, hand + Vector3.UP * .062, .048, skin, .043)
+				crowd.ribbon(hand - Vector3.UP * .038, hand + Vector3.UP * .062, .048, skin)
 				if s == 1 and seed_rng.randf() < .17:
-					crowd.box(
-						hand + Vector3(0, .067, 0),
-						Vector3(.059, .097, .025),
-						"cbf6ff",
-						0,
-						Vector3.ZERO,
-						1,
-						true
-					)
+					crowd.ribbon(hand + Vector3.UP * .021, hand + Vector3.UP * .117, .031, "cbf6ff")
 	people = ShaderMaterial.new()
 	people.shader = preload("res://crowd.gdshader")
 	for section in sections:
@@ -479,13 +482,3 @@ func sight(cam, cheer):
 		var a = (i + .5) * TAU / terraces.size()
 		terraces[i].visible = cam.global_basis.z.dot(Vector3(sin(a), 0, cos(a))) < .43
 	people.set_shader_parameter("cheer", cheer)
-
-
-func shadows(bots):
-	for i in 2:
-		var b = bots[i]
-		var offset = b.chest.global_position - b.position
-		surface.set_shader_parameter(
-			"shadow_a" if !i else "shadow_b",
-			Vector4(b.position.x, b.position.z, offset.x, offset.z) if b.visible else Vector4(50, 50, 0, 0)
-		)

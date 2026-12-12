@@ -17,6 +17,7 @@ var cam
 var sound
 var elapsed = 0.
 var delay = 1.84
+var flash = Vector4.ZERO
 var exiting = 0.
 var accumulator = 0.
 var cheer = 0.
@@ -57,10 +58,6 @@ func _init(camera, audio, stage, pair, inks, match_seed):
 		add_child(drive)
 		fx.append(drive)
 		poses.append({})
-		bot.shadow = Hall.mist(self, Vector3.ZERO, "00030aef", 3.1, 2.1, false, false)
-		for s in 2:
-			var spot = Hall.mist(self, Vector3.ZERO, "00030ce5", .796, .976, false, false)
-			bot.limbs[s][5].set_meta("shadow", spot)
 		loss.append([false, false, false, false, false, false])
 	sparks = MultiMeshInstance3D.new()
 	var multi = MultiMesh.new()
@@ -180,6 +177,9 @@ func react(event):
 			Spec.fx[event[7] % 4]
 		)
 	var damage = event[4]
+	var light = Color(Spec.fx[event[7] % 4]) if event[7] >= 0 else Color("ff9f4e")
+	Forge.alloy.set_shader_parameter("flash_color", Vector3(light.r, light.g, light.b))
+	flash = Vector4(p.x, p.y, p.z, minf(.41, .12 + damage * .015))
 	var large = event[5] or damage > 17
 	sound.play("crash" if large else "clang", -2, randf_range(.8, 1.2))
 	if large or damage > 11:
@@ -190,6 +190,7 @@ func react(event):
 		hit_pause = .063 if large else .039
 	banner = .69
 	caption = event[2]
+	Forge.alloy.set_shader_parameter("flash", flash)
 	burst(p, damage, a.parts[zone] < 17)
 	if a.parts[zone] < 16 and pools.size() < 25:
 		var puddle = Hall.mist(
@@ -226,15 +227,6 @@ func apply(frame, t):
 		poses[i] = data[2]
 		bot.pose(data[2], t)
 		bot.damage(data[3], data[4])
-		bot.shadow.position = Vector3(bot.position.x, .019, bot.position.z)
-		for s in 2:
-			var foot = bot.limbs[s][5]
-			var spot = foot.get_meta("shadow")
-			spot.position = Vector3(foot.global_position.x, .023, foot.global_position.z)
-			spot.rotation.y = data[1]
-			spot.modulate.a = (
-				.92 * (1. - smoothstep(.15, .55, foot.global_position.y)) if foot.visible else 0.
-			)
 
 
 func camera(dt):
@@ -276,7 +268,6 @@ func camera(dt):
 	var aim = mid + Vector3.UP * (1.31 if exiting == 0 else 1.04)
 	cam.look_at(aim + Vector3.UP * shake * sin(elapsed * 131.))
 	venue.sight(cam, cheer)
-	venue.shadows(bots)
 
 
 func stretcher(dt):
@@ -305,7 +296,6 @@ func stretcher(dt):
 		bot.salute()
 	stretch.position = bot.position - Vector3.UP * .128
 	bots[sim.result].visible = false
-	bots[sim.result].shadow.visible = false
 	if exiting >= 3.37:
 		completed = true
 
@@ -324,6 +314,9 @@ func interpolate(key, next, fraction):
 
 func update(dt):
 	elapsed += dt
+	if flash.w > 0:
+		flash.w = move_toward(flash.w, 0., dt * 2.08)
+		Forge.alloy.set_shader_parameter("flash", flash)
 	special_clock -= dt
 	cheer = move_toward(cheer, 0, dt * .63)
 	shake = move_toward(shake, 0, dt * .31)
@@ -380,8 +373,5 @@ func update(dt):
 		fx[i].visible = exiting <= 0
 		if exiting <= 0:
 			fx[i].render(bots[i], poses[i], dt * (.4 if slow >= 0 else 1.))
-		else:
-			for m in bots[i].limbs:
-				m[5].get_meta("shadow").visible = false
 	effects(dt * (.4 if slow >= 0 else 1.))
 	camera(dt)

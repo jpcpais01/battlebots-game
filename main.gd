@@ -12,6 +12,7 @@ const Sound = preload("res://audio.gd")
 var cam = Camera3D.new()
 var hero
 var garage
+var lighting = preload("res://ground.gd").new()
 var arena
 var globe
 var hud
@@ -68,8 +69,9 @@ func _ready():
 	audio.enabled = !quiet
 	AudioServer.set_bus_mute(0, quiet)
 	audio.crowd(false)
-	get_viewport().scaling_3d_scale = scale_3d
+	configure_quality()
 	add_child(cam)
+	add_child(lighting)
 	garage = Hall.new().hangar()
 	add_child(garage)
 	arena = Hall.new().arena()
@@ -109,6 +111,11 @@ func save():
 	cfg.save(SAVE)
 
 
+func configure_quality():
+	get_viewport().scaling_3d_scale = scale_3d
+	get_viewport().msaa_3d = Viewport.MSAA_2X if scale_3d >= 1. else Viewport.MSAA_DISABLED
+
+
 func rebuild():
 	if hero:
 		hero.visible = false
@@ -121,8 +128,6 @@ func rebuild():
 	hero.build(kit, paint)
 	hero.rotation.y = rotation_target
 	Hall.mist(hero.head, Vector3(0, .047, .237), Color(WorkshopLight[kit[0]], .44), .52, .194)
-	for bones in hero.limbs:
-		Hall.mist(bones[5], Vector3(0, -.116, 0), "000206fa", 1.01, 1.05, false, false)
 
 
 func go(next):
@@ -138,6 +143,9 @@ func go(next):
 	paused = false
 	garage.visible = page in ["home", "garage", "shop", "settings", "voice"]
 	arena.visible = page in ["fight", "result"]
+	lighting.visible = garage.visible or arena.visible
+	if !arena.visible:
+		Chassis.Forge.alloy.set_shader_parameter("flash", Vector4.ZERO)
 	globe.visible = page == "world"
 	audio.crowd(page == "fight")
 	if page != "fight" and page != "result" and bout:
@@ -306,7 +314,7 @@ func action(id):
 			save()
 		"quality":
 			scale_3d = 1. if scale_3d < 1. else .77
-			get_viewport().scaling_3d_scale = scale_3d
+			configure_quality()
 			save()
 		"unlock":
 			unlock = !unlock
@@ -371,5 +379,9 @@ func _process(dt):
 			voice.stop()
 		if bout.completed:
 			finish()
+	if garage.visible:
+		lighting.redraw(cam, [hero], true, scale_3d < 1.)
+	elif arena.visible and bout and !paused:
+		lighting.redraw(cam, bout.bots, false, scale_3d < 1.)
 	if redraw:
 		hud.queue_redraw()
