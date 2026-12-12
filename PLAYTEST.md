@@ -1,5 +1,12 @@
 # Playtest record
 
+## Android 0.6.6 — Corner fight HUD
+
+- 12 December 2026 on Godot 4.7.2, starting at `ccaabc2`. Seed 78 at 1568×720 showed percentage labels and leader lines accumulating at both sides. The previous damage panels extended to y=280 and the coaching row crossed the center. The new corner maps end at y=134 on that display. Health, energy and all six damage zones remain visible. One readout follows the last hit for 1.5 seconds, then the weakest part at 65% or less. Tapping either map opens the full paused report. The live and replay clocks use the displayed timeline.
+- Inspected matched introductions, active calls, late damage, pause, replay and a bright simulated AR background. Saved `build/HUD-0.6.6.jpg` and `build/HUD-AR-0.6.6.jpg`. The late frame used 167 draw calls versus 162 previously, the bright frame 122 versus 114. These are isolated software GLES frame samples. No physical phone was available to test cutouts, frame rate or installation.
+- The 38-touch interface test passed at 1280×720, 1568×720 and 960×720, including target bounds, separation, both damage shortcuts, coaching, pause, skip and rematch. Career and simulated AR tests passed, including partial placement, FAR, tracking recovery, fallback and Eco replay. Compared APK entries against 0.6.5 to confirm the new HUD and damage atlas and unchanged fight, AR pose and lighting scripts.
+- Verified games.battlebots.pit 0.6.6 (22, ARM64), unchanged certificate from 0.6.5, v2/v3 and separate v4 signatures, 16 KB alignment, archive integrity and AR bridge. SHA-256 `7e57bddba8cde1b27a7ac5e55fb471b867940fe65aad5495da1fa78e1e459d31`.
+
 ## Android 0.6.5 — AR lighting and shadows
 
 - 12 December 2026 on Godot 4.7.2, starting at `0b56bc3`. The previous AR renderer used one color multiplier with a fixed key, reflections and shadow direction. Full graphics now uses ARCore Environmental HDR with ambient-intensity configuration fallback. The main light and first four RGB spherical harmonic terms are rotated into the anchor frame, including the additional FAR rotation. Armor highlights, soft reflected colors, self-shadowing and articulated ground shadows follow these estimates. The camera, game simulation and anchor remain independent of lighting.

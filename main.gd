@@ -353,7 +353,7 @@ func action(id):
 	audio.interface(id.get_slice("/", 0))
 	var idx = int(id.get_slice("/", 1)) if "/" in id else 0
 	match id.get_slice("/", 0):
-		"back":
+		"back", "inspect":
 			back()
 		"home", "world", "garage", "settings", "voice":
 			go(id)

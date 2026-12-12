@@ -1,10 +1,16 @@
 # BattleBots
 
-[**Download BattleBots 0.6.5 APK for Android**](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/heads/android/BattleBots.apk) · [All releases](https://github.com/jpcpais01/battlebots-game/releases)
+[**Download BattleBots 0.6.6 APK for Android**](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/heads/android/BattleBots.apk) · [All releases](https://github.com/jpcpais01/battlebots-game/releases)
 
-The 0.6.5 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+The 0.6.6 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
+
+## 0.6.6 update — Compact fight HUD
+
+Health and energy sit beside a six-zone damage map in each top corner. The upper bar shows health and recent damage. The thin bar by the lightning bolt shows energy. Each map shows one percentage at a time for the most recent hit, then the weakest part when its integrity is 65% or lower. Crosses mark detached parts. **Tap either body map** to pause and inspect both bots, including during replays.
+
+Attack, Defend and Head are at the lower left. The active call has a shrinking cyan line. Pause and replay skip are at the lower right. The timer shows replay speed and progress during highlights. Arena and AR share this layout.
 
 ## 0.6.5 update — AR lighting and shadows
 
@@ -42,7 +48,7 @@ Before a bout, the view picker shows the same exchange from two angles. The tabl
 
 ## 0.6.0 update — Augmented reality on Android
 
-Quick Fight, cup rounds and rematches offer **Normal** and **Augmented Reality**. Normal requires no camera. On an [ARCore-compatible phone](https://developers.google.com/ar/devices), choose AR, grant camera access and install or update Google Play Services for AR if prompted. Choose **FAR** for an estimated distant placement, or scan a textured, well-lit table or clear level ground for local placement. Move sideways slowly, keeping the surface in view. Stay away from traffic and drop-offs.
+Quick Fight, cup rounds and rematches offer **Normal** and **Augmented Reality**. Normal requires no camera. On an [ARCore-compatible phone](https://developers.google.com/ar/devices), choose AR, grant camera access and install or update Google Play Services for AR if prompted. Choose **FAR** for an estimated distant placement, or scan a textured, well-lit table or clear level ground for local placement. Local placement is usually best for walking around a fight. FAR is useful from a window or overlook where the phone cannot map the ground. The three local sizes set the width of the whole fight area. FAR sets the approximate height of the bots and the distance to the action separately. Move sideways slowly, keeping the surface in view. Stay away from traffic and drop-offs.
 
 For local placement, select the width of the entire fighting area (45 cm, 90 cm or 3 m). Aim the reticle at the center. The fighters preview at the selected scale. Check the area and tap **Place & Fight** for a mapped footprint or **Confirm & Fight** when only part is mapped. Move the phone to follow the action. The fight and slow-motion replays use the same anchor. Losing tracking freezes the fight. Point back at the surface to resume, or use **Normal View** to continue the same match. Pause also offers this switch. AR hides the arena and Pip. Coaching, damage, fight physics and rewards stay the same.
 
@@ -82,7 +88,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.6.5 package uses Android version code 21 and the same signing certificate as 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.6.6 package uses Android version code 22 and the same signing certificate as 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 

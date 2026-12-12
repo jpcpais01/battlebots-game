@@ -92,16 +92,37 @@ func test():
 	for i in 110:
 		game._process(1. / 30.)
 	await paint()
+	# Keep the middle of the action clear and the smaller buttons easy to tap.
+	for id in ["coach/0", "coach/1", "coach/2", "back", "inspect/0", "inspect/1"]:
+		var area = hud.regions[id]
+		assert(area.size.x >= 68 and area.size.y >= 68)
+		assert(area.end.y < hud.h * .2 or area.position.y > hud.h * .85)
+		for other in hud.regions:
+			assert(other == id or !area.intersects(hud.regions[other]))
+	for i in 2:
+		var ratios = hud.part_ratios(i)
+		await tap("inspect/" + str(i))
+		assert(game.paused and ratios == hud.part_ratios(i))
+		assert(!hud.regions.has("inspect/0") and !hud.regions.has("inspect/1"))
+		await tap("back")
 	await tap("coach/1")
 	assert(game.bout.sim.advice == "Defend")
 	await tap("back")
 	assert(game.paused and !hud.regions.has("coach/1"))
 	await tap("back")
 	assert(!game.paused)
+	var skipped = false
 	for i in 2600:
 		game._process(.05)
 		if game.page == "result":
 			break
+		if !skipped and game.bout.slow >= 0.:
+			await paint()
+			assert(!hud.regions.has("coach/0"))
+			await tap("skip")
+			assert(game.bout.slow < 0.)
+			skipped = true
+	assert(skipped)
 	await paint()
 	assert(game.page == "result")
 	await tap("again")

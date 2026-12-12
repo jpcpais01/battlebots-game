@@ -425,9 +425,9 @@ const SEGMENTS = [
 	[Rect2(0, 105, 27, 24), Rect2(101, 105, 27, 24)],
 	[Rect2(27, 105, 35, 95), Rect2(66, 105, 35, 95)]
 ]
-const HEALTHY = Color("c4e6f4")
+const HEALTHY = Color("a7dbf4")
 const CRITICAL = Color("ff5747")
-const HEALTH_TINT = Color("76e6d6")
+const HEALTH_TINT = Color("5af4de")
 
 
 func condition_color(value):
@@ -486,62 +486,73 @@ func silhouette(center, scale1, ratios, broken, hit = null):
 					BODY,
 					Rect2(box.position, box.size * crop),
 					Rect2(source.position * 3., source.size * 3. * crop),
-					tint.darkened(.56)
+					tint.darkened(.39)
 				)
 	for pos in crosses:
-		var r = Vector2(6., 6.) * scale1
-		var m = Vector2(6., -6.) * scale1
+		var r = Vector2(7., 7.) * scale1
+		var m = Vector2(7., -7.) * scale1
 		draw_line(pos - r, pos + r, Color("ff8470"), 2.6, true)
 		draw_line(pos - m, pos + m, Color("ff8470"), 2.6, true)
 
 
-const MARK_SIDE = [-1, 1, 1, -1, -1, 1]
-const MARK_Y = [22, 35, 81, 56, 100, 136]
+# Split the bevel into two quads so the phone can batch it with the bars.
+func fight_panel(x, y, dx, dy, start, end, cut = 8.):
+	var left = Vector2(x, y + cut)
+	var right = Vector2(x + dx, y + dy - cut)
+	var first = start.lerp(end, cut / dy)
+	var last = end.lerp(start, cut / dy)
+	draw_primitive(PackedVector2Array([Vector2(x + cut, y), Vector2(x + dx, y), right, left]),
+			PackedColorArray([start, start, last, first]), no_uv)
+	draw_primitive(PackedVector2Array([left, right, Vector2(x + dx - cut, y + dy), Vector2(x, y + dy)]),
+			PackedColorArray([first, last, end, end]), no_uv)
+	rect(x + cut, y, dx - cut, 1., Color(1., 1., 1., .16 * start.a))
 
 
-func body_status(i, top, col):
+# The live map sits against the outside edge of each score strip. Show one
+# callout at a time, reading only the displayed frame (including slow motion).
+func body_status(i, edge, top, col):
 	var b = game.bout
-	var values = b.display[i]
 	var ratios = part_ratios(i)
 	var hit = null
 	for k in range(b.wear.cursor - 1, -1, -1):
 		var e = b.wear.events[k]
-		if b.render_time - e.when > .39:
+		var age = b.render_time - e.when
+		if age > 1.5:
 			break
-		if e.source == b.bots[i]:
+		if age >= 0. and e.source == b.bots[i]:
 			hit = e
 			break
-	var cx = mx + 94 if i == 0 else w - mx - 94
-	var cy = top + 85
-	fade(cx - 94, top, 188, 170, Color("05101ded"), Color("05101d80"), true)
-	rect(cx - 94, top, 188, 1, LINE)
-	stripe(cx - 25, top, 50, 3, col)
+	var side = 1 if !i else -1
+	var cx = edge + side * 40
+	var id = "inspect/" + str(i)
+	region(id, cx - 40, top, 80, 120)
+	var hot = pressed == id or hover == id
+	fight_panel(cx - 40, top, 80, 120, Color("133047e8") if hot else Color("0d2032de"), Color("040d18ce"), 9.)
 	for s in [-1, 1]:
-		stripe(cx + s * 93, top + 153, 2, 15, LINE, 0.)
-		stripe(cx + s * 93, top + 167, -s * 15, 2, LINE, 0.)
-	silhouette(Vector2(cx, cy), .72, ratios, values[4], hit)
-	# Only damaged plates need a readout in the live view.
-	for j in 6:
-		var amount = ratios[j]
-		if amount >= 1.:
-			continue
-		var side = MARK_SIDE[j]
-		var y = top + MARK_Y[j]
-		var stem = [14, 22, 18, 42, 46, 24][j]
-		var tint = condition_color(amount)
-		var dy = [0, 12, -5, 0, 0, 0][j]
-		var line = Color(tint, .76)
-		if dy:
-			stripe(cx + side * (stem + abs(dy)), y + dy, side * 2, -dy, line, -side * abs(dy))
-		stripe(cx + side * (stem + abs(dy)), y - 1, side * (51 - stem - abs(dy)), 2, line, 0.)
-	for j in 6:
-		var amount = ratios[j]
-		if amount >= 1.:
-			continue
-		var side = MARK_SIDE[j]
-		var y = top + MARK_Y[j]
-		var tint = condition_color(amount)
-		txt(condition_label(amount), cx + side * 71, y, 17, tint, 1, 2, false, .86)
+		var x = cx + s * 34
+		rect(x, top + 12, 1.5, 10, col)
+		rect(x, top + 98, 1.5, 10, col)
+		for j in 3:
+			rect(x, top + 52 + 8*j, 1.5, 2, LINE)
+	silhouette(Vector2(cx, top + 60), .51, ratios, b.display[i][4], hit)
+	var weak = ratios.find(ratios.min())
+	var zone = hit.zone if hit else weak
+	if !hit and ratios[weak] > .65:
+		return
+	var tint = condition_color(ratios[zone])
+	var label = Spec.slots[zone].to_upper()
+	var value = condition_label(ratios[zone])
+	var left = cx + 44 if !i else cx - 168
+	var y = top + 79
+	var alpha = 1.
+	if hit and ratios[weak] > .65:
+		var age = b.render_time - hit.when
+		alpha = smoothstep(0., .09, age) * (1. - smoothstep(1.24, 1.5, age))
+	tint.a = alpha
+	fight_panel(left, y, 124, 32, Color("102336", .85 * alpha), Color("050c17", .82 * alpha), 6.)
+	rect(left + 8, y + 9, 3, 14, tint)
+	txt(label, left + 18, y + 16, 15, Color(WHITE, alpha), 0, 1, false, .94)
+	txt(value, left + 114, y + 16, 16, tint, 2, 2)
 
 
 func fighter_name(i):
@@ -726,118 +737,104 @@ func score_strip(i, top):
 	var b = game.bout
 	var s = b.display[i]
 	var col = fighter_color(i)
-	var dx = minf(495., mid - mx - 187.)
-	var x = mid - 101 - dx if !i else mid + 101
-	var edge = x if !i else x + dx
-	var inner = x + dx if !i else x
-	var sign1 = 1 if !i else -1
-	var align = i * 2
+	var side = 1 if !i else -1
+	var edge = hud_x if !i else w - hud_x
+	var dx = minf(306., mid - hud_x - 186.)
+	var outer = edge + side * 96
+	var inner = outer + side * dx
+	var x = minf(outer, inner)
 	var hp = clampf(s[6] / 155., 0., 1.)
 	var charge = clampf(s[7] / 100., 0., 1.)
-	fade(x - 10, top - 5, dx + 20, 82, Color("03101ef2"), Color("0208148e"), true)
-	stripe(edge + (1 if !i else -10), top + 2, 7, 23, col, 5.)
-	title(fighter_name(i), edge + sign1 * 26, top + 14, 26, WHITE, align, dx - 137)
-	txt("%d%%" % ceili(hp * 100.), inner, top + 14, 22, col if hp > .25 else CRITICAL, 2 - align, 2, true)
-	txt("HP", inner - sign1 * 72, top + 14, 16, DIM, 2 - align, 1)
-	var bar_y = top + 35
-	rect(x, bar_y, dx, 14, Color("304052"))
-	# Sample the visible timeline. During replays, live health would
-	# show the outcome of an impact before the strike has landed.
+	fight_panel(x - 12, top, dx + 24, 75, Color("0d1f30e8"), Color("050d1bba"), 9.)
+	stripe(outer + (2 if !i else -10), top + 10, 5, 19, col, 4.)
+	title(fighter_name(i), outer + side * 18, top + 20, 22, WHITE, i*2, dx - 93)
+	txt(condition_label(hp), inner, top + 20, 19, col if hp > .25 else CRITICAL, 2 - i*2, 2, true)
+	var y = top + 37
+	rect(x, y, dx, 9, Color("344658"))
+	# Read the loss trail at the replay cursor, never from a future impact.
 	var timeline = b.highlight if b.slow >= 0 else b.history
 	var cursor = int(b.slow) if b.slow >= 0 else timeline.size() - 1
+	var fill = dx * hp
 	if cursor > 0:
 		var old = timeline[maxi(0, cursor - 16)][0][i][6]
 		var loss = maxf(0., old / 155. - hp) * dx
 		if loss > 0:
-			rect(x + dx * hp if !i else x + dx * (1. - hp) - loss, bar_y, loss, 14, Color("ffb55b"))
-	var fill = dx * hp
-	var start = x if !i else x + dx - fill
+			rect(x + fill if !i else x + dx - fill - loss, y, loss, 9, Color("ffb55b"))
 	if fill > 0:
-		fade(start, bar_y, fill, 14, col, col.darkened(.24), true)
-		rect(start, bar_y, fill, 2, col.lightened(.37))
-	for j in range(1, 10):
-		stripe(x + dx * j * .1 - 2, bar_y, 2, 14, Color("051122a0"), 4.)
-	var energy = dx - 88
-	var ex = x if !i else x + 88
-	txt("ENERGY", inner, top + 63, 15, DIM, 2 - align, 2)
-	rect(ex, top + 60, energy, 6, Color("2f4154"))
-	rect(
-		ex if !i else ex + energy * (1. - charge),
-		top + 60,
-		energy * charge,
-		6,
-		WHITE if charge > .2 else GOLD
-	)
-	body_status(i, top + 90, col)
+		var start = x if !i else x + dx - fill
+		fade(start, y, fill, 9, col.lightened(.14), col.darkened(.2), true)
+		rect(start, y, fill, 1, col.lightened(.48))
+	for j in range(1, 5):
+		stripe(x + dx * j * .2 - 2, y, 2, 9, Color("04101ca8"), 2.)
+	var power = WHITE if charge > .2 else GOLD
+	var energy = dx - 20
+	var ex = x + 20 if !i else x
+	icon("power", outer + side * 7, top + 59, 15, power)
+	rect(ex, top + 57, energy, 4, Color("354559"))
+	rect(ex if !i else ex + energy * (1. - charge), top + 57, energy * charge, 4, power)
+	body_status(i, edge, top, col)
 
 
 func clock_plate(top):
 	var b = game.bout
 	var sim = b.sim
-	surface(mid - 89, top - 7, 178, 88, Color("1a3045"), Color("060d16"), 14.)
 	var remain = ceili(90. - minf(b.render_time, sim.seconds))
-	txt(
-		"%d:%02d" % [remain / 60, remain % 60],
-		mid,
-		top + 19,
-		33,
-		WHITE if remain > 10 else ORANGE,
-		1,
-		2,
-		true
-	)
-	var info = "1 V 1" if game.match_type == "quick" else "BOUT " + str(game.round_no + 1)
+	var info = "" if game.match_type == "quick" else "BOUT " + str(game.round_no + 1)
 	var tint = DIM
+	var opacity = 1.
 	if b.slow >= 0:
-		info = "REPLAY"
+		info = "REPLAY  ×0.4"
 		tint = ORANGE
-	elif b.delay <= 0 and sim.result == -1:
+	elif b.delay > 0.:
+		info = "QUICK FIGHT" if game.match_type == "quick" else Spec.cups[game.cup].to_upper()
+		opacity = smoothstep(0., .18, b.delay)
+	elif sim.result == -1:
 		if b.special_clock > 0:
 			info = b.special
-			tint = DIM.lerp(b.accent, smoothstep(0., .16, b.special_clock))
+			opacity = smoothstep(0., .16, b.special_clock)
+			tint = b.accent
 		elif b.banner > 0 and b.caption:
 			info = b.caption
-			tint = DIM.lerp(GOLD, smoothstep(0., .16, b.banner))
-	var length = heavy.get_string_size(info, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
-	txt(info, mid, top + 55, 17, tint, 1, 1, false, minf(1., 154. / maxf(length, 1.)))
-	stripe(mid - 32, top + 78, 64, 3, tint, 2.)
+			opacity = smoothstep(0., .16, b.banner)
+			tint = GOLD
+	fight_panel(mid - 60, top, 120, 45, Color("122539eb"), Color("050e1ddc"), 9.)
+	txt("%d:%02d" % [remain / 60, remain % 60], mid, top + 22, 27,
+			WHITE if remain > 10 else ORANGE, 1, 2, true)
+	if info:
+		var length = heavy.get_string_size(info, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		var dx = clampf(length + 24, 98., 172.)
+		tint.a = opacity
+		fight_panel(mid - dx*.5, top + 47, dx, 28, Color("0a192b", .9 * opacity), Color("060d19", .78 * opacity), 5.)
+		txt(info, mid, top + 61, 16, tint, 1, 1, false, minf(1., (dx - 20.) / maxf(length, 1.)))
+		if b.slow >= 0:
+			var progress = clampf(b.slow / maxi(1, b.highlight.size()), 0., 1.)
+			rect(mid - dx*.5 + 5, top + 74, (dx - 10) * progress, 2, ORANGE)
 
 
-func coaching():
+func coaching(y):
 	var sim = game.bout.sim
-	var active = sim.seconds < sim.until
-	var y = h - my - 88
-	if sim.fighters[0].down > .18 or sim.fighters[0].rest > .1:
-		surface(mid - 172, y, 344, 62, Color("17293a"), DARK)
-		title("RECOVERING", mid, y + 28, 21, ORANGE, 1)
-		rect(mid - 164, y + 56, 322 * clampf(1. - sim.fighters[0].rest / 1.49, 0., 1.), 4, ORANGE)
-		return
-	var prompt = "MIC ON" if game.voice.listening else "COACH"
 	var remaining = clampf(sim.until - sim.seconds, 0., 5.)
-	txt(
-		"%ds" % ceili(remaining) if active else prompt,
-		mid - 358,
-		y + 32,
-		18,
-		SKY if active else WHITE,
-		2,
-		2,
-		true
-	)
+	if sim.fighters[0].down > .18 or sim.fighters[0].rest > .1:
+		fight_panel(hud_x, y - 23, 182, 46, Color("102336df"), Color("050d19d9"))
+		title("RECOVERING", hud_x + 91, y, 17, ORANGE, 1)
+		rect(hud_x + 8, y + 20, 162 * clampf(1. - sim.fighters[0].rest / 1.49, 0., 1.), 3, ORANGE)
+		return
 	for i in 3:
-		var x = mid - 337 + i * 228
-		var sel = active and sim.advice == ["Attack", "Defend", "Head"][i]
+		var x = hud_x + i * 139
+		var sel = remaining > 0. and sim.advice == ["Attack", "Defend", "Head"][i]
 		var id = "coach/" + str(i)
 		var hot = hover == id or pressed == id
-		var col = SKY if sel else WHITE
-		region(id, x, y, 218, 65)
-		surface(
-			x, y, 218, 65, Color("175368") if sel else Color("20394c") if hot else Color("15283bec"), DARK
-		)
-		icon(["attack", "armor", "target"][i], x + 29, y + 32, 27, SKY if sel else ORANGE)
-		title(["ATTACK", "DEFEND", "TARGET HEAD"][i], x + 54, y + 33, 19, col, 0, 149)
+		# Keep thumb targets generous while the visible controls hug the edge.
+		region(id, x, y - 35, 136, 70)
+		fight_panel(x, y - 23, 132, 46, Color("13556be8") if sel else Color("233d55ee") if hot
+				else Color("102336d9"), Color("050d19d9"), 8.)
+		icon(["attack", "armor", "target"][i], x + 21, y, 23, SKY if sel else ORANGE)
+		title(["ATTACK", "DEFEND", "HEAD"][i], x + 42, y, 17, SKY if sel else WHITE, 0, 79)
 		if sel:
-			stripe(x + 5, y + 59, 202 * remaining / 5., 4, SKY, 1.)
+			stripe(x + 5, y + 19, 118 * remaining / 5., 3, SKY, 1.)
+	if game.voice.listening:
+		fight_panel(hud_x + 418, y - 21, 44, 42, Color("102336d9"), Color("050d19d9"), 7.)
+		icon("mic", hud_x + 440, y, 23, SKY)
 
 
 func live():
@@ -850,40 +847,30 @@ func live():
 		return
 	if b.exiting > 0:
 		return
-	var top = my + 20
-	fade(0, 0, w, 159, Color("030913f9"), Color("03091300"), true)
-	fade(0, h, w, -128, Color("020611df"), Color("05091000"), true)
+	var top = hud_top
+	var y = h - hud_bottom - 35
 	for i in 2:
 		score_strip(i, top)
 	clock_plate(top)
-	button("back", "", w - mx - 58, top, 58, 58, false, "pause")
+	var right = w - hud_x
+	region("back", right - 70, y - 35, 70, 70)
+	var hot = hover == "back" or pressed == "back"
+	fight_panel(right - 50, y - 25, 50, 50, Color("233d55ee") if hot else Color("102336dc"), Color("050d19dc"), 9.)
+	icon("pause", right - 25, y, 22, WHITE)
 	if b.slow >= 0:
-		surface(mid - 143, h - my - 85, 286, 59, Color("1c3044"), DARK)
-		ticks(mid - 118, h - my - 55, ORANGE, 3, 20)
-		title("REPLAY", mid - 78, h - my - 55, 21, WHITE)
-		txt("×0.4", mid + 92, h - my - 55, 20, ORANGE, 1, 2, true)
-		var track = clampf(b.slow / maxi(1, b.highlight.size()), 0., 1.)
-		rect(mid - 135, h - my - 30, 262, 3, LINE)
-		rect(mid - 135, h - my - 30, 262 * track, 3, ORANGE)
-		button("skip", "SKIP", w - mx - 140, h - my - 88, 140, 64)
+		region("skip", right - 196, y - 35, 120, 70)
+		fight_panel(right - 188, y - 23, 115, 46, Color("102336df"), Color("050d19d9"))
+		title("SKIP", right - 148, y, 17, WHITE, 1)
+		icon("next", right - 98, y, 23, ORANGE)
 	elif b.delay > 0:
-		var bottom = h - my - 61
 		for i in 2:
-			var x = mx if !i else w - mx - 247
-			surface(x, bottom - 30, 247, 60, Color("132539"), DARK)
-			factory_label(b.bots[i].parts, x + 15, bottom)
-		title(
-			"QUICK FIGHT" if game.match_type == "quick" else Spec.cups[game.cup],
-			mid,
-			bottom - 14,
-			31,
-			WHITE,
-			1,
-			448
-		)
-		txt("Tap a call to guide your bot for 5 seconds.", mid, bottom + 23, 18, WHITE, 1)
+			var x = hud_x if !i else right - 310
+			fight_panel(x, y - 22, 224, 44, Color("102336df"), Color("050d19d9"))
+			factory_label(b.bots[i].parts, x + 12, y)
+		fight_panel(mid - 204, y - 22, 408, 44, Color("102336df"), Color("050d19d9"))
+		txt("Tap a call to guide your bot for 5 seconds.", mid, y, 17, WHITE, 1)
 	elif b.sim.result == -1:
-		coaching()
+		coaching(y)
 
 
 func results():
@@ -944,6 +931,11 @@ func results():
 	)
 
 
+var hud_x: float
+var hud_top: float
+var hud_bottom: float
+
+
 func _draw():
 	var size1 = get_viewport_rect().size
 	w = size1.x
@@ -951,10 +943,16 @@ func _draw():
 	mid = w * .5
 	mx = maxf(52., w * .042)
 	my = maxf(0., (h - 720) * .32)
+	hud_x = 20.
+	hud_top = 14.
+	hud_bottom = 4.
 	if OS.has_feature("mobile"):
 		var safe = DisplayServer.get_display_safe_area()
 		var screen = DisplayServer.screen_get_size()
-		mx = maxf(mx, maxf(safe.position.x, screen.x - safe.end.x) * w / screen.x + 14.)
+		hud_x = maxf(hud_x, maxf(safe.position.x, screen.x - safe.end.x) * w / screen.x + 14.)
+		hud_top = maxf(hud_top, safe.position.y * h / screen.y + 6.)
+		hud_bottom = maxf(hud_bottom, (screen.y - safe.end.y) * h / screen.y)
+		mx = maxf(mx, hud_x)
 		my = maxf(my, maxf(safe.position.y, screen.y - safe.end.y) * h / screen.y)
 	regions.clear()
 	match game.page:
