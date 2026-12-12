@@ -2,18 +2,18 @@ extends RefCounted
 # Entries start at one. Zero always restores the freely selectable paint.
 # Keep these IDs append-only because the save stores one bit per wrap.
 const LABELS = [
-	"BASE PAINT", "OVERDRIVE", "TIDEPOOL", "WILDCAT", "RALLY", "SIGNAL", "VOLT",
-	"PETAL DRIFT", "FROSTBITE", "HEATWAVE", "AFTERSHOCK", "POLARIS", "IMPERIAL",
-	"LUCKY CAT", "RIPTIDE", "FULL THROTTLE", "RED ONI", "GEODE", "SUN GOD", "PIXEL RUSH", "JADE WYRM"
+	"BASE PAINT", "OVERDRIVE", "TIDAL", "TUNGSTEN", "RALLY", "SIGNAL", "FIELD TEST",
+	"ROSE ALLOY", "FROSTLINE", "HEAT TREAT", "AFTERSHOCK", "POLARIS", "IMPERIAL",
+	"PORCELAIN", "RIPTIDE", "ENDURANCE", "RED OXIDE", "GEODE", "AUREATE", "TWILL", "JADE VEIN"
 ]
 const INKS = [
-	"", "fd313e", "1ceacf", "ff922b", "8adaf1", "ffca26", "75f641", "f988b3",
-	"66beff", "fe5983", "ff6428", "a882ff", "ffd269",
-	"ff427b", "22ecff", "c0ff27", "ff3921", "85dfff", "ffce44", "ff39b1", "28ffaf"
+	"", "e56143", "63bdba", "e1b572", "b3cde3", "ffc05c", "acbe85", "d68e87",
+	"acdaed", "f09454", "ee8b45", "8ca4de", "e5c783", "e6b588", "77c9ec", "d0d5d6",
+	"ff7056", "b6c1de", "edc992", "c6a9c5", "78ccb4"
 ]
 const RARITY = [-1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 0, 0, 0, 1, 1, 2, 2, 3]
 const TIERS = ["SPORT", "RARE", "EPIC", "LEGENDARY"]
-const HUES = [Color("76e5cb"), Color("6dc1ff"), Color("ce9aff"), Color("ffc959")]
+const HUES = [Color("becdcf"), Color("83b7d9"), Color("baa6d0"), Color("e9be78")]
 # Full collection odds stay at 60/28/10/2 across 8/6/4/2 designs.
 const WEIGHT = [45, 28, 15, 6]
 const SHOW = 3.35

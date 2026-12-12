@@ -18,6 +18,27 @@ func open():
 	game.audio.enabled = false
 
 
+func check_airfield(gallery):
+	var taxi = gallery.lanes[0]
+	var before = gallery.clock
+	for t in [8., 10., 13.]:
+		gallery.clock = t
+		gallery.traffic(false)
+		assert(taxi.visible)
+		assert((taxi.position - gallery.PAD).is_equal_approx(Vector3.UP * .061))
+		assert(taxi.rotation.is_zero_approx())
+	gallery.clock = 16.
+	gallery.traffic(true)
+	assert(taxi.position.y > gallery.PAD.y + .2)
+	assert(!gallery.lanes[3].visible and gallery.lanes[2].visible)
+	var departure = taxi.transform
+	gallery.clock += 28.
+	gallery.traffic(false)
+	assert(taxi.transform.is_equal_approx(departure) and gallery.lanes[3].visible)
+	gallery.clock = before
+	gallery.traffic(false)
+
+
 func test():
 	var cfg = ConfigFile.new()
 	cfg.set_value("pilot", "paint", 3)
@@ -36,12 +57,16 @@ func test():
 	game.action("back")
 	game.action("skins")
 	assert(game.page == "skins" and game.gallery.visible and !game.garage.visible)
+	check_airfield(game.gallery)
 	assert(!game.audio.commentary_enabled and book.owned == 0)
 	for id in range(1, book.COUNT + 1):
 		game.action("swatch/" + str(id))
 		assert(game.hero.skin_id == id and game.hero.stats == stats)
 		assert(game.hero.crest.get_parent() == game.hero.shields[0])
 		assert(game.hero.crest.is_visible_in_tree())
+		var fitting = game.hero.crest.mesh
+		assert(fitting.get_surface_count() == 1 and fitting.get_aabb().end.y < .28)
+		assert(fitting.surface_get_format(0) & Mesh.ARRAY_FORMAT_TEX_UV)
 		game.action("finish")
 		assert(book.equipped == 0)
 	game.action("case")

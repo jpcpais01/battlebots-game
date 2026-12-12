@@ -34,11 +34,12 @@ func skin_grid(x, top):
 		rect(xx, yy, 65, 66, DARK)
 		swatch(id, xx + 4, yy + 4, 57, 57)
 		if !book.has(id):
-			rect(xx + 4, yy + 4, 57, 57, Color("030e263a"))
-		rect(xx + 4, yy + 60, 57, 4, hue)
+			rect(xx + 4, yy + 4, 57, 57, Color("0b101321"))
+		rect(xx + 4, yy + 60, 57, 2, hue)
 		var fitted = id == book.equipped
-		surface(xx + 35, yy + 35, 26, 25, SKY if fitted else DARK, SKY if fitted else DARK, 6)
-		icon("check" if book.has(id) else "lock", xx + 48, yy + 47, 17, INK if fitted else WHITE)
+		if book.has(id):
+			rect(xx+39, yy+38, 22, 22, SKY if fitted else DARK)
+			icon("check", xx+50, yy+49, 16, INK if fitted else WHITE)
 	button("swatch/0", "BASE PAINT", x, top + 440, 284, 68, false, "skins", book.selected == 0)
 
 
@@ -50,7 +51,7 @@ func skin_summary(x, top, dx):
 	var hue = book.HUES[book.RARITY[id]] if id else DIM
 	overline(book.TIERS[book.RARITY[id]] if id else "STANDARD", x, top, hue)
 	txt("OWNED" if owned else "PREVIEW", x + dx, top, 16, DIM, 2, 2)
-	title(book.LABELS[id], x, top + 53, 32, WHITE, 0, dx)
+	title(book.LABELS[id], x, top + 53, 29, WHITE, 0, dx)
 	if id:
 		swatch(id, x, top + 93, dx, 83)
 	else:
@@ -72,7 +73,7 @@ func skin_summary(x, top, dx):
 			equipped
 		)
 	else:
-		surface(x, top + 200, dx, 68, Color("142c40"), DARK)
+		surface(x, top + 200, dx, 68, Color("202c32"), DARK)
 		icon("lock", x + 28, top + 234, 24, hue)
 		txt("Next capsule odds", x + 52, top + 234, 17)
 		txt("%.1f%%" % book.odds(book.RARITY[id], true), x + dx - 14, top + 234, 19, hue, 2, 2)
@@ -108,8 +109,8 @@ func case_dialog():
 	bar("SKIN SHOP")
 	var x = w - mx - 420
 	var y = h * .5 - 207
-	surface(x - 32, y - 34, 452, 522, Color("221d40f7"), Color("080e20fc"), 20)
-	overline("NIGHT MARKET", x, y, Color("ff8fc3"))
+	surface(x - 32, y - 34, 452, 522, Color("212b30f7"), Color("0c1114fc"), 20)
+	overline("PEARL BAY", x, y, Color("c8d6dd"))
 	title("SKIN CAPSULE", x, y + 52, 36)
 	txt("One new skin. No duplicates or stat boosts.", x, y + 96, 18)
 	txt("TIER", x, y + 151, 15, DIM, 0, 2)
@@ -144,41 +145,19 @@ func case_dialog():
 
 
 func burst(t, hue, tier):
-	# A single expanding wave, then foil shards at different depths.
-	# Compute each position from show time so slow frames cannot stack bursts.
+	# Flecks of light scatter from the opening seam and lose speed in air.
 	var u = t - game.skins.OPEN
-	if u < 0.:
+	if u < 0. or u > 1.28:
 		return
-	var center = Vector2(mid, h * .54)
-	var wave = 1. - pow(1. - clampf(u / .64, 0., 1.), 3.)
-	if wave < 1.:
-		draw_arc(
-			center,
-			h * (.18 + .49 * wave),
-			0.,
-			TAU,
-			92,
-			Color(hue, .8 * (1. - wave)),
-			3. + 7. * (1. - wave),
-			true
-		)
-		draw_arc(
-			center, h * (.17 + .45 * wave), 0., TAU, 92, Color(WHITE, .46 * (1. - wave)), 2., true
-		)
-	var intensity = 1. - smoothstep(.72, 1.87, u)
-	for i in 42 + tier * 12:
-		var theta = i * 2.39996
-		var direction = Vector2.from_angle(theta)
+	var alpha = 1. - smoothstep(.16, 1.28, u)
+	for i in 20 + tier * 6:
+		var side = 1 if i % 2 else -1
 		var k = .5 + .5 * sin(i * 13.47)
-		var r = h * (.12 + (.18 + .34 * k) * (1. - exp(-u * 2.6)))
-		var p = (
-			center + direction * r + Vector2(12. * sin(theta + 4. * u), h * (.23 * u * u - .26 * u))
-		)
-		var v = Vector2.from_angle(theta + u * (4. + k * 8.))
-		var col = Color(WHITE if i % 4 == 0 else hue, intensity * (.46 + .47 * k))
-		draw_line(p - v * 6., p + v * 6., col, 1. + k * 3., true)
-		if i % 6 == 0:
-			draw_line(p - v.orthogonal() * 4., p + v.orthogonal() * 4., col, 2., true)
+		var drift = 1. - exp(-u * 2.6)
+		var x = mid + side * h * (.19 + (.05 + k * .21) * drift)
+		var y = h * (.62 + .18 * cos(i * 5.2) + .32 * u*u - (.13 + .32*k) * drift)
+		var v = Vector2(side*(1. - drift), u-.36) * 7.
+		draw_line(Vector2(x,y), Vector2(x,y) + v, Color(hue, alpha*(.38+.51*k)), 1.5, true)
 
 
 func prize_view():
@@ -188,32 +167,14 @@ func prize_view():
 	var hue = book.HUES[tier]
 	if book.reveal > 0.:
 		var t = book.SHOW - book.reveal
-		var power = smoothstep(.62, book.OPEN, t) * (1. - smoothstep(book.OPEN, 2.45, t))
-		if power > 0.:
-			for i in 12:
-				var x = mid + (1. if i % 2 else -1.) * (103. + 24. * i)
-				var dx = (x - mid) * .41
-				var tint = Color(hue, power * (.16 + .14 * sin(i * 31.)))
-				draw_primitive(
-					PackedVector2Array(
-						[
-							Vector2(x, h),
-							Vector2(x + 34, h),
-							Vector2(x + dx + 77, 0),
-							Vector2(x + dx, 0)
-						]
-					),
-					PackedColorArray([tint, tint, Color(hue, 0), Color(hue, 0)]),
-					no_uv
-				)
 		burst(t, hue, tier)
 		var bars = .051 * h * (smoothstep(0., .26, t) - smoothstep(2.62, book.SHOW, t))
 		rect(0, 0, w, bars, INK)
 		rect(0, h - bars, w, bars, INK)
 		button("back", "SKIP", w - mx - 124, my + 43, 124, 56, false, "next")
 		return
-	fade(0, 0, w * .39, h, Color("080825f7"), Color("11163200"))
-	fade(w, 0, -w * .39, h, Color("080825f7"), Color("11163200"))
+	fade(0, 0, w * .39, h, Color("0e1519f7"), Color("151c2100"))
+	fade(w, 0, -w * .39, h, Color("0e1519f7"), Color("151c2100"))
 	var x = mx + 12
 	var y = h * .5 - 99
 	overline("NEW SKIN", x, y, WHITE)
@@ -261,8 +222,9 @@ func studio():
 	bar("SKIN SHOP")
 	var top = h * .5 - 227
 	var x = w - mx - 289
-	surface(x - 19, top - 28, 327, 320, Color("191934d9"), Color("050d1ee8"), 14)
-	surface(x - 19, top + 307, 327, 220, Color("261c38dc"), Color("050d1ee8"), 14)
+	surface(x - 19, top - 28, 327, 320, Color("20292cea"), Color("10171beb"), 14)
+	surface(x - 19, top + 307, 327, 220, Color("20292cea"), Color("10171beb"), 14)
+	surface(mx-17, top-28, 318, 555, Color("162025db"), Color("0d151ac9"))
 	skin_grid(mx, top)
 	skin_summary(x, top, 289)
 	rotate_hint()

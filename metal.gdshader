@@ -181,7 +181,7 @@ void fragment(){
 	// Apply the selected print to painted armor, side shells and factory
 	// ceramics. Keep bearings, exposed wiring, labels and optics intact.
 	// Derivatives before the repeat avoid visible seams and mip shimmer.
-	vec2 print_pos=work*1.45+vec2(.416,.587);
+	vec2 print_pos=work*.92+vec2(.485,.531);
 	vec2 footprint_uv=vec2(224./1024.,224./1280.);
 	vec2 print_dx=dFdx(print_pos)*footprint_uv;
 	vec2 print_dy=dFdy(print_pos)*footprint_uv;
@@ -189,13 +189,17 @@ void fragment(){
 	if(wrap_tile.z>.5 && ((code>.05 && code<.55) || (code>.64 && code<.73))){
 		vec2 uv=(wrap_tile.xy*256.+16.+fract(print_pos)*224.)/vec2(1024.,1280.);
 		vec3 coat=textureGrad(wrap_map,uv,print_dx,print_dy).rgb;
-		float trim=step(.49,code)+1.-step(.14,code);
-		// Enamel on broad faces, lacquered metal piping on the trim.
-		pigment=mix(coat,wrap_light*.75+.06,.57*trim);
-		pigment=mix(pigment,wrap_light*.25,step(.405,code)*(1.-step(.49,code))*.62);
-		// Ceramic shells still chip like ceramic under the new enamel.
-		code=(code>.35 && code<.40) ? code : .21;
-		gloss=wrap_tile.w;
+		// Leave mechanisms, factory graphite, heat-treated metal and
+		// the hard shoulder rails exposed. Print only the enamel panels.
+		if(code>.14 && code<.405){
+			pigment=coat;
+			gloss=wrap_tile.w;
+		}else if(code>=.405 && code<.49){
+			pigment=mix(vec3(.103,.133,.149),coat,.19);
+			code=.27;
+		}else{
+			pigment=mix(pigment,coat,.24);
+		}
 	}
 	float bare=step(.49,code);
 	float paint=step(.14,code)-bare;
@@ -224,7 +228,7 @@ void fragment(){
 	if(economy){
 		vec3 base=pigment*pigment;
 		c=base*(vec3(.064,.101,.161)+vec3(1.,.88,.75)*key*1.21+vec3(.14,.29,.45)*soft+.18*facing*(1.-ar));
-		c+=spec*(.043+.36*fresnel+base*bare*.55)+vec3(.19,.42,.71)*fresnel;
+		c+=spec*(.043+.36*fresnel+base*bare*.55)+vec3(.25,.4,.57)*fresnel;
 	}else{
 		float sky=clamp(n.y*.5+.5,0.,1.);
 		vec3 illumination=vec3(0.);
@@ -240,17 +244,17 @@ void fragment(){
 		if(ar<1.){
 			float edge=max(0.,dot(n,vec3(.55,.48,-.68)));
 			float amber=max(0.,dot(n,vec3(-.86,.11,-.49)));
-			vec3 ambient=mix(vec3(.021,.026,.043),vec3(.123,.167,.251),sky*sky);
+			vec3 ambient=mix(vec3(.021,.026,.043),vec3(.125,.152,.19),sky*sky);
 			illumination=ambient*cavity+vec3(1.,.867,.737)*key*1.24
-					+vec3(.17,.31,.53)*soft*soft;
+					+vec3(.212,.284,.365)*soft*soft;
 			// A colored bank lights broad faces through their pigment.
 			// Reserve the bright reflected stripe for glancing views.
-			vec3 banks=vec3(.12,.53,1.14)*edge*edge*edge*edge*edge
-					+vec3(.96,.218,.055)*amber*amber*amber*amber*amber*amber;
+			vec3 banks=vec3(.36,.60,.87)*edge*edge*edge*edge*edge
+					+vec3(.84,.402,.195)*amber*amber*amber*amber*amber*amber;
 			illumination+=banks*.53+vec3(.225,.244,.283)*facing;
 			rim=banks*(.025+1.18*grazing)+fresnel*vec3(.056,.114,.21);
-			rim+=vec3(.17,.48,.97)*smoothstep(.80,.995,r.x)*(.046+grazing);
-			kick=vec3(.25,.55,.91)*fresnel*edge*edge;
+			rim+=vec3(.28,.47,.68)*smoothstep(.80,.995,r.x)*(.046+grazing);
+			kick=vec3(.35,.52,.71)*fresnel*edge*edge;
 		}
 		if(ar>0.){
 			// Approximate broad reflections with the measured RGB sky gradient.
@@ -304,14 +308,14 @@ void fragment(){
 	if(gloss>.5){
 		// Iridescent enamel catches a restrained secondary edge in motion.
 		vec3 pearl_tint=mix(pigment.brg,pigment,smoothstep(.72,.98,gloss));
-		c+=(pearl_tint*pearl_tint)*gloss*(.083+grazing*.35)*sunlit;
+		c+=(pearl_tint*pearl_tint)*gloss*(.024+grazing*.15)*sunlit;
 	}
 	c=sqrt(max(c,vec3(0.)));
 	c*=.53+.47*smoothstep(-.04,.42,wp.y);
 	c=c*1.135-.043;
 	if(COLOR.a>.92){
 		// Curved light pipes fall off towards their sides.
-		c=COLOR.rgb*(.86+.57*facing)+vec3(.16,.18,.19)*facing*facing;
+		c=COLOR.rgb*(.71+.42*facing)+vec3(.1,.12,.13)*facing*facing;
 	}else if(COLOR.a>.87){
 		// Dark concentric iris, warm emitter, optical coating and catchlight.
 		vec2 q=UV*2.-1.;
@@ -328,7 +332,7 @@ void fragment(){
 	}
 	if(wrap_tile.z>.5 && COLOR.a>.87){
 		float light=max(c.r,max(c.g,c.b));
-		c=mix(c,wrap_light*light+vec3(.11)*light*light,.82);
+		c=mix(c,wrap_light*min(light,1.18)+vec3(.08)*min(light*light,1.6),.82);
 	}
 	if(dent.w>0.){
 		float brittle=max(ceramic,glass);

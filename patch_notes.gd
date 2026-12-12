@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.10.0", "Pearl Bay", "The Skin Shop overlooks a new waterfront with air taxis and a working landing pad. All 20 finishes have new materials, names and helmet fittings. Your collection and equipped finish carry over. Updated factory armor, menus, capsule reveal and ringside displays."],
 	["0.9.0", "Night market", "Open Skins from Home to visit the rooftop shop. Eight new designs join the original twelve. Each has a matching helmet ornament. Preview any look, open a capsule and turn your bot to inspect the prize. The first draw is free, then 250 credits each. No duplicates."],
 	["0.8.1", "Every hit counts", "Fights last longer. A hard shot to the head, chest or core can end a bout while the bot still has power left. Rapid follow-ups are dangerous. Watch for knockdowns and damage to each limb. Pause to compare both sides. At the bell, clean damage and knockdowns decide the winner."],
 	["0.8.0", "Beach break", "Your bot is on holiday. Tap Play to answer the battle call or tap again to skip the scene. Tap your bot’s name for stats, specials and your fight record. The landscape button switches between the beach and the hangar."],

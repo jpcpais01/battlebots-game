@@ -4,9 +4,9 @@ const slots = ["Head", "Chest", "Core", "Arms", "Fists", "Legs"]
 const makers = ["FORGE", "KITE", "BASTION", "VECTOR"]
 const lines = ["FOUNDRY", "ALPINE", "RAMPART", "ORBITAL"]
 const technology = ["Twin hydraulics", "Active aerofoils", "Layered armor", "Magnetic suspension"]
-const colors = ["ff6827", "20dfdb", "ffc336", "ab8aff"]
+const colors = ["f69466", "86d4d0", "e5c27c", "b6b7dd"]
 const focus = ["Power", "Speed", "Armor", "Reach"]
-const paints = ["ff5515", "02c5cc", "ffb706", "9562ff", "e92736", "b9d1e0", "81dd31"]
+const paints = ["c95a31", "247787", "c89842", "595985", "a42735", "bdc6c9", "67755a"]
 const names = [
 	"TITAN", "RIFT", "ONYX", "ECHO", "NOVA", "VOLT", "HAVOC", "COBALT", "AXIOM", "VIPER", "CINDER", "NITRO"
 ]

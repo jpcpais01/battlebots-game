@@ -1,13 +1,13 @@
 extends Control
 const Spec = preload("res://spec.gd")
-const ORANGE = Color("ff652c")
-const WHITE = Color("f4f7fb")
-const SKY = Color("65f1ff")
-const DIM = Color("b1c6d6")
-const LINE = Color("7394aa66")
-const DARK = Color("091421f7")
-const GOLD = Color("ffbc50")
-const INK = Color("080f19")
+const ORANGE = Color("f49761")
+const WHITE = Color("f2f3ef")
+const SKY = Color("9dd6d5")
+const DIM = Color("b4bfc4")
+const LINE = Color("98a4a84d")
+const DARK = Color("10171bf5")
+const GOLD = Color("e6bf84")
+const INK = Color("0c1012")
 const DISPLAY = preload("res://pitlane.ttf")
 var game
 var w = 1280.
@@ -24,12 +24,16 @@ var dragged = false
 var normal = FontVariation.new()
 var heavy = FontVariation.new()
 var thick = FontVariation.new()
+var caption = FontVariation.new()
 
 
 func _ready():
 	for f in [normal, heavy, thick]:
 		f.base_font = ThemeDB.fallback_font
-	heavy.variation_embolden = .52
+	caption.base_font = ThemeDB.fallback_font
+	caption.spacing_glyph = 2
+	caption.variation_embolden = .63
+	heavy.variation_embolden = .46
 	thick.variation_embolden = 1.06
 	normal.variation_embolden = .2
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -40,7 +44,7 @@ func txt(label, x, y, sz, col = WHITE, align = 0, weight = 1, italic = false, wi
 	var text = str(label)
 	var ext = f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz)
 	var a = Vector2(roundf(x - ext.x * width * align * .5), roundf(y + sz * .347))
-	var tr = Transform2D(Vector2(width, 0), Vector2(-.18 if italic else 0., 1), a)
+	var tr = Transform2D(Vector2(width, 0), Vector2(-.05 if italic else 0., 1), a)
 	draw_set_transform_matrix(tr)
 	draw_string(f, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
@@ -235,11 +239,13 @@ func icon(kind, x, y, size, color = WHITE):
 # changing their width, so every label in a column shares the same cap height.
 func title(label, x, y, size, color = WHITE, align = 0, limit = 999., stretch = .88):
 	var text = str(label).to_upper()
-	var length = DISPLAY.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var wordmark = text == "BATTLEBOTS"
+	var font: Font = DISPLAY if wordmark else caption
+	var length = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var sx = minf(stretch, limit / maxf(length, 1.))
 	var pos = Vector2(roundf(x - length * sx * align * .5), roundf(y + size * .35))
-	draw_set_transform_matrix(Transform2D(Vector2(sx, 0), Vector2(-.18, 1), pos))
-	draw_string(DISPLAY, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+	draw_set_transform_matrix(Transform2D(Vector2(sx, 0), Vector2(-.15 if wordmark else 0., 1), pos))
+	draw_string(font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
@@ -269,39 +275,29 @@ func ticks(x, y, color, count = 3, size = 14.):
 
 
 func surface(x, y, dx, dy, top, base, inset = 10.):
-	# A single beveled color ramp. The clipped lower corner identifies actions.
-	var v = PackedVector2Array(
-		[
-			Vector2(x + inset, y),
-			Vector2(x + dx, y),
-			Vector2(x + dx, y + dy - inset),
-			Vector2(x + dx - inset, y + dy),
-			Vector2(x, y + dy),
-			Vector2(x, y + inset)
-		]
-	)
-	draw_polygon(v, PackedColorArray([top, top, base, base, base, top]))
-	rect(x + inset, y, dx - inset, 1., Color(1, 1, 1, .16))
+	# Fine highlight on brushed graphite. Keep full rectangular tap areas.
+	fade(x, y, dx, dy, top, base, true)
+	rect(x, y, dx, 1., Color(1, 1, 1, .14 if inset else .08))
 
 
 func overline(label, x, y, color = SKY):
-	ticks(x, y, color)
-	txt(label, x + 32, y, 16, color, 0, 2, false, .98)
+	rect(x, y - 1, 17, 2, color)
+	title(label, x + 28, y, 16, color, 0, 221)
 
 
 func button(id, label, x, y, dx, dy, primary = false, symbol = "", active = false):
 	region(id, x, y, dx, dy)
 	var hot = hover == id or pressed == id
-	var top = Color("21364b") if hot else Color("182838f5")
-	var base = Color("102231") if hot else Color("0d1926f5")
+	var top = Color("344248") if hot else Color("1a2227f4")
+	var base = Color("253035") if hot else Color("141a1ff4")
 	var ink = WHITE
 	if primary:
-		top = Color("ffac60") if hot else Color("ff8742")
-		base = Color("ff7026") if hot else Color("ff501a")
+		top = Color("ffe3c3") if hot else Color("edb081")
+		base = Color("f9b083") if hot else Color("dc9361")
 		ink = INK
 	elif active:
-		top = Color("145264")
-		base = Color("103245")
+		top = Color("305258")
+		base = Color("203539")
 		ink = SKY
 	if pressed == id:
 		y += 2
@@ -313,18 +309,16 @@ func button(id, label, x, y, dx, dy, primary = false, symbol = "", active = fals
 		if game.fade > 0.:
 			var sweep = x + 8 + (dx - 67) * reveal()
 			stripe(sweep, y + 3, 22, dy - 8, Color(1, 1, 1, .13 * sin(PI * reveal())), 25.)
-		path([x + 2, y + dy - 1, x + dx - 10, y + dy - 1, x + dx - 1, y + dy - 10], Color("ffb064"), 1.7)
-		for j in 3:
-			stripe(x + dx - 39 + 8 * j, y + dy - 19, 4, 14, Color("62180658"), 6)
+		rect(x, y + dy - 1, dx, 1, Color("f6ddbc88"))
 	elif hot or active:
 		rect(x, y + 12, 3, dy - 12, SKY)
 	if !label:
 		icon(symbol, x + dx * .5, cy, 29, SKY if hot else ink)
 	elif symbol:
-		icon(symbol, x + 36, cy, 32, ink if primary else SKY)
-		title(label, x + 65, cy, 25 if primary else 21, ink, 0, dx - 92)
+		icon(symbol, x + 34, cy, 27, ink if primary else SKY)
+		title(label, x + 61, cy, 22 if primary else 19, ink, 0, dx - 74)
 	else:
-		title(label, x + dx * .5 - 2, cy, 22 if primary else 18, ink, 1, dx - 32)
+		title(label, x + dx * .5, cy, 22 if primary else 18, ink, 1, dx - 32)
 
 
 func modal(label, dx, dy):
@@ -397,7 +391,7 @@ func bar(label = ""):
 		brand()
 	else:
 		button("back", "", mx, my + 21, 64, 61, false, "back")
-		title(label, mx + 88, my + 51, 32, WHITE, 0, 237)
+		title(label, mx + 88, my + 51, 27, WHITE, 0, 260)
 	var end = w - mx
 	if !label:
 		button("settings", "", end - 60, my + 21, 60, 60, false, "gear")

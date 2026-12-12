@@ -57,7 +57,7 @@ func home():
 	var top = bottom - 242
 	var hot = hover == "profile" or pressed == "profile"
 	region("profile", mx, top, 258, 69)
-	title(Spec.names[game.bot_name], mx, top + 36, 54, Color("071829"), 0, 205, .96)
+	title(Spec.names[game.bot_name], mx, top + 36, 54, Color("07182988"), 0, 205, .96)
 	title(Spec.names[game.bot_name], mx, top + 33, 54, SKY if hot else WHITE, 0, 205, .96)
 	for i in 3:
 		var length1 = 10 + i * 6
@@ -68,9 +68,9 @@ func home():
 		var x = mx + i * 137
 		hot = hover == id or pressed == id
 		region(id, x, bottom - 58, 130, 58)
-		surface(x, bottom - 58, 130, 58, Color("17405a") if hot else Color("102538ec"), DARK)
+		surface(x, bottom - 58, 130, 58, Color("17405a") if hot else Color("171f23f0"), DARK)
 		icon(id, x + 24, bottom - 29, 24, SKY if hot else WHITE)
-		title(["GARAGE", "PARTS", "SKINS", "TOUR"][i], x + 46, bottom - 28, 17, WHITE, 0, 75)
+		title(["GARAGE", "PARTS", "SKINS", "TOUR"][i], x + 44, bottom - 28, 16, WHITE, 0, 75)
 	var y = bottom - 22
 	hot = hover == "notes" or pressed == "notes"
 	region("notes", edge - 207, y - 28, 211, 56)
@@ -107,7 +107,7 @@ func bot_profile():
 	for i in 2:
 		var maker = game.parts[i + 4]
 		var row = y + 275 + 47*i
-		chassis_icon(i + 4, x + 16, row, 33, Color(Spec.fx[maker]))
+		chassis_icon(i + 4, x + 16, row, 33, Color(Spec.colors[maker]))
 		title(Spec.models[i + 4][maker], x + 46, row, 19, WHITE, 0, 298)
 
 
@@ -130,13 +130,13 @@ func customize():
 			y,
 			dx,
 			68,
-			Color("88341b" if sel else "1a3448" if hover == id else "0e1e30ed"),
-			Color("6025148c" if sel else "0713239a")
+			Color("503a2c" if sel else "1a3448" if hover == id else "141b20ed"),
+			Color("271e19cc" if sel else "10161bbb")
 		)
 		rect(x, y + 67, dx, 1, ORANGE if sel else LINE)
 		if sel:
 			rect(x, y, 4, 68, ORANGE)
-		chassis_icon(i, x + 33, y + 34, 36, Color("ff9454") if sel else DIM)
+		chassis_icon(i, x + 33, y + 34, 36, Color("f3bf98") if sel else DIM)
 		title(Spec.slots[i], x + 68, y + 23, 18)
 		txt(Spec.makers[game.parts[i]], x + 68, y + 48, 16, WHITE if sel else DIM)
 		icon("next", x + dx - 19, y + 34, 21, ORANGE if sel else DIM)
@@ -151,9 +151,9 @@ func customize():
 		region(id, rx, y, width, 83)
 		var active = game.parts.count(j) == 6 if factory else game.parts[game.slot] == j
 		var sel = game.preview == j if shop or factory else active
-		var col = Color(Spec.fx[j])
-		var base = Color("192c3e") if hover == id else Color("101e2df5")
-		surface(rx, y, width, 83, base.lerp(col, .19) if sel else base, Color("071220f7"))
+		var col = Color(Spec.colors[j])
+		var base = Color("192c3e") if hover == id else Color("1b2429ed")
+		surface(rx, y, width, 83, base.lerp(col, .19) if sel else base, Color("12191ef7"))
 		if sel:
 			rect(rx, y + 12, 4, 71, col)
 			rect(rx, y + 81, width - 10, 2, col)
@@ -176,7 +176,7 @@ func customize():
 	var current = game.hero.parts[game.slot]
 	var label = Spec.technology[current] if factory else Spec.talents[game.slot][current]
 	fade(rx, top + 399, width, 49, Color("071425f5"), Color("071425a0"))
-	icon("power", rx + 24, top + 423, 21, Color(Spec.fx[current]))
+	icon("power", rx + 24, top + 423, 21, Color(Spec.colors[current]))
 	txt(label, rx + 48, top + 423, 18, WHITE)
 	if factory:
 		var ready = game.set_owned(game.preview) == 6
@@ -479,9 +479,9 @@ const SEGMENTS = [
 	[Rect2(0, 105, 27, 24), Rect2(101, 105, 27, 24)],
 	[Rect2(27, 105, 35, 95), Rect2(66, 105, 35, 95)]
 ]
-const HEALTHY = Color("a7dbf4")
-const CRITICAL = Color("ff5747")
-const HEALTH_TINT = Color("5af4de")
+const HEALTHY = Color("c8d3d5")
+const CRITICAL = Color("ff755e")
+const HEALTH_TINT = Color("a7dbcf")
 
 
 func condition_color(value):
@@ -552,15 +552,10 @@ func silhouette(center, scale1, ratios, frame, hit = null):
 
 # Split the bevel into two quads so the phone can batch it with the bars.
 func fight_panel(x, y, dx, dy, start, end, cut = 8.):
-	var left = Vector2(x, y + cut)
-	var right = Vector2(x + dx, y + dy - cut)
-	var first = start.lerp(end, cut / dy)
-	var last = end.lerp(start, cut / dy)
-	draw_primitive(PackedVector2Array([Vector2(x + cut, y), Vector2(x + dx, y), right, left]),
-			PackedColorArray([start, start, last, first]), no_uv)
-	draw_primitive(PackedVector2Array([left, right, Vector2(x + dx - cut, y + dy), Vector2(x, y + dy)]),
-			PackedColorArray([first, last, end, end]), no_uv)
-	rect(x + cut, y, dx - cut, 1., Color(1., 1., 1., .16 * start.a))
+	# Smoke glass keeps the time and corner data legible over a camera feed.
+	var ink = Color("10161a")
+	fade(x, y, dx, dy, start.lerp(Color(ink, start.a), .58), end.lerp(Color(ink, end.a), .66), true)
+	rect(x, y, dx, 1., Color(1., 1., 1., .013 * cut * start.a))
 
 
 # The live map sits against the outside edge of each score strip. Show one
@@ -582,14 +577,9 @@ func body_status(i, edge, top, col):
 	var id = "inspect/" + str(i)
 	region(id, cx - 40, top, 80, 120)
 	var hot = pressed == id or hover == id
-	fight_panel(cx - 40, top, 80, 120, Color("133047e8") if hot else Color("0d2032de"), Color("040d18ce"), 9.)
-	for s in [-1, 1]:
-		var x = cx + s * 34
-		rect(x, top + 12, 1.5, 10, col)
-		rect(x, top + 98, 1.5, 10, col)
-		for j in 3:
-			rect(x, top + 52 + 8*j, 1.5, 2, LINE)
-	silhouette(Vector2(cx, top + 60), .51, ratios, b.display[i], hit)
+	fight_panel(cx - 40, top, 80, 110, Color("133047e8") if hot else Color("0d2032de"), Color("040d18ce"), 9.)
+	rect(cx - 40, top, 80., 2., col)
+	silhouette(Vector2(cx, top + 55), .47, ratios, b.display[i], hit)
 	var weak = ratios.find(ratios.min())
 	var zone = hit.zone if hit else weak
 	if !hit and ratios[weak] > .65:
@@ -619,7 +609,7 @@ func fighter_name(i):
 
 func fighter_color(i):
 	# A brighter readout preserves contrast for the red and violet paints.
-	return Color(game.bout.bots[i].paint).lightened(.22)
+	return Color(game.bout.bots[i].paint).lightened(.33)
 
 
 func damage_report(i, cy):
@@ -814,12 +804,12 @@ func score_strip(i, top):
 	var x = minf(outer, inner)
 	var hp = clampf(s[6] / 155., 0., 1.)
 	var charge = clampf(s[7] / 100., 0., 1.)
-	fight_panel(x - 12, top, dx + 24, 75, Color("0d1f30e8"), Color("050d1bba"), 9.)
-	stripe(outer + (2 if !i else -10), top + 10, 5, 19, col, 4.)
-	title(fighter_name(i), outer + side * 18, top + 20, 22, WHITE, i*2, dx - 93)
-	txt(condition_label(hp), inner, top + 20, 19, col if hp > .25 else CRITICAL, 2 - i*2, 2, true)
+	fight_panel(x - 12, top, dx + 24, 68, Color("0d1f30e8"), Color("050d1bba"), 9.)
+	rect(outer + (0 if !i else -4), top + 11, 4, 17, col)
+	title(fighter_name(i), outer + side * 14, top + 20, 20, WHITE, i*2, dx - 93)
+	txt(condition_label(hp), inner, top + 20, 18, col if hp > .25 else CRITICAL, 2 - i*2, 2, true)
 	var y = top + 37
-	rect(x, y, dx, 9, Color("344658"))
+	rect(x, y, dx, 7, Color("344658"))
 	# Read the loss trail at the replay cursor, never from a future impact.
 	var timeline = b.highlight if b.slow >= 0 else b.history
 	var cursor = int(b.slow) if b.slow >= 0 else timeline.size() - 1
@@ -828,19 +818,19 @@ func score_strip(i, top):
 		var old = timeline[maxi(0, cursor - 16)][0][i][6]
 		var loss = maxf(0., old / 155. - hp) * dx
 		if loss > 0:
-			rect(x + fill if !i else x + dx - fill - loss, y, loss, 9, Color("ffb55b"))
+			rect(x + fill if !i else x + dx - fill - loss, y, loss, 7, Color("ffb55b"))
 	if fill > 0:
 		var start = x if !i else x + dx - fill
-		fade(start, y, fill, 9, col.lightened(.14), col.darkened(.2), true)
+		fade(start, y, fill, 7, col.lightened(.14), col.darkened(.2), true)
 		rect(start, y, fill, 1, col.lightened(.48))
 	for j in range(1, 5):
-		stripe(x + dx * j * .2 - 2, y, 2, 9, Color("04101ca8"), 2.)
+		rect(x + dx * j * .2, y, 1, 7, Color("04101ca8"))
 	var power = WHITE if charge > .2 else GOLD
 	var energy = dx - 20
 	var ex = x + 20 if !i else x
-	icon("power", outer + side * 7, top + 59, 15, power)
-	rect(ex, top + 57, energy, 4, Color("354559"))
-	rect(ex if !i else ex + energy * (1. - charge), top + 57, energy * charge, 4, power)
+	icon("power", outer + side * 7, top + 54, 14, power)
+	rect(ex, top + 53, energy, 4, Color("354559"))
+	rect(ex if !i else ex + energy * (1. - charge), top + 53, energy * charge, 4, power)
 	body_status(i, edge, top, col)
 
 
@@ -904,8 +894,8 @@ func coaching(y):
 		region(id, x, y - 35, 136, 70)
 		fight_panel(x, y - 23, 132, 46, Color("13556be8") if sel else Color("233d55ee") if hot
 				else Color("102336d9"), Color("050d19d9"), 8.)
-		icon(["attack", "armor", "target"][i], x + 21, y, 23, SKY if sel else ORANGE)
-		title(["ATTACK", "DEFEND", "HEAD"][i], x + 42, y, 17, SKY if sel else WHITE, 0, 79)
+		icon(["attack", "armor", "target"][i], x + 21, y, 21, SKY if sel else DIM)
+		title(["ATTACK", "DEFEND", "HEAD"][i], x + 41, y, 16, SKY if sel else WHITE, 0, 79)
 		if sel:
 			stripe(x + 5, y + 19, 118 * remaining / 5., 3, SKY, 1.)
 	if game.voice.listening:

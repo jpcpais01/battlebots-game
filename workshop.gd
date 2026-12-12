@@ -41,7 +41,7 @@ func start(slot):
 	inlay = Color(Color(p), .41 + .02 * j)
 	f.part_key = j * 1000 + slot * 100 + sequence[slot]
 	sequence[slot] += 1
-	glow = ["ff922e", "19faff", "ffcd48", "b788ff"][j]
+	glow = ["ffac61", "8bd8e4", "e1b979", "a6abde"][j]
 	trim = [CU, W, BR, "b2bed1"][j]
 
 
@@ -279,7 +279,7 @@ func head(parent):
 	start(0)
 	match j:
 		0:
-			# Riveted foundry hood, twin glass eyepieces and breather hoses.
+			# Recess the rangefinders in a continuous smoked visor.
 			if fine:
 				# Folded crown over the respirator, with a split heat shield.
 				f.box(Vector3(0, .175, .023), Vector3(.136, .066, .239), IRON, .014, X * -.13)
@@ -289,15 +289,20 @@ func head(parent):
 				f.print_plate(Vector3(0, .185, .145), .069, X * -.13, .26, .36)
 			f.shell([[-.061, .158, .165, .016], [.132, .188, .18, 0], [.196, .115, .126, -.031]], p, 10)
 			f.box(Vector3(0, .123, .131), Vector3(.34, .056, .159), IRON, .019, Vector3(-.16, 0, 0))
+			f.box(Vector3(0, .049, .18), Vector3(.322, .098, .075), D, .021)
+			f.box(Vector3(0, .021, .211), Vector3(.248, .012, .019), G, .004)
 			for s in [-1, 1]:
-				optic(Vector3(s * .079, .056, .169), .069)
-				f.box(
-					Vector3(s * .082, .108, .19),
-					Vector3(.171, .052, .084),
-					BRONZE,
-					.009,
-					Vector3(0, 0, s * .225)
-				)
+				var sensor = Vector3(s * .074, .054, .216)
+				f.box(sensor, Vector3(.128, .02, .012), glow, .004, Z * s * .077, 1., true)
+				f.box(Vector3(s * .083, .103, .196), Vector3(.175, .038, .081),
+						IRON, .009, Z * s * .111)
+				f.box(Vector3(s * .129, -.011, .194), Vector3(.039, .124, .051),
+						G, .009, Z * s * -.62)
+				if fine:
+					f.rod(sensor, sensor + Z * .011, .024, K, 12)
+					f.lens(sensor + Z * .012, Z, .016, glow)
+					for k in 3:
+						f.box(Vector3(s*(.112+.01*k), .074, .22),Vector3(.005,.007,.006),S)
 				bolt(Vector3(s * .125, .122, .231), .015)
 				f.rod(X * s * .141, X * s * .196, .082, BRONZE, 10)
 				if fine:
@@ -317,16 +322,9 @@ func head(parent):
 			if fine:
 				for y in [-.135, -.024]:
 					f.box(Vector3(0, y, .218), Vector3(.129, .012, .018), CU)
-			for i in 5:
-				f.box(
-					Vector3((i - 2) * .027, -.083, .217),
-					Vector3(.016, .09, .011),
-					glow if i == 2 else D,
-					0,
-					Vector3.ZERO,
-					1,
-					i == 2
-				)
+			for i in 4:
+				f.box(Vector3(0, -.048-i*.022, .217),
+						Vector3(.134-i*.011, .012, .017), D, .003, X * .32)
 		1:
 			f.fairing(
 				[
@@ -358,8 +356,8 @@ func head(parent):
 					[
 						[-.047, .042, .063, .133, .04],
 						[.06, .048, .193, .162, -.056],
-						[.207, .027, .161, .169, -.262],
-						[.255, .007, .012, .159, -.464]
+						[.163, .027, .126, .169, -.235],
+						[.198, .012, .016, .152, -.361]
 					],
 					p
 				)
@@ -380,7 +378,7 @@ func head(parent):
 					for i in 3:
 						f.box(Vector3(s * .169, -.046 + i * .023, .204), Vector3(.042, .01, .012), BR)
 			f.box(Vector3(0, .045, -.022), Vector3(.393, .283, .338), SLATE, .056)
-			f.box(Vector3(0, .117, .061), Vector3(.413, .098, .346), p, .033)
+			f.box(Vector3(0, .117, .061), Vector3(.403, .087, .346), p, .032)
 			f.box(Vector3(0, .046, .179), Vector3(.331, .064, .053), D, .012)
 			f.box(Vector3(0, .046, .211), Vector3(.29, .017, .013), glow, 0, Vector3.ZERO, 1, true)
 			if fine:
@@ -418,15 +416,15 @@ func head(parent):
 			start(0)
 			for i in 3:
 				var a = TAU * i / 3.
-				f.ring(Vector3.ZERO, .281, .032, TITANIUM, false, true, a, 1.79, 22)
-				f.ring(Vector3.ZERO, .265, .009, glow, true, true, a, 1.88, 22)
+				f.ring(Vector3.ZERO, .244, .023, TITANIUM, false, true, a, 1.79, 22)
+				f.ring(Vector3.ZERO, .231, .005, glow, true, true, a, 1.88, 22)
 				if fine:
 					for k in 6:
 						var t = a + .174 + k * .286
-						f.box(Vector3(.298 * cos(t), .298 * sin(t), .005), Vector3(.033, .013, .018),
+						f.box(Vector3(.257 * cos(t), .257 * sin(t), .005), Vector3(.033, .013, .018),
 							W if k % 3 == 0 else INDIGO, 0., Z * t)
 				f.box(
-					Vector3(.294 * cos(a), .294 * sin(a), 0),
+					Vector3(.253 * cos(a), .253 * sin(a), 0),
 					Vector3(.061, .056, .061),
 					p,
 					.009,
@@ -491,7 +489,7 @@ func chest(parent):
 				# Exhaust stacks and a bent return manifold.
 				for k in 2:
 					var root = Vector3((.247 + .102 * k) * s, .189, -.192)
-					var top = root + Vector3(.054 * s, .592 - .11 * k, -.127)
+					var top = root + Vector3(.044 * s, .429 - .067 * k, -.17)
 					var up = (top - root).normalized()
 					f.rod(root, top, .061 if !k else .045, CU, 10)
 					f.rod(top - up * .18, top + up * .032, .068 if !k else .054, p if !k else IRON, 10)
@@ -551,7 +549,7 @@ func chest(parent):
 			for i in 5:
 				f.box(
 					Vector3(0, .221 + i * .043, .313),
-					Vector3(.244 - .034 * abs(i - 2), .023, .014),
+					Vector3(.244 - .034 * abs(i - 2), .016, .014),
 					glow,
 					0,
 					Vector3.ZERO,
