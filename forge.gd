@@ -6,9 +6,14 @@ var st = SurfaceTool.new()
 var tint: Color
 var trans := Transform3D.IDENTITY
 var vertices := 0
+# Workshop meshes inherit the finish of their own slot, including on hybrids.
+var maker: int
+var crown := 0.
+var crown_center := Vector3.ZERO
 
 
-func _init():
+func _init(factory := -1):
+	maker = factory
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if !alloy:
 		alloy = ShaderMaterial.new()
@@ -19,6 +24,15 @@ func _init():
 
 func tri(a: Vector3, b: Vector3, c: Vector3):
 	var n = (b - a).cross(c - a).normalized()
+	if crown > 0. and n.length_squared() > .9:
+		# Bow the reflection very slightly across pressed faces. Keep the
+		# chamfer sharp and leave positions and damage traces untouched.
+		var slope = crown * signf(n.dot(a - crown_center))
+		for point: Vector3 in [a, b, c]:
+			st.set_normal((n + (point - crown_center).slide(n) * slope).normalized())
+			st.add_vertex(point)
+		vertices += 3
+		return
 	st.set_normal(n)
 	st.add_vertex(a)
 	st.add_vertex(b)
@@ -51,7 +65,8 @@ func paint(col, lit = false):
 	elif col in ["1b2330", "394557", "090d15", "101927"]:
 		tint.a = 0.
 	else:
-		tint.a = .29
+		# .16 is generic. Workshop coatings run from .20 to .32.
+		tint.a = .20 + .04 * maker
 	st.set_color(tint)
 
 
@@ -74,6 +89,9 @@ func box(p: Vector3, size: Vector3, col, b = .0, rot := Vector3.ZERO, taper = 1.
 			var k = (i + 1) % 4
 			quad(v[i], v[k], v[k + 4], v[i + 4])
 		return
+	if maker >= 0 and !lit:
+		crown_center = t.origin
+		crown = .106 / maxf(x, maxf(y, z))
 	var rings = []
 	for j in 4:
 		var inset = b * .58 if j == 0 or j == 3 else 0.
@@ -100,6 +118,7 @@ func box(p: Vector3, size: Vector3, col, b = .0, rot := Vector3.ZERO, taper = 1.
 			quad(rings[j][i], rings[j][k], rings[j + 1][k], rings[j + 1][i])
 		tri(t * Vector3(0, y, 0), rings[3][i], rings[3][k])
 		tri(t * Vector3(0, -y, 0), rings[0][k], rings[0][i])
+	crown = 0.
 
 
 func rod(a: Vector3, b: Vector3, r: float, col, n = 10, lit = false, r2 = -1.):
@@ -108,12 +127,34 @@ func rod(a: Vector3, b: Vector3, r: float, col, n = 10, lit = false, r2 = -1.):
 	var x = axis.cross(Vector3.UP if abs(axis.y) < .96 else Vector3.FORWARD).normalized()
 	var z = axis.cross(x)
 	var u = trans * (a + x * r)
-	var v = trans * (b + x * (r if r2 < 0 else r2))
+	var end_radius = r if r2 < 0 else r2
+	var v = trans * (b + x * end_radius)
+	var turned = maker >= 0 and n >= 8 and !lit
+	var taper = axis * ((r - end_radius) / maxf(.0001, a.distance_to(b)))
+	var prev = trans.basis * (x + taper).normalized()
 	for i in range(1, n + 1):
 		var dir = x * cos(i * TAU / n) + z * sin(i * TAU / n)
 		var m = trans * (a + dir * r)
-		var l = trans * (b + dir * (r if r2 < 0 else r2))
-		quad(u, m, l, v)
+		var l = trans * (b + dir * end_radius)
+		if turned:
+			# Share side normals around machined cylinders, but keep the
+			# end caps planar and hexagonal bolts faceted.
+			var next = trans.basis * (dir + taper).normalized()
+			st.set_normal(prev)
+			st.add_vertex(u)
+			st.set_normal(next)
+			st.add_vertex(m)
+			st.add_vertex(l)
+			st.set_normal(prev)
+			st.add_vertex(u)
+			st.set_normal(next)
+			st.add_vertex(l)
+			st.set_normal(prev)
+			st.add_vertex(v)
+			vertices += 6
+			prev = next
+		else:
+			quad(u, m, l, v)
 		tri(trans * a, m, u)
 		tri(trans * b, v, l)
 		u = m
@@ -204,6 +245,9 @@ func plate(outline, z, depth, col, bevel = .012):
 	if Geometry2D.is_polygon_clockwise(PackedVector2Array(pts)):
 		pts.reverse()
 	paint(col)
+	if maker >= 0:
+		crown_center = trans * Vector3(center.x, center.y, z + depth * .5)
+		crown = .54
 	var last = []
 	for j in 3:
 		var band = []
@@ -219,6 +263,7 @@ func plate(outline, z, depth, col, bevel = .012):
 			if j == 0:
 				tri(trans * Vector3(center.x, center.y, z), band[k], band[i])
 		last = band
+	crown = 0.
 
 
 # Variable-section fairing with interpolated normals. Sections go from the

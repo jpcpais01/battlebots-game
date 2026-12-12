@@ -27,7 +27,7 @@ func _init(spec, paint):
 
 func start(slot):
 	j = kit[slot]
-	f = Forge.new()
+	f = Forge.new(j)
 	glow = ["ff922e", "19faff", "ffcd48", "b788ff"][j]
 	trim = [CU, W, BR, "b2bed1"][j]
 

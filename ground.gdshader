@@ -11,5 +11,6 @@ void fragment(){
 	float d=dot(p,p);
 	float coverage=1.-smoothstep(shape.y,1.,d);
 	ALBEDO=COLOR.rgb;
-	ALPHA=coverage*COLOR.a;
+	// Reflected color diffuses away from the deck contact (UV.y = 1).
+	ALPHA=coverage*COLOR.a*(1.-shape.z*(1.-UV.y)*.88);
 }

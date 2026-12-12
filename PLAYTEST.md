@@ -1,5 +1,23 @@
 # Playtest record
 
+## Graphics pass 1 of 2 — Armor, pose shadows and deck contact
+
+- Compared against motion pass 5 (`4852570`) on 12 December 2026 in Godot 4.7.2. In Cape Masters, the overhead lights flattened Kite’s white shell and reflections jumped across the flat faces of Forge cylinders. Vector’s purple claws left orange smudges on the turntable with the standard paint. A first lighting revision also left Bastion’s dark plates hard to separate in the clinch. A broader overhead highlight restored the edges.
+- Smoothed the side normals of machined cylinders and bowed reflections across chamfered plates without changing triangles, sockets or collision geometry. Each slot carries its maker’s coating through paint changes and part loss. Forge uses a rough powder finish, Kite has pearl highlights, Bastion has matte layered slate and Vector has a violet glancing tint. Fine machining lines fade at distance. The newest dent also bends reflected light between vertices. Scraped lips catch light and the impact flash falls off faster across distant plates.
+- The visible chest, head and gloves of both fighters soften the key light per vertex, including during interpolated replays. Missing gloves stop occluding and missing plates expose a smaller frame. Deck shadows follow the planted end of the foot, knees, low fists and fallen torsos. Reflected color follows the boot and shin materials and fades along the deck. Eco skips the pose lighting, arm shadows and reflections and retains the original 77% scale. Native resolution and 2× MSAA remain the default.
+- Local silent comparison in `build/Graphics-1-armor.mp4` at 30 fps. The upper panel shows motion pass 5 and the lower panel shows graphics pass 1. Game seed 78 and bout seed 0 cover Forge versus Kite live, the 0.4× replay and late damage, Bastion versus Vector, then a hybrid [1, 2, 3, 0, 2, 1] versus Kite in Eco. Both HP bar lengths and the clock glyphs matched across 240 paired gameplay frames after thresholding the HUD. The last three stills use identical controlled hits on Forge. Fixed the retired audio call in `tests/damage_closeup.gd` and updated its pose lighting.
+- With disposable saves, lighting, factory, damage, career, referee, audio, contact, grappling and combinations passed. The new lighting check fills 56 of 64 ground instances before Pip, removes eight after a glove and lower leg detach and restores them on repair. With only the two robots visible, 3,494 sampled pixels lost over 0.035 luminance under pose shadows at 960 × 540. Returning to Eco restored the sampled colors within 0.01.
+
+| Octagon at 960 × 540, Mesa llvmpipe GLES | Motion 5 | Graphics 1 |
+| --- | ---: | ---: |
+| Native median frame time, two runs | 116.8–123.1 ms | 116.9–117.3 ms |
+| Eco median frame time, median of three runs | 41.5 ms | 43.2 ms |
+| Eco p90 frame time, median of three runs | 51.5 ms | 51.3 ms |
+| Draw calls, both modes | 152 | 152 |
+| Native primitives | 68,264 | 68,264 |
+
+- Offline captures and desktop software timings cannot establish Android performance. Eco showed a small median increase with overlapping run ranges. Verify on hardware. The soft shadows use spheres and the reflections use blurred bands. Thin fins and loose debris have no individual projection. Arena and broadcast polish and Android packaging remain for graphics pass 2.
+
 ## Motion pass 5 of 5 — Combinations, spacing and replay continuity
 
 - Compared against `bf6c666` on 12 December 2026 in Godot 4.7.2. In Cape Masters (game seed 78, bout seed 0), Kite returned to guard between a hook, jab and cross. Both bots repeatedly closed to the same range. A stagger could leave a combo bonus active. The local `build/Motion-5-combinations.mp4` compares the opening at normal and quarter speed. Outcomes diverge after the first exchange. The full local `build/BattleBots-Motion-5.mp4` includes game audio, replays, Pip and the exit.

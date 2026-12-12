@@ -28,7 +28,7 @@ func setup():
 	fighter = b.sim.fighters[0]
 	fighter.pos = Vector3.ZERO
 	game.cam.fov = 27.
-	game.audio.crowd(false)
+	game.audio.enabled = false
 
 
 func hit(volume, hp, force):
@@ -68,5 +68,6 @@ func _process(_dt):
 	game.cam.position = Vector3(.06, 1.98, 3.54 + .34 * shift)
 	game.cam.look_at(Vector3(.21 * shift, 1.91 - .14 * shift, 0))
 	b.venue.sight(game.cam, .2)
+	game.lighting.redraw(game.cam, b.bots)
 	b.impacts.render(b.wear, time, game.cam, game.audio)
 	return frame >= 239

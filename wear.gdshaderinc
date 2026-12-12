@@ -26,13 +26,15 @@ vec3 scuff(vec3 coat, vec3 point, vec4 hit, vec4 face, vec3 shine, float key, fl
 	float score=1.-smoothstep(.009,.051,min(gouge,abs(gouge-.139)));
 	float scraped=(1.-smoothstep(.32,.68,rough))*falloff;
 	float cavity=(1.-smoothstep(.18,.42,rough))*deep;
-	float ridge=smoothstep(.34,.48,rough)*scraped;
-	vec3 steel=vec3(.27,.302,.35)*(.29+key*.42+mask.g*.7)+shine*.12;
+	// The rolled lip catches light opposite the scorched interior.
+	float ridge=smoothstep(.26,.41,rough)*scraped;
+	float lip=clamp(.63-local.y*.96+local.x*.63,.08,1.);
+	vec3 steel=vec3(.27,.302,.35)*(.29+key*.42+mask.g*.7)+shine*.19;
 	vec3 carbon=vec3(.021,.023,.032)+vec3(.138,.061,.033)*smoothstep(.13,.41,rough)*mask.g;
 	coat*=1.-falloff*(.17+.59*weight);
 	coat=mix(coat,steel,clamp(scraped*(.61+.56*deep)+score*falloff,0.,1.));
-	coat+=vec3(.54,.56,.58)*(ridge*step(.48,mask.g)+score*falloff*.46);
+	coat+=vec3(.69,.74,.79)*(ridge*lip*smoothstep(.29,.63,mask.g)+score*falloff*.46);
 	coat=mix(coat,carbon,clamp(cavity+split*1.26,0.,1.));
-	coat+=heat*vec3(1.,.232,.026)*(split+ridge*.87)*smoothstep(.36,.6,mask.g);
+	coat+=heat*vec3(1.,.26,.039)*(split*1.4+ridge*1.18)*smoothstep(.27,.56,mask.g);
 	return coat;
 }
