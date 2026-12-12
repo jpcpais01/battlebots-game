@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 
 // Square-root encoded radiance. An octahedral lookup replaces a live probe.
+uniform sampler2D pressings : filter_linear_mipmap,repeat_disable;
 uniform sampler2D finish_map : filter_linear_mipmap,repeat_enable;
 uniform sampler2D markings : filter_linear_mipmap,repeat_disable;
 uniform sampler2D studio : filter_linear_mipmap,repeat_disable;
@@ -71,9 +72,28 @@ void fragment(){
 	// object coordinates so brushed features stay put during articulation.
 	vec2 work=vec2(lp.x+.713*lp.z,lp.y-.426*lp.z+.119*lp.x);
 	vec4 finish=vec4(0.);
+	float recess=0.;
+	float lip=0.;
 	vec3 v=normalize(CAMERA_POSITION_WORLD-wp);
 	n*=dot(n,v)<0. ? -1. : 1.;
 	if(!economy){
+		// Build the cotangent frame in the fragment so mirrored or bowed
+		// shells can share one pressing. Fade subpixel tooling into paint.
+		vec3 dx=dFdx(wp),dy=dFdy(wp);
+		vec2 tx=dFdx(UV),ty=dFdy(UV);
+		if(UV.x>1.0){
+			vec4 stamp=textureGrad(pressings,UV-vec2(1.,0.),tx,ty);
+			vec3 px=cross(dy,n),py=cross(n,dx);
+			vec3 tangent=px*tx.x+py*ty.x;
+			vec3 bitangent=px*tx.y+py*ty.y;
+			float fade=1.-smoothstep(.011,.045,max(length(tx),length(ty)));
+			vec2 slope=(stamp.rg-.502)*fade;
+			vec3 tool=tangent*slope.x+bitangent*slope.y;
+			float scale2=max(dot(tangent,tangent),dot(bitangent,bitangent));
+			n=normalize(n+tool*inversesqrt(max(1.e-16,scale2))*.89);
+			recess=stamp.b*fade;
+			lip=max(0.,stamp.a-.063)*fade;
+		}
 		finish=texture(finish_map,work*2.35)-.5;
 		vec3 brushed=mat3(MODEL_MATRIX)*vec3(finish.r+.57*finish.a,finish.g+finish.a,finish.b*.48);
 		n=normalize(n+brushed*(.033+.039*step(.49,COLOR.a)));
@@ -102,7 +122,7 @@ void fragment(){
 	float grain=finish.r+.56*finish.g;
 	float rough=3.62-1.11*paint-1.97*bare-.41*glass+1.26*cast
 			+.27*powder+1.06*matte-1.04*pearl-.62*anodized;
-	rough=clamp(rough+grain*1.28-finish.a*.94,.65,5.);
+	rough=clamp(rough+grain*1.28-finish.a*.94+.73*recess-1.09*lip,.65,5.);
 	vec3 spec=environment(r,rough);
 	float key=max(0.,dot(n,KEY))*visibility;
 	float soft=max(0.,dot(n,vec3(.75,.16,.64)));
@@ -115,16 +135,16 @@ void fragment(){
 		float edge=max(0.,dot(n,vec3(.55,.48,-.68)));
 		float amber=max(0.,dot(n,vec3(-.86,.11,-.49)));
 		float sky=clamp(n.y*.5+.5,0.,1.);
-		vec3 ambient=mix(vec3(.021,.026,.043),vec3(.144,.198,.293),sky*sky);
-		vec3 illumination=ambient*cavity+vec3(1.,.867,.737)*key*1.49
-				+vec3(.21,.41,.62)*soft*soft;
-		vec3 albedo=COLOR.rgb;
+		vec3 ambient=mix(vec3(.021,.026,.043),vec3(.123,.167,.251),sky*sky);
+		vec3 illumination=ambient*cavity+vec3(1.,.867,.737)*key*1.24
+				+vec3(.17,.31,.53)*soft*soft;
+		vec3 albedo=mix(COLOR.rgb,vec3(.72,.76,.8),lip*.84);
 		float composite=1.-step(.05,COLOR.a);
 		albedo*=1.+grain*(.21+.21*cast-.11*pearl)+finish.b*(composite*.86+slate*.39);
 		// Direct paint and conductive metal have different reflection tints.
 		vec3 substrate=albedo*albedo;
-		c=substrate*illumination*(1.-bare*.72);
-		vec3 f0=mix(vec3(.026+paint*.041+pearl*.031),substrate*.87+.022,bare);
+		c=substrate*illumination*(1.-bare*.72-.214*pearl);
+		vec3 f0=mix(vec3(.032+paint*.055+pearl*.041),substrate*.87+.022,bare);
 		f0=mix(f0,vec3(.072,.124,.198),glass);
 		f0+=anodized*vec3(.124,.041,.27)*(1.-facing);
 		vec3 tint=mix(vec3(1.),albedo,paint*.45+cast*.51);
@@ -135,14 +155,28 @@ void fragment(){
 		c+=edge*edge*edge*edge*edge*vec3(.12,.53,1.14)+fresnel*vec3(.056,.114,.21);
 		c+=vec3(.96,.174,.031)*amber*amber*amber*amber*amber*amber;
 		c+=vec3(.035,.094,.16)*pearl*fresnel+vec3(.065,.021,.19)*anodized*(1.-facing);
-		c*=cavity*(.68+.32*visibility);
+		// Curved clearcoat gets a broad softbox and a tighter hotspot
+		// from the warm bank. Suppress the brightest glints on rough metal.
+		float bulb=max(0.,dot(r,vec3(-.407,.778,.479)));
+		float hot=bulb*bulb;
+		hot*=hot;
+		hot*=hot;
+		hot*=hot;
+		float gleam=hot*hot*hot*hot;
+		c+=(.13*hot+.92*gleam)*vec3(1.,.853,.69)*visibility*(1.-.78*matte);
+		c+=vec3(.17,.48,.97)*smoothstep(.80,.995,r.x)*(.29+fresnel);
+		c*=cavity*(.61+.39*visibility)*(1.-.925*recess);
+		c+=lip*(spec*.19+vec3(.12,.16,.22));
+		// Narrow, cool kick along the silhouette, including dark underframes.
+		c+=vec3(.25,.55,.91)*fresnel*edge*edge;
 		c+=max(0.,finish.a)*(.19+key)*vec3(.29,.34,.41);
 	}
 	c=sqrt(max(c,vec3(0.)));
 	c*=.53+.47*smoothstep(-.04,.42,wp.y);
-	c=c*1.09-.028;
+	c=c*1.135-.043;
 	if(COLOR.a>.92){
-		c=COLOR.rgb*1.21+vec3(.031,.045,.055);
+		// Curved light pipes fall off towards their sides.
+		c=COLOR.rgb*(.86+.57*facing)+vec3(.16,.18,.19)*facing*facing;
 	}else if(COLOR.a>.87){
 		// Dark concentric iris, warm emitter, optical coating and catchlight.
 		vec2 q=UV*2.-1.;
@@ -151,7 +185,7 @@ void fragment(){
 		float led=1.-smoothstep(.38-aa,.38+aa,d);
 		float halo=1.-smoothstep(.012,.086+aa,abs(d-.74));
 		vec2 glint=q-vec2(-.26,.36);
-		c=vec3(.025,.038,.06)+COLOR.rgb*(led*1.51+halo*.94+.36/(1.+12.*d*d))
+		c=vec3(.025,.038,.06)+vec3(.94,.99,1.)*led*.78+COLOR.rgb*(led*1.81+halo*1.22+.47/(1.+12.*d*d))
 			+vec3(.09,.16,.21)*smoothstep(.58,.98,d)
 			+vec3(.91,.97,1.)*(1.-smoothstep(.0,.049,dot(glint,glint)));
 	}else if(COLOR.a>.83){

@@ -10,6 +10,6 @@ void vertex(){
 	float glint=.5+.5*cos(p.x*3.1+p.z*2.7);
 	float halo=smoothstep(.71,1.,gleam)*(.016+.098*glint);
 	tint=COLOR.rgb*lit+vec3(.51,.76,.98)*halo;
-	if(COLOR.a>.92) tint=COLOR.rgb*1.24;
+	if(COLOR.a>.92) tint=COLOR.rgb*1.14;
 }
 void fragment(){ ALBEDO=tint; }

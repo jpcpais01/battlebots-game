@@ -53,6 +53,19 @@ func run():
 		bots.append(bot)
 	if DisplayServer.get_name() != "headless":
 		await check_pixels()
+	# Face the camera with both visors, ports and power hubs. Disabling a
+	# chest or changing quality must retire the corresponding bloom.
+	deck.redraw(cam, bots)
+	var lights = deck.count
+	assert(lights >= 6 and lights <= 14)
+	assert(deck.lamps.multimesh.visible_instance_count == lights)
+	bots[0].shields[1].visible = false
+	deck.redraw(cam, bots)
+	assert(deck.count == lights - 1)
+	bots[0].shields[1].visible = true
+	deck.redraw(cam, bots, false, true)
+	assert(deck.count == 0 and deck.lamps.multimesh.visible_instance_count == 0)
+	print("PASS lamp batch, armor loss and Eco")
 	# Force all contact patches and reflections into the same batch.
 	for bot in bots:
 		bot.position.y = -2.

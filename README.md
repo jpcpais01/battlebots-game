@@ -2,9 +2,15 @@
 
 [Download BattleBots 0.6.1 for Android](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.6.1/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.6.1)
 
-The 0.6.1 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+The 0.6.2 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
+
+## Local 0.6.2 update — Armor and arena
+
+Look for panel seams, exposed metal edges and recessed tooling on the factory builds. Rotate a bot in the garage to see its visor, core and lights catch the new work lamps. During fights, strike light reaches the scuffed canvas and returns in slow motion. The first rows of the audience have separate cheering arms. The rest of the crowd moves with the wave and the lights. These are illustrated figures on curved strips, so they have limited depth when viewed from the side.
+
+Full quality keeps native 3D resolution and adds local glow around optical parts. Eco skips the extra glow, panel relief and reflected strike lights and draws five seating rows instead of seven. Combat rules, saved parts and camera permissions are unchanged.
 
 ## 0.6.1 update — Menus and broadcast
 
@@ -54,7 +60,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.6.1 package uses Android version code 17 and the same signing certificate as 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.6.2 package uses Android version code 18 and the same signing certificate as 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -134,6 +140,8 @@ The Android preset targets ARM64 with OpenGL ES 3, SDK 36 and a minimum API leve
 
 The original Pitlane display face is built from polygon outlines in `tools/make_display.py`. Run with Python and fontTools to regenerate `pitlane.ttf`. Regenerate the two picker illustrations with `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 960x448 --fixed-fps 30 --rendering-driver opengl3_es -s tests/bake_views.gd` on a graphical display. Run `godot --headless --import` after regenerating assets.
 
+The canvas, figure and armor maps are generated offline from original designs. From the project root run `python3 tools/bake_canvas.py`, `python3 tools/bake_fans.py` and `python3 tools/bake_panels.py` with Pillow, NumPy and SciPy installed. Use the existing Pitlane face for the floor lettering. Import the maps before regenerating the picker illustrations.
+
 The checked-in assets are ready for export. In Godot 4.7.2, rebuild the maps after editing their generators. Bake the assembly shading again after changing workshop geometry, emission order or indexing. The lookup key combines the manufacturer, part slot and assembly number in that slot. Each assembly uses 32 hemisphere samples per vertex at two distance scales and stores the result in UV2. The runtime keeps the data on a single surface per assembly. If the vertex count changes, a stale entry is skipped until the next bake.
 
 ```sh
@@ -145,6 +153,12 @@ godot --headless -s tests/bake_occlusion.gd
 ```
 
 ## Verification
+
+For a fixed action sample, use the following command twice with a fresh profile each time, switching `full` to `eco`. It enters the seed 3 quick fight, advances 145 steps, warms up for 16 frames and measures the next 48. With the mode unset the benchmark keeps its opening and garage samples.
+
+```sh
+BB_FIGHT_BENCH=full XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --fixed-fps 30 --disable-vsync --audio-driver Dummy --rendering-driver opengl3_es --resolution 960x540 -s tests/render_benchmark.gd
+```
 
 Run the development engine for assertions. Use separate save storage for tests that exercise the garage or career.
 

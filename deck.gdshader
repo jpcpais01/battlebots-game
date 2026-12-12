@@ -2,6 +2,9 @@ shader_type spatial;
 render_mode unshaded;
 global uniform bool economy;
 uniform bool arena;
+uniform vec4 flash;
+uniform vec3 flash_color;
+uniform sampler2D canvas_map : filter_linear_mipmap,repeat_disable;
 uniform sampler2D finish_map : filter_linear_mipmap,repeat_enable;
 uniform vec3 accent:source_color;
 varying vec3 wp;
@@ -47,9 +50,19 @@ void fragment(){
 		vec2 edge=abs(p);
 		float oct=max(max(edge.x,edge.y),.70710678*(edge.x+edge.y));
 		float mat=(rubber.b-.5)*.167+.32*scuff;
-		surface=mix(vec3(.345,.395,.439),vec3(.037,.062,.105),smoothstep(.15,4.86,oct))*(.762+.41*grain+mat);
+		surface=mix(vec3(.431,.455,.481),vec3(.016,.029,.057),smoothstep(.15,4.86,oct))*(.762+.41*grain+mat);
 		float sweep=.5+.5*cos(p.x*1.23+p.y*.63+TIME*.48);
 		surface+=accent*(.065+.21*sweep)*smoothstep(1.7,4.6,d);
+		// Single atlas for pigmented rubber, league and maker screens,
+		// tread abrasion and eight warm/cool contrasting corner marks.
+		vec3 print_mask=texture(canvas_map,p*.1+.5).rgb;
+		float enamel=max(0.,2.*print_mask.b-1.);
+		float tread=max(0.,1.-print_mask.b*2.);
+		float press=(1.-tread*.68)*(.91+.16*grain);
+		surface*=1.-.72*print_mask.r*press;
+		surface+=vec3(.33,.37,.398)*print_mask.g*press;
+		surface=mix(surface,accent*1.16+.066,enamel*.76);
+		surface*=1.-.195*tread;
 		// Inlaid perimeter bands and recessed panel joins follow the cage.
 		float trim=abs(oct-4.19);
 		float edge_light=1.-smoothstep(.012,.036,trim);
@@ -60,7 +73,7 @@ void fragment(){
 		float join=min(seam.x,seam.y);
 		float aa=clamp(fwidth(join),.001,.09);
 		surface*=1.-.39*(1.-smoothstep(.0,.006+aa,join))*.006/(.006+aa);
-		surface+=.042*(1.-smoothstep(.0,.005+aa,abs(join-.009)));
+		surface+=.029*(1.-smoothstep(.0,.005+aa,abs(join-.009)));
 		surface+=.106*exp(-abs(oct-3.59)*64.);
 		surface*=1.-.32*smoothstep(3.92,4.12,oct);
 		surface+=accent*.54*exp(-abs(oct-4.22)*125.);
@@ -71,10 +84,26 @@ void fragment(){
 		if(!economy){
 			// Project the LED fascia onto the octagonal floor along the
 			// camera ray, then stretch the reflection away from the lamps.
-			vec2 rim_hit=abs(p+r.xz*1.91/max(.13,r.y));
+			vec2 hit=p+r.xz*1.91/max(.13,r.y);
+			vec2 rim_hit=abs(hit);
 			float rail=max(max(rim_hit.x,rim_hit.y),.70710678*(rim_hit.x+rim_hit.y));
 			float streak=pool(vec2(rail-4.85+(grain-.5)*.29,0.),4.7);
-			surface+=gloss*streak*(.37+grain)*(.18*accent+vec3(.081,.124,.169));
+			float side=max(rim_hit.x,rim_hit.y)-.70710678*(rim_hit.x+rim_hit.y);
+			vec3 corner=mix(vec3(1.,.218,.041),vec3(.097,.53,1.),smoothstep(-.32,.32,side));
+			float spread=pool(vec2(rail-4.85,0.),.69);
+			surface+=gloss*(.31+grain)*(.24*streak+.17*spread)*corner;
+			// Reflected strike light follows the same clock as the live
+			// armor, including recorded pauses and slow motion.
+			if(flash.w>0.){
+				vec3 delta=flash.xyz-wp;
+				float dist2=dot(delta,delta)+.16;
+				vec2 patch=delta.xz-r.xz*max(.0,delta.y)/max(.13,r.y);
+				float bounce=pool(patch,3.8)*gloss;
+				surface+=flash_color*flash.w*(.35/dist2+.76*bounce)*(.67+.66*grain);
+			}
+			// A soft light pool under each corner post.
+			vec2 near_side=vec2(max(edge.x,edge.y),min(edge.x,edge.y));
+			surface+=vec3(.135,.25,.44)*pool((near_side-vec2(4.21,1.77)),2.3);
 		}
 		// Falloff from the truss lights and soft reflection down the center.
 		vec2 folded=vec2(max(edge.x,edge.y),min(edge.x,edge.y));

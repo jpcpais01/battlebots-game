@@ -8,8 +8,23 @@ var used = 0
 var eye: Vector3
 var garage = false
 
+# Small, depth-tested optical blooms, submitted together even on mixed
+# builds. Positions in each manufacturer's own shell coordinates.
+const LIGHTS = [Color("ff8719"), Color("17faff"), Color("ffbe32"), Color("bd71ff")]
+const EYES = [
+	Vector3(.079, .056, .212), Vector3(.076, .023, .26),
+	Vector3(.064, .046, .225), Vector3(0, .018, .224)
+]
+const PORT = [
+	Vector3(0, .307, .334), Vector3(.092, .29, .263),
+	Vector3(0, .345, .384), Vector3(0, .366, .221)
+]
+var lamps = MultiMeshInstance3D.new()
+var count = 0
+
 
 func _init():
+	build_lamps()
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
@@ -120,11 +135,14 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null):
 	garage = showroom
 	eye = cam.global_position
 	used = 0
+	count = 0
 	var first = NO_BLOCKERS
 	var second = NO_BLOCKERS
 	for bot in actors:
 		if !bot.visible:
 			continue
+		if !eco:
+			emitters(bot)
 		var skull = bot.head.global_position
 		var hips = bot.hips.global_position
 		var chest = bot.chest.global_position + bot.chest.global_basis.y * .34
@@ -169,3 +187,61 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null):
 		var p = referee.position
 		band(p - Vector3.RIGHT * .12, p + Vector3.RIGHT * .12, .25 + p.y * .084, .16, .08)
 	multimesh.visible_instance_count = used
+	lamps.multimesh.visible_instance_count = count
+
+
+func build_lamps():
+	var batch = MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_colors = true
+	batch.use_custom_data = true
+	batch.mesh = QuadMesh.new()
+	# Two eyes, two chest ports, two hands and a power hub per bot.
+	batch.instance_count = 14
+	batch.visible_instance_count = 0
+	lamps.multimesh = batch
+	lamps.material_override = ShaderMaterial.new()
+	lamps.material_override.shader = preload("res://optic.gdshader")
+	lamps.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lamps.custom_aabb = AABB(Vector3(-7., -1., -7.), Vector3(14., 6., 14.))
+	add_child(lamps)
+
+
+func glow(part, maker, spot, width, height, strength, streak = 0.):
+	var frame = part.global_transform
+	var position3 = frame * spot
+	var forward = frame.basis.z.normalized()
+	var angle = forward.dot(position3.direction_to(eye))
+	var alpha = strength * smoothstep(.03, .74, angle)
+	if alpha < .012:
+		return
+	var plane = Basis(frame.basis.x * width, frame.basis.y * height, frame.basis.z)
+	lamps.multimesh.set_instance_transform(count, Transform3D(plane, position3))
+	lamps.multimesh.set_instance_color(count, Color(LIGHTS[maker], alpha))
+	lamps.multimesh.set_instance_custom_data(count, Color(streak, 0., 0.))
+	count += 1
+
+
+func emitters(bot):
+	for slot in 2:
+		if !bot.shields[slot].visible:
+			continue
+		var maker = bot.parts[slot]
+		var point = EYES[maker] if slot == 0 else PORT[maker]
+		var node = bot.head if slot == 0 else bot.chest
+		for side in [-1, 1]:
+			var location = point * Vector3(side, 1., 1.)
+			if slot == 0:
+				glow(node, maker, location, .41, .242, .53, .92)
+			else:
+				glow(node, maker, location, .49, .43, .36)
+			if point.x == 0.:
+				break
+	var core = bot.parts[2]
+	if core == 0 or core == 1:
+		glow(bot.core, core, Vector3(0, .248, .216 if core == 0 else .17), .4, .38, .41)
+	var glove_type = bot.parts[4]
+	if glove_type == 1 or glove_type == 3:
+		for side in 2:
+			if bot.limbs[side][2].visible:
+				glow(bot.knuckles[side], glove_type, Vector3(0, 0, .199 if glove_type == 1 else .177), .38, .38, .42)

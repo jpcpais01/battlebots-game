@@ -13,13 +13,25 @@ func _initialize():
 func run():
 	game.set_process(false)
 	game.audio.enabled = false
+	# Use an isolated profile for the optional quality switch, which saves.
+	var mode = OS.get_environment("BB_FIGHT_BENCH")
+	if !mode.is_empty():
+		if mode not in ["full", "eco"] or !OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/bb-test-"):
+			printerr("Choose full or eco and a disposable /tmp/bb-test- profile.")
+			quit(2)
+			return
+		if (mode == "eco") != (game.scale_3d < 1.):
+			game.action("quality")
 	game.parts = [0, 0, 0, 0, 0, 0]
 	game.paint = 0
 	game.rebuild()
-	for scene in ["garage", "octagon"]:
+	for scene in (["garage", "octagon"] if mode.is_empty() else ["octagon"]):
 		if scene == "octagon":
 			seed(3)
 			game.start("quick")
+			if !mode.is_empty():
+				for step in 145:
+					game._process(1. / 30.)
 		var times = []
 		var count = 0.
 		var verts = 0.

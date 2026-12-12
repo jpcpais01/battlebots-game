@@ -28,5 +28,10 @@ void fragment(){
 	ambient*=1.-.24*(1.-smoothstep(.977,1.88,r))*(1.-smoothstep(.03,.16,slat));
 	ambient+=vec3(.038,.069,.096)/(1.+240.*(r-1.72)*(r-1.72));
 	ambient+=vec3(.32,.079,.019)*smoothstep(1.32,2.1,q.x)/(1.+8.*(q.y-1.13)*(q.y-1.13));
+	// Backlight the darker door pocket behind the viewing turntable.
+	float inner=1.-smoothstep(.72,1.93,r);
+	ambient=mix(ambient,ambient*vec3(.46,.51,.63),inner);
+	ambient+=vec3(.164,.35,.51)/(1.+22.*(r-1.42)*(r-1.42));
+	ambient+=vec3(.062,.098,.127)*smoothstep(.1,.98,inner)*smoothstep(.1,1.2,q.y);
 	ALBEDO=ambient;
 }

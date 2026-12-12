@@ -323,6 +323,8 @@ func show_frame(key, next, fraction):
 func set_light(glow, color):
 	Forge.alloy.set_shader_parameter("flash", glow)
 	Forge.alloy.set_shader_parameter("flash_color", color)
+	venue.surface.set_shader_parameter("flash", glow)
+	venue.surface.set_shader_parameter("flash_color", color)
 	wear.illuminate(glow, color)
 
 

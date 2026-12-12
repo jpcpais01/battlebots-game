@@ -79,6 +79,18 @@ func check_detail():
 				var key = node.get_meta("part_key")
 				assert(!keys.has(key))
 				keys[key] = node.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]
+		# UVs beyond the lens and label tile address pressed surface
+		# detail. Every kit must stay on its own row of the atlas.
+		var tooled = 0
+		for node in full.find_children("*", "MeshInstance3D", true, false):
+			if !node.has_meta("part_key"):
+				continue
+			for uv in node.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]:
+				assert(uv.is_finite())
+				if uv.x > 1.:
+					assert(uv.x <= 2. and uv.y * 4. >= maker and uv.y * 4. <= maker + 1.)
+					tooled += 1
+		assert(tooled > 100)
 		var low = mesh_stats(eco)
 		var high = mesh_stats(full)
 		print("Factory ", maker, " Eco ", low[0], " full ", high[0], " in ", high[1], " meshes")

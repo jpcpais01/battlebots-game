@@ -11,6 +11,9 @@ var maker: int
 var fine: bool
 var part_key = -1
 static var baked: Resource
+var pressing := -1
+var local_frame := Transform3D.IDENTITY
+var panel_size := Vector3.ONE
 var crown := 0.
 var crown_center := Vector3.ZERO
 
@@ -27,9 +30,16 @@ func _init(factory := -1, detailed := false):
 		alloy.set_shader_parameter("wear_map", preload("res://wear.png"))
 		alloy.set_shader_parameter("studio", preload("res://studio.png"))
 		alloy.set_shader_parameter("finish_map", preload("res://finish.png"))
+		alloy.set_shader_parameter("pressings", preload("res://pressings.png"))
 		alloy.set_shader_parameter("markings", preload("res://markings.svg"))
 		if ResourceLoader.exists("res://occlusion.res"):
 			baked = load("res://occlusion.res")
+
+
+# Ordinary UVs are reserved for lenses and labels. Put panel coordinates
+# one tile to the right, with a neutral border between atlas cells.
+func panel_uv(style: int, u: float, v: float):
+	st.set_uv(Vector2(1., 0.) + (Vector2(style, maker) + Vector2(u, v)) * .25)
 
 
 func tri(a: Vector3, b: Vector3, c: Vector3):
@@ -42,7 +52,16 @@ func tri(a: Vector3, b: Vector3, c: Vector3):
 		# Bow the reflection very slightly across pressed faces. Keep the
 		# chamfer sharp and leave positions and damage traces untouched.
 		var slope = crown * signf(n.dot(a - crown_center))
+		var axis = (local_frame.basis * n).abs().max_axis_index() if pressing >= 0 else 0
 		for point: Vector3 in [a, b, c]:
+			if pressing >= 0:
+				var pos = (local_frame * point) / panel_size
+				var uv = Vector2(pos.x, pos.y)
+				if axis == 0:
+					uv = Vector2(pos.z, pos.y)
+				elif axis == 1:
+					uv = Vector2(pos.x, pos.z)
+				panel_uv(pressing, clampf(uv.x + .5, 0., 1.), clampf(.5 - uv.y, 0., 1.))
 			st.set_normal((n + (point - crown_center).slide(n) * slope).normalized())
 			st.add_vertex(point)
 		vertices += 3
@@ -106,6 +125,10 @@ func box(p: Vector3, size: Vector3, col, b = .0, rot := Vector3.ZERO, taper = 1.
 	if maker >= 0 and !lit:
 		crown_center = t.origin
 		crown = .106 / maxf(x, maxf(y, z))
+		if fine and size.length() >= .244 and b >= .014:
+			pressing = 0
+			local_frame = t.affine_inverse()
+			panel_size = size
 	# Round corners across the silhouette. The extra shoulder rings turn
 	# a single hard chamfer into a rolled rim on the larger castings.
 	var roll = fine and b >= .026
@@ -137,6 +160,9 @@ func box(p: Vector3, size: Vector3, col, b = .0, rot := Vector3.ZERO, taper = 1.
 		tri(t * Vector3(0, y, 0), rings[-1][i], rings[-1][k])
 		tri(t * Vector3(0, -y, 0), rings[0][k], rings[0][i])
 	crown = 0.
+	if pressing >= 0:
+		pressing = -1
+		st.set_uv(Vector2.ZERO)
 
 
 func rod(a: Vector3, b: Vector3, r: float, col, n = 10, lit = false, r2 = -1.):
@@ -151,6 +177,7 @@ func rod(a: Vector3, b: Vector3, r: float, col, n = 10, lit = false, r2 = -1.):
 	var u = trans * (a + x * r)
 	var end_radius = r if r2 < 0 else r2
 	var v = trans * (b + x * end_radius)
+	var milled = fine and maker >= 0 and n >= 8 and !lit and r >= .072 and a.distance_to(b) >= .116
 	var turned = (maker >= 0 or fine) and n >= 8 and !lit
 	var chamfer = fine and n <= 6 and !lit and r >= .022
 	var cut = minf(.008, minf(r * .17, a.distance_to(b) * .22))
@@ -180,17 +207,26 @@ func rod(a: Vector3, b: Vector3, r: float, col, n = 10, lit = false, r2 = -1.):
 			# Share side normals around machined cylinders, but keep the
 			# end caps planar and hexagonal bolts faceted.
 			var next = trans.basis * (dir + taper).normalized()
-			st.set_normal(prev)
-			st.add_vertex(u)
-			st.set_normal(next)
-			st.add_vertex(m)
-			st.add_vertex(l)
-			st.set_normal(prev)
-			st.add_vertex(u)
-			st.set_normal(next)
-			st.add_vertex(l)
-			st.set_normal(prev)
-			st.add_vertex(v)
+			if milled:
+				for corner in [0, 1, 2, 0, 2, 3]:
+					var far = corner == 2 or corner == 3
+					var advance = corner == 1 or corner == 2
+					panel_uv(3, (i - 1. + float(advance)) / n, float(far))
+					st.set_normal(next if advance else prev)
+					st.add_vertex([u, m, l, v][corner])
+				st.set_uv(Vector2.ZERO)
+			else:
+				st.set_normal(prev)
+				st.add_vertex(u)
+				st.set_normal(next)
+				st.add_vertex(m)
+				st.add_vertex(l)
+				st.set_normal(prev)
+				st.add_vertex(u)
+				st.set_normal(next)
+				st.add_vertex(l)
+				st.set_normal(prev)
+				st.add_vertex(v)
 			vertices += 6
 			prev = next
 		else:
@@ -353,6 +389,15 @@ func plate(outline, z, depth, col, bevel = .012):
 	if maker >= 0:
 		crown_center = trans * Vector3(center.x, center.y, z + depth * .5)
 		crown = .54
+		if fine and depth > .021:
+			var bounds = Rect2(pts[0], Vector2.ZERO)
+			for xy in pts:
+				bounds = bounds.expand(xy)
+			if bounds.size.x > .093 and bounds.size.y > .093:
+				var mid = bounds.get_center()
+				pressing = 2
+				local_frame = (trans * Transform3D(Basis.IDENTITY, Vector3(mid.x, mid.y, z + depth * .5))).affine_inverse()
+				panel_size = Vector3(bounds.size.x, bounds.size.y, depth)
 	# A stepped perimeter catches a thin highlight along the pressed edge.
 	var rim = [0., 0., .18, .68, 1., 1.31, 1.57] if fine else [0., 0., 1.]
 	var cuts = [0., .81, .46, .09, 0., .14, .14] if fine else [0., .7, 0.]
@@ -373,6 +418,9 @@ func plate(outline, z, depth, col, bevel = .012):
 				tri(trans * Vector3(center.x, center.y, z), band[k], band[i])
 		last = band
 	crown = 0.
+	if pressing >= 0:
+		pressing = -1
+		st.set_uv(Vector2.ZERO)
 
 
 # Add a curved half-section between authored stations. Limiting the
@@ -423,9 +471,13 @@ func fairing(rows, col, n = 12):
 			for corner in [0, 1, 2, 2, 1, 3]:
 				var u = k - 1 + (corner % 2)
 				var v = (i + int(corner / 2)) % n
+				if fine and maker >= 0:
+					panel_uv(1, (i + (corner >> 1)) / float(n), 1. - float(u) / (bands.size() - 1))
 				st.set_normal(normals[u][v])
 				st.add_vertex(bands[u][v])
 				vertices += 1
+	if fine and maker >= 0:
+		st.set_uv(Vector2.ZERO)
 	for k in [0, bands.size() - 1]:
 		var row = rows[k]
 		for i in n:
