@@ -699,7 +699,7 @@ func live():
 	if b.exiting > 0 and !game.paused:
 		return
 	var top = my + 23
-	fade(0, 0, w, 166, Color("020814fa"), Color("05091000"), true)
+	fade(0, 0, w, 176, Color("020814fa"), Color("05091000"), true)
 	fade(0, h, w, -128, Color("020611d6"), Color("05091000"), true)
 	for i in 2:
 		var s = b.display[i]
@@ -746,13 +746,15 @@ func live():
 			2,
 			true
 		)
-		txt("Watch your bot fight. Tap a call to guide it.", mid, h - my - 36, 18, WHITE, 1)
+		txt("Tap a call to guide your bot for 5 seconds.", mid, h - my - 36, 18, WHITE, 1)
 	elif b.exiting <= 0 and sim.result == -1:
 		if b.special_clock > 0:
 			panel(mid - 112, top + 84, 224, 38, DARK, Color(b.accent, .8))
 			txt(b.special, mid - 2, top + 102, 20, b.accent, 1, 2, true)
 		elif b.banner > 0 and b.caption:
-			txt(b.caption, mid, top + 99, 21, GOLD, 1, 2, true)
+			var strength = smoothstep(0., .16, b.banner)
+			panel(mid - 91, top + 74, 182, 33, Color(DARK, .76 * strength), Color(LINE, .56 * strength))
+			txt(b.caption, mid, top + 90, 19, Color(GOLD, strength), 1, 2, true)
 		var active = sim.seconds < sim.until
 		var recovering = sim.fighters[0].down > .18 or sim.fighters[0].rest > .1
 		if recovering:
@@ -782,8 +784,6 @@ func live():
 				else "%ds" % ceili(sim.until - sim.seconds)
 			)
 			txt(title, mid - 330, h - my - 55, 17, SKY if active else WHITE, 2, 2, true)
-			if sim.seconds < 4 and !active:
-				txt("Calls influence your bot for 5 seconds", mid, h - my - 104, 17, WHITE, 1)
 	if game.paused:
 		regions.clear()
 		rect(0, 0, w, h, Color("020711d7"))

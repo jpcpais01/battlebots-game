@@ -30,6 +30,8 @@ func test():
 	var max_side = 0.
 	var saw_flinch = false
 	var saw_check = false
+	var replay_light = false
+	var replay_cheer = false
 	var escorted = false
 	for i in 2000:
 		game._process(1. / 30.)
@@ -66,7 +68,16 @@ func test():
 			var first = b.highlight[k][3][0]
 			var next = b.highlight[mini(k + 1, b.highlight.size() - 1)][3][0]
 			assert(ref.position.is_equal_approx(first.lerp(next, fmod(b.slow, 1.))))
+			var frame = b.highlight[k]
+			var following = b.highlight[mini(k + 1, b.highlight.size() - 1)]
+			var response = lerpf(frame[4], following[4], fmod(b.slow, 1.))
+			assert(is_equal_approx(game.arena.people.get_shader_parameter("cheer"), response))
+			var light = b.Forge.alloy.get_shader_parameter("flash")
+			assert(light.w <= frame[5].w + .0001)
+			replay_light = replay_light or light.w > .01
+			replay_cheer = replay_cheer or response > .1
 			replay_frames += 1
+	assert(replay_light and replay_cheer)
 	assert(saw_flinch and saw_check and escorted and replay_frames > 20)
 	assert(min_side < -1.6 and max_side > 1.6)
 	while baseline.result == -1:

@@ -182,6 +182,18 @@ func hangar():
 	return self
 
 
+# The same elbow weight on both strips keeps cheering arms connected.
+func sleeve(mesh, a: Vector3, b: Vector3, width, tint, phase, start, end):
+	var side = (b - a).cross(Vector3.BACK).normalized() * width
+	var points = [a - side, a + side, b + side, b - side]
+	mesh.paint(tint, true)
+	mesh.st.set_normal(mesh.trans.basis * Vector3.FORWARD)
+	for index in [0, 1, 2, 0, 2, 3]:
+		mesh.st.set_uv(Vector2(phase, start if index < 2 else end))
+		mesh.st.add_vertex(mesh.trans * points[index])
+	mesh.vertices += 6
+
+
 func arena():
 	deck(true)
 	var links = ShaderMaterial.new()
@@ -234,21 +246,25 @@ func arena():
 				true
 			)
 		b.box(Vector3(0, 1.96, 0), Vector3(4., .106, .108), "141a25", .024)
-		for j in 41:
-			var x = -2 + j * .1
-			for s in [-1, 1]:
-				var dx = minf(2. - s * x, 1.92)
-				b.ribbon(Vector3(x, 0, 0), Vector3(x + dx * s, dx, 0), .005, "263442")
-		for j in range(1, 20):
-			for s in [-1, 1]:
-				b.ribbon(Vector3(2 * s, j * .1, 0), Vector3((2 - 1.92 + j * .1) * s, 1.92, 0), .005, "243240")
 		fence.append(b.finish(self, links))
 		# Batch the fixtures with the removable fence section. On high
 		# tracking shots these lamps can pass directly in front of the lens.
 		var barrier = Forge.new()
 		barrier.trans = b.trans
+		# The front row sits behind padded boards, even on high angles.
+		barrier.box(Vector3(0, .185, .54), Vector3(4.48, .54, .08), "0c1625", 0, Vector3.ZERO, 1, true)
+		barrier.box(Vector3(0, .45, .54), Vector3(4.48, .026, .09), "334c63", 0, Vector3.ZERO, 1, true)
 		var beam = Forge.new()
 		beam.trans = b.trans
+		# One filtered chain-link panel shares the haze batch. UV.x
+		# above 1 distinguishes wire coordinates from cone coordinates.
+		beam.paint("6487a6", true)
+		for point in [Vector2(0, 0), Vector2(4, 0), Vector2(4, 1.92),
+				Vector2(0, 0), Vector2(4, 1.92), Vector2(0, 1.92)]:
+			beam.st.set_uv(point + Vector2(2, 0))
+			beam.st.set_normal(Vector3.UP)
+			beam.st.add_vertex(beam.trans * Vector3(point.x - 2., point.y, 0))
+		beam.vertices += 6
 		for x in [-1.43, 1.43]:
 			var loc = Vector3(x, 4.54, 2.11)
 			var bottom = Vector3(x * .6, .07, -.76)
@@ -433,13 +449,15 @@ func arena():
 			)
 			var crowd = sections[int(a * 16. / TAU)]
 			var phase = seed_rng.randf() * TAU
-			var shirt = ["162b46", "512333", "285272", "111d33", "354362", "715347", "557475"].pick_random()
-			var skin = ["666173", "584551", "8b7674", "595a65", "73544b"].pick_random()
+			var shirt = ["203050", "853543", "316c99", "1c2a43", "525f85", "976444", "639295"].pick_random()
+			var skin = ["c29277", "855149", "dfb59d", "90645a", "74473b"].pick_random()
 			crowd.st.set_uv(Vector2(phase, 0.))
 			var lean = seed_rng.randf_range(-.154, .154)
 			crowd.trans = Transform3D(Basis.from_euler(Vector3(lean, a, lean)), p)
-			crowd.profile(Vector3(0, -.36, 0), Vector3(0, .206, 0), .148, shirt, .21)
-			crowd.profile(Vector3.UP * .21, Vector3.UP * .451, .108, skin, .116)
+			crowd.profile(Vector3(0, -.39, 0), Vector3(0, .176, 0), .148, shirt, .21)
+			if row < 3:
+				crowd.profile(Vector3.UP * .176, Vector3.UP * .23, .21, shirt, .091)
+			crowd.profile(Vector3.UP * .185, Vector3.UP * .445, .083, skin, .118)
 			if row < 3:
 				crowd.profile(Vector3.UP * .405, Vector3.UP * .49, .122, "151b25", .088)
 			else:
@@ -450,10 +468,10 @@ func arena():
 				crowd.st.set_uv(Vector2(phase, 0.))
 				var lift = seed_rng.randf()
 				var elbow = Vector3(s * (.21 + .089 * lift), -.122 + .478 * lift, -.103)
-				crowd.ribbon(Vector3(.15 * s, .125, 0), elbow, .072, shirt)
-				crowd.st.set_uv(Vector2(phase, .56))
+				sleeve(crowd, Vector3(.15 * s, .125, 0), elbow, .069, shirt, phase, 0., .51)
+				crowd.st.set_uv(Vector2(phase, 1.))
 				var hand = elbow + Vector3(-.097 * s, .014 + .25 * lift, -.21 + .095 * lift)
-				crowd.ribbon(elbow, hand, .047, skin)
+				sleeve(crowd, elbow, hand, .042, skin, phase, .51, 1.)
 				crowd.ribbon(hand - Vector3.UP * .038, hand + Vector3.UP * .062, .048, skin)
 				if s == 1 and seed_rng.randf() < .17:
 					crowd.ribbon(hand + Vector3.UP * .021, hand + Vector3.UP * .117, .031, "cbf6ff")
@@ -466,6 +484,7 @@ func arena():
 
 func set_event(label, color):
 	surface.set_shader_parameter("accent", Color(color))
+	people.set_shader_parameter("team", Color(color).lightened(.28))
 	for panel in sponsor:
 		panel.text = "•   " + label.to_upper() + "    /    LIVE   •"
 		panel.modulate = Color(color).lightened(.51)
@@ -474,7 +493,7 @@ func set_event(label, color):
 		sign.modulate = Color(color).lightened(.28)
 
 
-func sight(cam, cheer):
+func sight(cam, cheer, clock = 0.):
 	for i in 8:
 		var a = TAU * i / 8.
 		fence[i].visible = cam.position.dot(Vector3(sin(a), 0, cos(a))) < 3.96
@@ -484,3 +503,4 @@ func sight(cam, cheer):
 		var a = (i + .5) * TAU / terraces.size()
 		terraces[i].visible = cam.global_basis.z.dot(Vector3(sin(a), 0, cos(a))) < .43
 	people.set_shader_parameter("cheer", cheer)
+	people.set_shader_parameter("clock", clock)

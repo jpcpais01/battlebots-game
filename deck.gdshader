@@ -40,8 +40,14 @@ void fragment(){
 		surface=mix(vec3(.39,.44,.49),vec3(.051,.092,.146),smoothstep(.15,4.86,oct))*(.924+.085*grain+mat);
 		float sweep=.5+.5*cos(p.x*1.23+p.y*.63+TIME*.48);
 		surface+=accent*(.065+.21*sweep)*smoothstep(1.7,4.6,d);
-		float seams=step(.987,max(fract(p.x*.67),fract(p.y*.67)));
-		surface*=1.-.048*seams;
+		// Inlaid perimeter bands and recessed panel joins follow the cage.
+		float trim=abs(oct-4.19);
+		float edge_light=1.-smoothstep(.012,.036,trim);
+		float inset=smoothstep(3.91,3.98,oct)*(1.-smoothstep(4.36,4.39,oct));
+		surface*=1.-.41*inset;
+		surface+=vec3(.11,.14,.16)*edge_light+accent*inset*.09;
+		vec2 seam=abs(fract(p*.67+.5)-.5);
+		surface*=.94+.06*smoothstep(.0,.009,min(seam.x,seam.y));
 		surface+=.106*exp(-abs(oct-3.59)*64.);
 		surface*=1.-.32*smoothstep(3.92,4.12,oct);
 		surface+=accent*.54*exp(-abs(oct-4.22)*125.);
@@ -49,7 +55,12 @@ void fragment(){
 		vec2 lamp=p+r.xz*4.4/max(.21,r.y);
 		float bank=abs(length(lamp)-5.8);
 		surface+=vec3(.64,.84,1.)*(.069+.082*grain)*pool(vec2(bank,0.),.57);
-		surface+=vec3(.055,.058,.062)*pool(p-vec2(-1.,.8),.74);
+		// Falloff from the truss lights and soft reflection down the center.
+		vec2 folded=vec2(max(edge.x,edge.y),min(edge.x,edge.y));
+		vec2 bank_pos=vec2(oct,min(folded.y,.7071*(folded.x-folded.y)));
+		float spot=pool((bank_pos-vec2(3.25,.84))*vec2(.65,1.19),2.3);
+		surface+=vec3(.125,.174,.216)*spot;
+		surface+=vec3(.065,.074,.084)*pool(p-vec2(-1.,.8),.74);
 		float rim=abs(max(abs(r.x),abs(r.z))-.91);
 		surface+=accent*gloss*.186*pool(vec2(rim,0.),113.)*(.43+.75*grain);
 	}

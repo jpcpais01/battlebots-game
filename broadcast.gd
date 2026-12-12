@@ -21,6 +21,7 @@ var flash = Vector4.ZERO
 var exiting = 0.
 var accumulator = 0.
 var cheer = 0.
+var stand_response = 0.
 var shake = 0.
 var caption = ""
 var hit_pause = 0.
@@ -61,6 +62,7 @@ func _init(camera, audio, stage, pair, inks, match_seed):
 		fx.append(drive)
 		poses.append({})
 		loss.append([false, false, false, false, false, false])
+	set_light(Vector4.ZERO, Vector3.ZERO)
 	add_child(impacts)
 	add_child(referee)
 
@@ -88,7 +90,6 @@ func react(event):
 	var damage = event[4]
 	var light = Color(Spec.fx[event[7] % 4]) if event[7] >= 0 else Color("ff9f4e")
 	flash_rgb = Vector3(light.r, light.g, light.b)
-	Forge.alloy.set_shader_parameter("flash_color", flash_rgb)
 	flash = Vector4(p.x, p.y, p.z, minf(.41, .12 + damage * .015))
 	var large = event[5] or damage > 17
 	if large or damage > 11:
@@ -98,7 +99,6 @@ func react(event):
 		hit_pause = .063 if large else .039
 	banner = .69
 	caption = event[2]
-	Forge.alloy.set_shader_parameter("flash", flash)
 	var broken = a.parts[zone] <= 0 and !loss[i][zone]
 	foley.impact(event, a, broken)
 	if broken:
@@ -110,7 +110,7 @@ func react(event):
 	bot.rotation.y = a.yaw
 	bot.pose(a.pose, elapsed)
 	wear.record(bot, event, a.parts[zone], broken, sim.clock, self)
-	wear.illuminate(flash, flash_rgb)
+	set_light(flash, flash_rgb)
 	if (large and replay_cooldown <= 0 or sim.result != -1) and replay_delay < 0:
 		# Include the actual landing and its recorded sound on the replay.
 		replay_delay = a.fall_span + .17 if event[5] else .35
@@ -167,12 +167,20 @@ func camera(dt):
 		h = 2.38
 		angle = bots[1 - sim.result].rotation.y - 1.85
 	if exiting <= 0:
+		# Reserve space above the tallest helmet for the score strip.
+		# Use static kit dimensions so individual punches never pump the lens.
 		radius *= maxf(1., maxf(bots[0].scale.y, bots[1].scale.y) * .995)
+		radius += .19 if slow < 0 else .13
 	cam.fov = 36.
 	cam.position = mid + Vector3(sin(angle) * radius, h, cos(angle) * radius)
 	var aim = mid + Vector3.UP * (1.31 if exiting == 0 else 1.04)
 	cam.look_at(aim + Vector3.UP * shake * sin(elapsed * 131.))
-	venue.sight(cam, cheer)
+	# Keep the arena reaction on the same recorded tick as the robots.
+	var crowd_clock = render_time - delay
+	if exiting > 0.:
+		crowd_clock = sim.clock + exiting
+		stand_response = maxf(0., cheer - exiting * .63)
+	venue.sight(cam, stand_response, crowd_clock)
 
 
 func stretcher(dt):
@@ -224,7 +232,20 @@ func interpolate(key, next, fraction):
 func show_frame(key, next, fraction):
 	var frame = interpolate(key[0], next[0], fraction)
 	apply(frame, lerpf(key[1], next[1], fraction))
+	stand_response = lerpf(key[4], next[4], fraction)
+	if slow >= 0.:
+		# Never interpolate the light's position across two different hits.
+		var glow = key[5]
+		if glow.w > 0. and next[5].w <= glow.w:
+			glow.w = lerpf(glow.w, next[5].w, fraction)
+		set_light(glow, key[6])
 	referee.patrol(key[3], next[3], fraction, render_time, bots)
+
+
+func set_light(glow, color):
+	Forge.alloy.set_shader_parameter("flash", glow)
+	Forge.alloy.set_shader_parameter("flash_color", color)
+	wear.illuminate(glow, color)
 
 
 func end_replay():
@@ -236,16 +257,16 @@ func end_replay():
 	sound.stop_effects()
 	sound.play("live", -14.)
 	show_frame(history.back(), history.back(), 0.)
+	set_light(flash, flash_rgb)
 
 
 func update(dt):
 	elapsed += dt
 	if flash.w > 0:
 		flash.w = move_toward(flash.w, 0., dt * 2.08)
-		wear.illuminate(flash, flash_rgb)
-		Forge.alloy.set_shader_parameter("flash", flash)
+		if slow < 0.:
+			set_light(flash, flash_rgb)
 	special_clock -= dt
-	cheer = move_toward(cheer, 0, dt * .63)
 	shake = move_toward(shake, 0, dt * .31)
 	banner -= dt
 	if delay > 0:
@@ -277,12 +298,15 @@ func update(dt):
 		replay_cooldown -= dt
 		while accumulator >= 1. / 60:
 			accumulator -= 1. / 60
+			cheer = move_toward(cheer, 0., .63 / 60.)
 			sim.tick(1. / 60)
 			for event in sim.events:
 				react(event)
 			foley.motion(sim)
 			var key = sim.frame()
-			history.append([key, elapsed - accumulator, foley.take(), referee.advance(sim)])
+			history.append(
+				[key, elapsed - accumulator, foley.take(), referee.advance(sim), cheer, flash, flash_rgb]
+			)
 			if history.size() > 74:
 				history.pop_front()
 			if replay_delay >= 0:

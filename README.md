@@ -1,14 +1,20 @@
 # BattleBots
 
-[Previous Android APK (0.1.0)](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.1.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.1.0)
+[Download BattleBots 0.5.0 for Android](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.5.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.5.0)
 
-Version 0.4.2-preview targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+Version 0.5.0 targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the release template and a local test signing identity. It has not been submitted to a store.
 
+## What changed in 0.5.0
+
+- Fighters plant their feet, transfer weight through combinations, defend at contact and use both hands to control a throw. The camera gives taller bots more room under the scoreboard.
+- Each factory has its own armor finish. Light bends across cylinders and dents. Contact shadows follow planted heels, toes and fallen parts of the body.
+- The fence softens with distance. Spectators cheer in waves and the same reactions and impact lighting return in slow motion. Both damage diagrams follow the replay.
+
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The GitHub link above is an archived 0.1.0 build. Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. Version 0.5.0 uses Android version code 9 and the same signing certificate as the 0.4.2 preview (code 8). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
