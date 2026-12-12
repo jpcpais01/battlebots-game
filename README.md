@@ -1,18 +1,18 @@
 # BattleBots
 
-[Download BattleBots 0.5.0 for Android](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.5.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.5.0)
+[Download BattleBots 0.6.1 for Android](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.6.1/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.6.1)
 
-The local 0.6.1 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+The 0.6.1 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
 
-## Local 0.6.1 update — Menus and broadcast
+## 0.6.1 update — Menus and broadcast
 
 The home screen shows your record, build, performance and both special attacks. In the garage, select a slot to see its manufacturer and available replacements. In the shop the colored accent marks the part on preview, while a check marks the installed part. World Tour pins and championship rows both select a venue. Each lit segment beside a cup marks one win in the current run.
 
 Before a bout, the view picker shows the same exchange from two angles. The tabletop illustration explains AR placement. During a fight, the orange section on each health bar shows recent damage. The body maps show damage by part. The highlighted coaching button counts down its remaining influence. Replays use recorded health and show playback progress. The results screen compares both bots and shows credits earned.
 
-## Local 0.6.0 update — Augmented reality on Android
+## 0.6.0 update — Augmented reality on Android
 
 Quick Fight, cup rounds and rematches offer **Normal** and **Augmented Reality**. Normal requires no camera. On an [ARCore-compatible phone](https://developers.google.com/ar/devices), choose AR, grant camera access and install or update Google Play Services for AR if prompted. Scan a textured, well-lit table or clear level ground. Move sideways slowly, keeping the surface in view. Stay away from traffic and drop-offs.
 
@@ -20,31 +20,31 @@ Select the width of the entire fighting area (45 cm, 90 cm or 3 m). Aim the reti
 
 ARCore finds upward-facing planes. It cannot certify that an area is empty or safe. Shiny, featureless or dark surfaces can be difficult to scan. The game has no real-object occlusion or collision model. The AR bridge passes camera frames to the GPU and does not record them. Google Play Services for AR is provided by Google under the [Google Privacy Policy](https://policies.google.com/privacy) and [ARCore terms](https://developers.google.com/ar/develop/terms). AR is optional. Other platforms can use Normal View.
 
-## Local 0.5.6 update
+## 0.5.6 update
 
 Look for the foundry grille and concentric lenses on Forge, the carbon keel and inset wing vents on Kite, the reinforced cheek guards on Bastion and the exposed iris on Vector. Factory insignia and stamped numbers follow the armor through impacts and replays. A new surface map controls brushed highlights, abrasion and woven finishes. Each assembly carries its own baked shading, including on mixed builds.
 
 The garage has a recessed light frame and ribbed doors. Scuffs break up the reflection of the illuminated fence on the octagon mat. The World Tour globe has drifting clouds, ocean glints and a day and night boundary. City lights and terrain are illustrative. Eco skips the fine finish, baked occlusion, iris and plate details and LED rail reflection.
 
-## Local 0.5.5 update
+## 0.5.5 update
 
 Full quality adds rolled armor edges, smoother fairings and machined details to all four factories. Each complete kit now uses 1.92–2.00 times as many triangles. Pip, the globe, the garage and the octagon have more detailed geometry. The closest spectators have fuller head and hand shapes. Eco keeps the previous triangle counts for fighters, Pip and the arena.
 
-## Local 0.5.4 update
+## 0.5.4 update
 
 A sliding hit scrapes the finish in the direction of travel. A direct hit presses in the plate and bends the reflected lights. Deep splits expose the liner and wiring. Watch for arcs from broken leads, pressure jets, oil drops and fragments of the bot’s paint. Loose assemblies carry the motion of the struck limb and tumble according to where the blow landed.
 
-## Local 0.5.3 update
+## 0.5.3 update
 
 Fists line up with the forearm in the shop and garage. During combat the wrist can flex in guard and straightens as a punch extends. The collision shapes follow the fitted knuckles and switch to the exposed wrist when a fist comes off.
 
-## Local 0.5.2 update
+## 0.5.2 update
 
 Watch the feet as a fighter changes direction. The loaded boot, balance and chassis mass limit how quickly it can brake. The torso leans into the push and the gloves lag behind. A fighter can slip off the attack line during a windup or knock a committed swing off course. The simulation still uses procedural poses, with damped motors controlling the striking hand or boot and swept contact deciding the hit.
 
-## Local 0.5.1 update
+## 0.5.1 update
 
-The live and replay cameras account for helmet height, moving fins, rotating apertures and planted boots. Move names share the clock panel so the action stays visible. The download above remains the published 0.5.0 release.
+The live and replay cameras account for helmet height, moving fins, rotating apertures and planted boots. Move names share the clock panel so the action stays visible.
 
 ## What changed in 0.5.0
 
@@ -54,7 +54,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The local 0.6.1 package uses Android version code 17 and the same signing certificate as 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.6.1 package uses Android version code 17 and the same signing certificate as 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
