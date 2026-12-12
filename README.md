@@ -1,12 +1,12 @@
 # BattleBots
 
-[Download BattleBots 0.6.1 for Android](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.6.1/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.6.1)
+[**Download BattleBots 0.6.3 APK for Android**](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/heads/android/BattleBots.apk) · [All releases](https://github.com/jpcpais01/battlebots-game/releases)
 
 The 0.6.3 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
 
-## Local 0.6.3 update — AR surface search
+## 0.6.3 update — AR surface search
 
 The bots now preview as soon as the game finds a suitable center, even while the phone is mapping the edges. The selected width stays at full scale.
 
@@ -14,7 +14,7 @@ The bots now preview as soon as the game finds a suitable center, even while the
 - **3 m** — Stand in a safe area away from traffic and aim at textured, level ground a few metres ahead. Aim farther ahead if the bots are cropped. The phone can find the center without having to see the full 3 m circle.
 - **Preview** — Cyan shows the mapped boundary. Amber dashes mark areas the phone has yet to confirm. Check the entire space yourself for edges, objects and people. Scan longer, pick a smaller size or use **Confirm & Fight** when you can see there is room. The guide vanishes on placement. An early preview based on a tracked feature may drift more than one attached to a mapped plane.
 
-## Local 0.6.2 update — Armor and arena
+## 0.6.2 update — Armor and arena
 
 Look for panel seams, exposed metal edges and recessed tooling on the factory builds. Rotate a bot in the garage to see its visor, core and lights catch the new work lamps. During fights, strike light reaches the scuffed canvas and returns in slow motion. The first rows of the audience have separate cheering arms. The rest of the crowd moves with the wave and the lights. These are illustrated figures on curved strips, so they have limited depth when viewed from the side.
 
