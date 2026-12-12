@@ -9,7 +9,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 unzip -p "$cache/$version"/*/core-"$version".aar classes.jar >"$tmp/core.jar"
 cp="$tmp:$tmp/core.jar:$sdk"
-javac -cp "$cp" -d "$tmp" {Footprint,SurfaceSearch,RoomLight}Test.java src/main/java/com/godot/game/{Footprint,SurfaceSearch,RoomLight}.java
+javac -cp "$cp" -d "$tmp" {Footprint,SurfaceSearch,RoomLight}Test.java src/main/java/com/godot/game/{Footprint,SurfaceSearch,GroundReach,RoomLight}.java
 java -ea -cp "$cp" com.godot.game.FootprintTest
 java -ea -cp "$cp" com.godot.game.SurfaceSearchTest
 java -ea -cp "$cp" com.godot.game.RoomLightTest

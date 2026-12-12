@@ -1,5 +1,13 @@
 # Playtest record
 
+## 0.7.1 — Local AR floor placement
+
+- The old search already allowed partial footprints. It still rejected a reticle outside the mapped polygon unless a nearby ray or a repeated oriented feature hit. Recreated this with no center or neighboring hit and a small rotated floor patch in front of the observer.
+- On a miss, intersect the calibrated display ray with a tracked floor. Limit the extension to about 10 m horizontally. Reject narrow strips, patches out of the aiming direction, stale or subsumed planes and large changes of height. Require three distinct images spanning at least 100 ms. Smooth small target shifts before confirmation. Projected ground stays amber with a distance estimate. The tap creates a plane anchor at the last displayed position. No search runs during the fight. No depth stream, extra camera images or new permissions.
+- Java tests using ARCore Pose with simulated observations passed 15 combinations of the three local sizes and 3, 4, 5, 8 and 10 m. Checked repeated images, offset lens, lower-rate feature hits, rotated planes, table priority, elevation changes, invalid taps, foreground snap and FAR bypass. The plane list refreshes at most four times per second while searching. Direct hits still take priority.
+- Godot headless and software GLES checks passed. Inspected 5 m and 10 m previews at 1280×720. The simulated lock retained scale through a two-metre sidestep and tracking recovery. Checked FAR, replay, Eco, arena fallback, lighting and commentary. A first graphics run exhausted shader instance slots when the test switched bouts and quality repeatedly without letting queued objects free. Yielded between synthetic transitions and repeated the full render test cleanly.
+- Verified games.battlebots.pit code 28, BattleAR and GroundReach, 16 KiB alignment, v2/v3 and v4 with signature file and the same certificate as 0.7.0. Reran AR view and lighting tests using game assets from the signed APK. No phone or real-world drift measurements. APK SHA-256 is `085cb84a42224f7f9fcc4124cec2efb7ca209e22140a8e3123eac12e289ffb22`.
+
 ## 0.7.0 — Ringside, powered moves and Skin Studio
 
 - Rebuilt 80 audio cues and added 22. The 32 kHz bank includes per-drive sounds, layered impacts, boot friction and stereo crowd responses. A single commentary player ducks the mix during speech. The voice bank holds 72 original English calls rendered with ElevenLabs. Selected one of two takes per line using transcript alignment, confidence and timing. Applied offline EQ, dynamics and loudness processing plus pitch, modulated delay and telemetry tones for the robot. No generation or account access at runtime.

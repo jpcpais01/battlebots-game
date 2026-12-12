@@ -110,6 +110,7 @@ func far_view():
 	game.action("arena")
 	assert(game.arena.visible and !game.ar and game.bout == b)
 	game.action("home")
+	await process_frame
 	pose = saved
 
 
@@ -133,6 +134,7 @@ func test():
 	game.action("back")
 	assert(game.page == "world" and !game.ar and !game.bout and game.fights == 0)
 	game.action("home")
+	await process_frame
 	seed(78)
 	game.action("fight")
 	game.action("augmented")
@@ -202,6 +204,28 @@ func test():
 			assert(game.hud.regions.has("place"))
 		game.action("place")
 		assert(staged.place)
+	# A target on a measured floor extension uses the local metre scale.
+	# Its range is horizontal and the stored FAR settings are irrelevant.
+	pose[25] = 0.
+	pose[26] = 1.4
+	pose[27] = 5.
+	pose[29] = 0
+	pose[30] = 0
+	var tilt = Basis(Vector3.RIGHT, atan(.135) - atan(1.4 / 5.))
+	for i in 3:
+		for j in 3:
+			pose[13 + 4*i + j] = tilt[i][j]
+	sample_frame(AR.State.EXTENDED)
+	game._process(.033)
+	assert(staged.needs_confirmation() and staged.ready_to_place() and b.visible)
+	assert(staged.coverage == 0 and b.elapsed == 0. and !staged.started)
+	assert("5.0 m" in staged.guidance() and is_equal_approx(game.cam.position.z, 15.))
+	assert(!staged.needs_distance(game.cam, b.bots))
+	await snap("ground5")
+	if !OS.get_environment("AR_SHOTS").is_empty():
+		assert(game.hud.regions.has("place"))
+	game.action("place")
+	assert(staged.place)
 	pose = original
 	game.action("size/0")
 	sample_frame(AR.State.PREVIEW)
@@ -235,8 +259,46 @@ func test():
 	game._process(.05)
 	await snap("normal")
 	game.action("home")
+	await process_frame
 	await far_view()
+	# Once confirmed, only the camera moves. Test a two-metre sidestep
+	# and tracking recovery while a 10 m placement remains in world space.
+	game.action("fight")
+	game.action("augmented")
+	staged = game.ar
+	game.action("size/2")
+	var saved = pose.duplicate()
+	pose[26] = 1.4
+	pose[27] = 10.
+	pose[29] = 0
+	pose[30] = 0
+	tilt = Basis(Vector3.RIGHT, atan(.135) - atan(.14))
+	for i in 3:
+		for j in 3:
+			pose[13 + 4*i + j] = tilt[i][j]
+	sample_frame(AR.State.EXTENDED)
+	game._process(.033)
+	assert("10.0 m" in staged.guidance() and staged.needs_confirmation())
+	await snap("ground10")
+	var initial = game.cam.transform
+	game.action("place")
+	sample_frame(AR.State.LOCKED)
+	game._process(.033)
+	assert(staged.started and game.cam.transform == initial)
+	sample_frame(AR.State.LOST)
+	game._process(.033)
+	pose[25] = 2.
+	sample_frame(AR.State.LOCKED)
+	game._process(.033)
+	assert(game.cam.position.is_equal_approx(initial.origin + Vector3.RIGHT * 6.))
+	assert(game.bout.visible and !game.audio.paused)
+	game.action("arena")
+	game.action("home")
+	await process_frame
+	pose = saved
+	print("PASS extended preview, 5 and 10 m guidance, local lock, sidestep and tracking recovery")
 	game.action("quality")
+	await process_frame
 	seed(78)
 	game.action("fight")
 	game.action("augmented")
@@ -256,7 +318,9 @@ func test():
 	# Switch back mid-salute after tracking drops. The load must stay on
 	# the same clock, with no second payout or stale view of the drone.
 	game.action("home")
+	await process_frame
 	game.action("quality")
+	await process_frame
 	seed(78)
 	game.action("fight")
 	game.action("augmented")

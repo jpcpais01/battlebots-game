@@ -6,6 +6,12 @@ The Android build targets ARM64 phones running Android 7.0 or later with OpenGL 
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
 
+## 0.7.1 update — Local AR across a larger space
+
+For a fight a few metres away, start with **3 M**. This sets the width of the action. Scan a patch of level ground a step or two ahead, moving the phone gently sideways. Tilt up to aim at the spot you want. If ARCore has mapped only the nearby floor, the preview can now extend that measured level out to about 10 m. It shows the estimated distance. Check that the amber area is clear and on the same level, then tap **Confirm & Fight**.
+
+A direct surface hit still takes priority. The extension requires a tracked horizontal plane roughly 1–2.35 m below the phone. Stairs, sloping ground, a raised platform or a drop can put the estimate at the wrong height. Aim at a directly mapped patch there. FAR retains its manual distance controls for distant views.
+
 ## 0.7.0 update — Ringside
 
 - Three commentators call the fight. The lead reacts to landed strikes, the analyst explains choices and openings, and a robot tracks milestones with the occasional bad joke. In Settings, turn off **Commentary** to keep just the effects and crowd. When Voice Coach is listening the commentators stay quiet to avoid triggering a call.
@@ -77,7 +83,7 @@ Before a bout, the view picker shows the same exchange from two angles. The tabl
 
 Quick Fight, cup rounds and rematches offer **Normal** and **Augmented Reality**. Normal requires no camera. On an [ARCore-compatible phone](https://developers.google.com/ar/devices), choose AR, grant camera access and install or update Google Play Services for AR if prompted. Choose **FAR** for an estimated distant placement, or scan a textured, well-lit table or clear level ground for local placement. Local placement is usually best for walking around a fight. FAR is useful from a window or overlook where the phone cannot map the ground. The three local sizes set the width of the whole fight area. FAR sets the approximate height of the bots and the distance to the action separately. Move sideways slowly, keeping the surface in view. Stay away from traffic and drop-offs.
 
-For local placement, select the width of the entire fighting area (45 cm, 90 cm or 3 m). Aim the reticle at the center. The fighters preview at the selected scale. Check the area and tap **Place & Fight** for a mapped footprint or **Confirm & Fight** when only part is mapped. Move the phone to follow the action. The fight and slow-motion replays use the same anchor. Losing tracking freezes the fight. Point back at the surface to resume, or use **Normal View** to continue the same match. Pause also offers this switch. AR hides the arena and Pip. Coaching, damage, fight physics and rewards stay the same.
+For local placement, select the width of the entire fighting area (45 cm, 90 cm or 3 m). Aim the reticle at the center. The fighters preview at the selected scale. Check the area and tap **Place & Fight** for a mapped footprint or **Confirm & Fight** when part of the footprint or the ground at the target is unverified. Move the phone to follow the action. The fight and slow-motion replays use the same anchor. Losing tracking freezes the fight. Point back at the surface to resume, or use **Normal View** to continue the same match. Pause also offers this switch. AR hides the arena and Pip. Coaching, damage, fight physics and rewards stay the same.
 
 Local placement uses ARCore’s upward-facing planes or repeated estimates of a level feature. It cannot certify that an area is empty or safe. Shiny, featureless or dark surfaces can be difficult to scan. The game has no real-object occlusion or collision model. The rear camera feed goes to the GPU. Full AR lighting also samples brightness at 64 floor locations up to five times per second on the phone. The game immediately releases those images and does not store or upload them. Google Play Services for AR is provided by Google under the [Google Privacy Policy](https://policies.google.com/privacy) and [ARCore terms](https://developers.google.com/ar/develop/terms). AR is optional. Other platforms can use Normal View.
 
@@ -115,7 +121,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.7.0 package uses Android version code 27 and the same signing certificate as 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.7.1 package uses Android version code 28 and the same signing certificate as 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -257,7 +263,7 @@ XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/career.
 
 Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/interface.gd` with a graphical renderer. It checks display glyphs, touch bounds, modal input and 47 touch targets through a full fight. Repeat with a new disposable save at each resolution.
 
-Run `tools/ar/test_search.sh` after Gradle resolves ARCore, with the same ANDROID_HOME and Gradle cache. It uses the SDK's pose transforms with simulated hits and anchors. It checks placement offsets, partial outlines, supported and rejected surface orientations, timing, duplicate frames, stale taps and table priority over a lower floor.
+Run `tools/ar/test_search.sh` after Gradle resolves ARCore, with the same ANDROID_HOME and Gradle cache. It uses the SDK's pose transforms with simulated hits and anchors. It checks placement offsets, partial outlines, supported and rejected surface orientations, timing, duplicate frames, stale taps table priority over a lower floor, and projected targets at 3, 4, 5, 8 and 10 m across all local sizes.
 
 Run `tests/ar_light.gd` with GLES at 1280×720 to compare lit and shaded armor pixels, orbit stability, light reversal, estimate dropout, performance fallback and restoration. The Godot AR test uses simulated poses. To check the GLES background orientation, run it without `--headless` at `--resolution 1280x720` with `AR_SHOTS` pointing to an existing temporary directory. On Android check permission denial and retry, initial ARCore installation, plane boundaries, tracking while circling the anchor, focus loss and camera release, replay, Eco, thermal behavior and update installation over the previous version.
 

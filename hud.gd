@@ -708,7 +708,7 @@ func placement():
 		return
 	button("back", "", mx, my + 26, 62, 59, false, "back")
 	var target = game.cam.unproject_position(Vector3.ZERO) if ready else Vector2(mid, h * ar.AIM_Y)
-	var color = GOLD if ar.state == ar.State.ASSISTED else SKY if ready else WHITE
+	var color = GOLD if ar.needs_confirmation() else SKY if ready else WHITE
 	draw_circle(target, 32, Color("0813217a"))
 	draw_circle(target, 4, color)
 	for k in 4:
@@ -730,7 +730,7 @@ func placement():
 			ar.size_index == i
 		)
 	if ready:
-		var label = "CONFIRM & FIGHT" if ar.state == ar.State.ASSISTED else "PLACE & FIGHT"
+		var label = "CONFIRM & FIGHT" if ar.needs_confirmation() else "PLACE & FIGHT"
 		button("place", label, mid + 104, y, 296, 65, true)
 	else:
 		surface(mid + 104, y, 296, 65, Color("162b40"), DARK)

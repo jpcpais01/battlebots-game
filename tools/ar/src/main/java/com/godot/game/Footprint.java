@@ -18,6 +18,7 @@ final class Footprint {
     // Reuse the normalised inward half-planes for every test of this frame.
     private float[] lines = new float[96];
     private int count;
+    private float squareMetres;
     float x, z;
 
     private boolean read(FloatBuffer polygon) {
@@ -28,6 +29,7 @@ final class Footprint {
         for (int i = 0, j = n - 2; i < n; j = i, i += 2)
             area += polygon.get(j) * polygon.get(i+1) - polygon.get(i) * polygon.get(j+1);
         if (!Float.isFinite(area) || Math.abs(area) < 1e-6f) return false;
+        squareMetres = .5f * Math.abs(area);
         if (lines.length < n * 3 / 2) lines = new float[n * 3 / 2];
         for (int i = 0, j = n - 2; i < n; j = i, i += 2) {
             float ax = polygon.get(j), az = polygon.get(j+1);
@@ -85,6 +87,28 @@ final class Footprint {
         return inset(px, pz, Math.min(.09f, radius * .14f), limit) ? PARTIAL : NONE;
     }
 
+    // How far along the eye-to-reticle ground segment do we have support?
+    // Clip it against the convex patch, with a little lateral tolerance for
+    // incomplete edges. Reject slivers and patches entirely off to one side.
+    float support(FloatBuffer polygon, float sx, float sz, float tx, float tz) {
+        if (!read(polygon) || squareMetres < .16f || !inset(0, 0, .12f, 20.f)) return -1;
+        float start = 0, end = 1;
+        for (int i = 0; i < count; i += 3) {
+            float a = lines[i], b = lines[i+1];
+            float offset = a*sx + b*sz - lines[i+2] + .55f;
+            float slope = a*(tx-sx) + b*(tz-sz);
+            if (Math.abs(slope) < 1e-6f) {
+                if (offset < 0) return -1;
+            } else if (slope > 0) {
+                start = Math.max(start, -offset/slope);
+            } else {
+                end = Math.min(end, -offset/slope);
+            }
+            if (start > end) return -1;
+        }
+        return end;
+    }
+
     // Bit i covers a whole arc. Check the intersection of its two endpoint
     // tangents as well as both endpoints so a clipped edge never reads as clear.
     int mappedArcs(float radius, float ux, float uz) {
@@ -112,12 +136,20 @@ final class Footprint {
         void clear() { samples = 0; }
 
         boolean observe(long now, float px, float py, float pz, float normalY) {
+            return observe(now, px, py, pz, normalY, 1);
+        }
+
+        boolean observe(long now, float px, float py, float pz, float normalY, float range) {
+            // Small changes of aim move a distant hit much farther across the floor.
+            // Keep the original close-up limits and always constrain height tightly.
+            float spread = Math.max(.12f, Math.min(.34f, range * .035f));
+            float height = Math.max(.025f, Math.min(.045f, range * .005f));
             if (!(normalY >= .97f) || !Float.isFinite(px+py+pz)) {
                 clear();
                 return false;
             }
             if (samples == 0 || now < last || now - last > 180_000_000L ||
-                    Math.abs(py-y) > .025f || (px-x)*(px-x)+(pz-z)*(pz-z) > .0144f) {
+                    Math.abs(py-y) > height || (px-x)*(px-x)+(pz-z)*(pz-z) > spread*spread) {
                 samples = 1;
                 first = now;
                 x = px;

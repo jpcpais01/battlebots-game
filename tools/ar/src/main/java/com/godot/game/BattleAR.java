@@ -199,11 +199,11 @@ public final class BattleAR extends GodotPlugin {
             }
             Pose eye = camera.getDisplayOrientedPose();
             if (anchor == null) {
-                int result = search.update(frame, eye, diameterCm, place, width, height);
+                int result = search.update(frame, eye, diameterCm, place, width, height, session, projection);
                 if (result == LOCKED) {
                     anchor = search.anchor(session);
                     search.reset();
-                } else if (result == PREVIEW || result == ASSISTED || result == FAR_PREVIEW) {
+                } else if (result == PREVIEW || result == ASSISTED || result == EXTENDED || result == FAR_PREVIEW) {
                     out[29] = search.coverage & 65535;
                     out[30] = search.coverage >>> 16;
                 } else return state(result);

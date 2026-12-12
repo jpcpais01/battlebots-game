@@ -1,13 +1,14 @@
 extends Node3D
 # The simulation stays in its original units. Move only the spectator camera
 # into the anchor's coordinate system, including during slow-motion replay.
-enum State { BUSY, SCAN, SMALL, PREVIEW, LOCKED, LOST, ASSISTED, DARK, FAST, FEATURES, STEADY, FAR_PREVIEW }
+enum State { BUSY, SCAN, SMALL, PREVIEW, LOCKED, LOST, ASSISTED, DARK, FAST, FEATURES, STEADY, FAR_PREVIEW, EXTENDED }
 const FAR = 3
 const WIDTHS = [45, 90, 300, 0] # footprint in cm, zero requests a local observer anchor
 const LABELS = ["45 CM", "90 CM", "3 M", "FAR"]
 const DISTANCES = [10, 15, 20, 25, 30, 35, 40, 50, 60, 75, 100]
 const HEIGHTS = [2, 3, 4, 5, 6, 7, 8]
 const AIM_Y = .62
+var ground_range = 0.
 var distance_index = 3
 var height_index = 2
 var far_target = Transform3D.IDENTITY
@@ -44,8 +45,12 @@ const MESSAGE = {
 }
 
 
+func needs_confirmation():
+	return state == State.ASSISTED or state == State.EXTENDED
+
+
 func ready_to_place():
-	return state == State.PREVIEW or state == State.ASSISTED or state == State.FAR_PREVIEW
+	return state == State.PREVIEW or needs_confirmation() or state == State.FAR_PREVIEW
 
 
 func needs_distance(cam, bots):
@@ -70,14 +75,16 @@ func guidance():
 				return "Pan slowly near a well-lit edge to start tracking."
 			State.LOST:
 				return "Fight paused. Point back toward the original view."
+	if state == State.EXTENDED:
+		return "About %.1f m away. Check the ground stays level." % ground_range
 	if state == State.ASSISTED:
 		return "Check for %s of clear space. Amber is unverified." % LABELS[size_index].to_lower()
 	if state == State.SCAN and scanning >= 4.:
 		if size_index == 2:
-			return "Look for textured ground away from traffic."
-		return "Try a patterned placemat on the table."
+			return "Scan near your feet, then tilt up to aim."
+		return "Scan nearby ground or a patterned tabletop."
 	if state == State.SCAN and size_index == 2:
-		return "Aim at clear ground a few metres ahead. Pan slowly."
+		return "Scan nearby ground. Move slowly side to side."
 	return MESSAGE.get(state, "Finding a surface…")
 
 
@@ -168,6 +175,8 @@ func apply_frame(cam, data, size, dt):
 	var basis1 = Basis(Vector3(data[13], data[14], data[15]), Vector3(data[17], data[18], data[19]),
 			Vector3(data[21], data[22], data[23]))
 	var eye = Transform3D(basis1, Vector3(data[25], data[26], data[27]))
+	if state == State.EXTENDED:
+		ground_range = Vector2(eye.origin.x, eye.origin.z).length()
 	if distant:
 		if state == State.FAR_PREVIEW:
 			# Invert the off-centre frustum at the reticle. Only the preview

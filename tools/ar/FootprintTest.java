@@ -34,6 +34,12 @@ public class FootprintTest {
         assert f.locate(table, Float.NaN, 0, .225f, .6f) == Footprint.NONE;
         assert f.locate(FloatBuffer.wrap(new float[]{0,0,1,1,2,2}), 0,0,.225f,.6f) == Footprint.NONE;
         assert f.locate(FloatBuffer.wrap(new float[]{0,0,1,0,1,.03f,0,.03f}), .3f,.015f,.225f,.6f) == Footprint.NONE;
+        assert f.support(table, 0,1,0,-8) > 0;
+        assert f.support(table, 2,1,2,-8) < 0;
+        assert f.support(table, 0,1,0,8) < 0;
+        FloatBuffer thin = FloatBuffer.wrap(new float[]{-3,-.05f,3,-.05f,3,.05f,-3,.05f});
+        assert f.support(thin, 0,1,0,-3) < 0;
+        assert f.support(FloatBuffer.allocate(4), 0,1,0,-3) < 0;
         Footprint.Evidence e = new Footprint.Evidence();
         // One image delivered repeatedly, vertical surfaces, height jumps and
         // gaps in tracking cannot establish a level tabletop.
@@ -49,6 +55,11 @@ public class FootprintTest {
         assert !e.observe(720000000L, .52f, .46f, 0, 1);
         e.clear();
         assert !e.observe(780000000L, .52f, .46f, 0, 1);
+        e.clear();
+        assert !e.observe(0, 0,0,-8,1,8);
+        assert !e.observe(60_000_000L, .16f,.02f,-8,1,8);
+        assert e.observe(130_000_000L, .2f,.03f,-8,1,8);
+        assert !e.observe(160_000_000L, .18f,.12f,-8,1,8);
         System.out.println("PASS recentering, true-scale partial placement, rotated guide and feature stability");
         System.out.println("PASS footprint boundary, table edges, winding, clipped and open ground");
     }
