@@ -1,5 +1,24 @@
 # Playtest record
 
+## Motion pass 4 of 5 — Clinches, throws and landings
+
+- Compared against `ee5aca2` on 12 December 2026. In Cape Masters, Forge touched Kite’s glove and Kite immediately took off. Forge’s hands continued rising after Kite fell away. The loser could also finish rotating well above the mat. The local silent clip `build/Motion-4-grappling.mp4` shows bout seeds 48 (throw), 25 (clinch and reversal) and 22 (hook knockdown and recovery) at normal and quarter speed. Exchanges diverge after the first catch.
+- Contact starts a struggle. Both bots step together and pivot around their shared center of mass. The attacker bends at the knees and reaches around the shoulders. The defender braces inside. The arm solve uses the other bot’s actual shoulder positions and each build’s reach. A clinch needs at least one hand in place and a throw needs two. Losing the grip gives the defender a counter opportunity. The same solved poses drive display, contact, part damage and replay.
+- Release exchanges equal and opposite horizontal impulses. Relative mass determines launch speed and flight time under gravity. A strike knockdown carries the incoming momentum into a skid. The back settles on impact, one hand braces and the feet gather at different times before the hips rise. Replay now includes touchdown and the landing sound.
+- `tests/grappling.gd` covers all 36 ordered pairings of four factory sets and two hybrids for each move, plus a detached fist and forced separation. Both versions scored 35 throws and 35 clinches. Measured glove contact at scoring against the opposite shoulder within 0.042 world units. Pass 3 scored on the initial catch. Pass 4 scores at release.
+
+| Controlled exchanges | Pass 3 | Pass 4 |
+| --- | ---: | ---: |
+| Throws with both gloves on the shoulders | 0 / 35 | 35 / 35 |
+| Clinches with both gloves on the shoulders | 0 / 35 | 35 / 35 |
+| Largest horizontal step of either bot during a clinch sequence | 0.213 | 0.042 |
+| Fully prone samples over 0.05 units above the mat during throws | 501 | 0 |
+| Leg spans above 1.21 times the kit scale during throw knockdowns | 210 | 0 |
+
+- Godot 4.7.2 passed grappling, contact, footwork, strikes, defense, damage, career, factory, audio and referee tests with disposable saves. The audio test checks a recorded throw for a single landing cue at touchdown. At 24, 30, 60 and 120 render updates per second the referee bout matched the fixed-step outcome, time and part health. All 3,754 kick samples had support and none of 361 strike transitions exceeded 0.15 units.
+- All 16 moves landed across 200 bouts averaging 23.91 seconds with 100–100 wins, 223 clinches and 189 throws. Factory wins in 72 bouts were Forge 20, Kite 11, Bastion 22 and Vector 19. Kite still trails in this sample.
+- Five interleaved desktop runs of 4,200 simulation ticks per version gave medians of 177 and 187 microseconds per tick. The 960 × 540 llvmpipe octagon measured 112.1 ms median with 152 draw calls. No physical phone tests. The fall and grip poses are procedural. Armor and forearms can still overlap at close quarters, and the controlled throws showed peak one-tick head travel of 0.207 units versus 0.175 before.
+
 ## Motion pass 3 of 5 — Contact, defense and recoil
 
 - Compared against `1f8219d` on 12 December 2026. In Cape Masters, Kite’s hook sank into Forge’s head before the head snapped back. A cross into a raised guard moved both arms together. The local silent clip `build/Motion-3-contact.mp4` shows the same two openings (bout seeds 9 and 101) side by side at normal and quarter speed.

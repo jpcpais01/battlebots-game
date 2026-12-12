@@ -76,7 +76,7 @@ func motion(sim):
 			var whoosh = mix.variant("kick" if kick else "fist")
 			var pitch = clampf((.213 if kick else .156) / a.exit, .82, 1.23)
 			emit(whoosh, a.pos, -16. if a.state in GRABS else -12., pitch * mix.noise.randf_range(.94, 1.04))
-		if !landed[i] and a.down > .88 and a.air <= .032:
+		if !landed[i] and a.down >= 1. and a.air <= 0.:
 			landed[i] = true
 			emit(mix.variant("land"), a.pos, -4., mass * .97, 3)
 			mix.reaction(.91)

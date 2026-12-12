@@ -1,0 +1,132 @@
+extends SceneTree
+const Bout = preload("res://bout.gd")
+const KITS = preload("res://tests/footwork.gd").KITS
+const DT = 1. / 60.
+var peak_step = 0.
+var peak_head = 0.
+var two_hands = 0
+var scored = 0
+var landings = 0
+
+
+func setup(x, y, move):
+	var sim = Bout.new([KITS[x], KITS[y]], 900 + x * 6 + y)
+	for i in 2:
+		var actor = sim.fighters[i]
+		actor.pos.x = .72 * (2 * i - 1)
+		actor.feet.clear()
+		sim.transition(actor, "Block", 3.)
+	sim.tick(DT)
+	sim.attack(0, move)
+	return sim
+
+
+func check_pair(x, y, move):
+	var sim = setup(x, y, move)
+	var a = sim.fighters[0]
+	var b = sim.fighters[1]
+	var caught = -1
+	var released = -1
+	var landed = false
+	var launch = 0.
+	for tick in 170:
+		var pos = a.pos
+		var other = b.pos
+		sim.tick(DT)
+		var travel = maxf(a.pos.distance_to(pos), b.pos.distance_to(other))
+		peak_step = maxf(peak_step, travel)
+		if sim.grip >= 0 and released < 0:
+			if caught < 0:
+				caught = tick
+			assert(b.held and a.grabbed and !a.connected)
+			assert(b.hp == 155. and b.air == 0. and b.down == 0.)
+		for e in sim.events:
+			if e[0] != "hit" or e[9] != move:
+				continue
+			assert(released < 0 and caught >= 0 and tick - caught >= 16)
+			assert(!b.held and !a.grabbed and a.connected)
+			released = tick
+			launch = b.vy
+			scored += 1
+			# Compare the final pose with the opponent's actual shoulder
+			# surfaces after the elbow reach limits have been applied.
+			var touching = 0
+			for j in 2:
+				var k = 7 + j * 9
+				var slot = 4 + (1 - j) * 9
+				var span = a.vol[0][k].distance_to(b.vol[0][slot])
+				var gap = span - a.vol[1][k] - b.vol[1][slot]
+				touching += int(absf(gap) <= .042)
+				assert(Bout.Rig.shapes(a)[0][k].is_equal_approx(a.vol[0][k]))
+			assert(touching >= (2 if move == "Throw" else 1))
+			two_hands += int(touching == 2)
+			assert(absf(e[6].distance_to(b.vol[0][e[10]]) - b.vol[1][e[10]]) < .0001)
+		if released < 0:
+			if tick > 68:
+				return !b.held and sim.grip < 0
+			continue
+		var age = tick - released
+		if move == "Clinch":
+			assert(b.air == 0.)
+			if age >= 30:
+				return true
+			continue
+		var t = age * DT
+		assert(launch > 0.)
+		assert(absf(b.air - maxf(0., t * (launch - 4.905 * t))) < .0001)
+		assert(b.down < 1. or b.air == 0.)
+		if b.state == "Down":
+			peak_head = maxf(peak_head, b.vol[0][0].distance_to(b.prev[0][0]))
+			for j in 2:
+				var k = 4 + j * 8
+				var reach = b.pose[k].distance_to(b.pose[k + 2])
+				assert(reach < 1.215 * Bout.Spec.leg_scale[b.kit[5]])
+		if b.down == 1. and !landed:
+			assert(t >= b.fall_span and t < b.fall_span + DT)
+			landings += 1
+			landed = true
+		if age == 108:
+			return landed and b.down == 0. and b.state != "Down"
+	return false
+
+
+func check_misses():
+	var sim = setup(0, 1, "Throw")
+	sim.fighters[0].broken[4] = 1
+	for tick in 68:
+		sim.tick(DT)
+		assert(sim.grip < 0 and sim.fighters[1].hp == 155.)
+	# Force separation just before release. The first catch alone must
+	# never cause a throw, a damage event or an airborne defender.
+	sim = setup(0, 1, "Throw")
+	for tick in 68:
+		sim.tick(DT)
+		if sim.grip >= 0 and sim.grip_time + DT >= sim.grip_span:
+			var b = sim.fighters[1]
+			b.pos += (b.pos - sim.fighters[0].pos).normalized()
+			sim.tick(DT)
+			return sim.grip < 0 and b.hp == 155. and b.vy == 0. and b.counter > 0.
+	return false
+
+
+func _init():
+	if !check_misses():
+		quit(1)
+		return
+	for move in Bout.GRABS:
+		scored = 0
+		two_hands = 0
+		for x in KITS.size():
+			for y in KITS.size():
+				if !check_pair(x, y, move):
+					printerr(move, " failed for ", x, " against ", y)
+					quit(1)
+					return
+		print(move, " scored ", scored, "/36 with both hands in contact ", two_hands)
+		assert(scored >= 30 and two_hands >= 30)
+		if move == "Throw":
+			assert(landings == scored)
+	print("Peak root step ", peak_step, " peak head travel during throws ", peak_head)
+	assert(peak_step < .09 and peak_head < .23)
+	print("PASS grappling, broken grips, release, gravity, landing and recovery")
+	quit()

@@ -227,12 +227,20 @@ static func solve(kit, p, time):
 	var transfer = p.get("transfer", V)
 	var action = p.get("move", "")
 	var ram = p.get("ram", 0.)
-	var rise = p.get("rise", 0.)
+	var recovery = p.get("get_up", 0.)
+	var rise = sin(PI * recovery)
+	var land = p.get("land_time", 0.)
+	var roll = 0.
+	if down > 0. and recovery == 0.:
+		roll = p.get("fall_side", 0.) * sin(PI * down) * smoothstep(0., .32, down)
+	var settle = 0.
+	if down > 0. and land > 0. and land < .22:
+		settle = sin(PI * land / .22) * exp(-land * 6.)
 	var arm_len = Spec.arm_scale[kit[3]]
 	var leg_len = Spec.leg_scale[kit[5]]
 	var arc = p.get("arc", 0.)
 	var dip = p.get("dip", 0.)
-	var load = wind * (.085 + .123 * dip)
+	var load = wind * (.085 + .123 * dip) + p.get("load", 0.) + p.get("press", 0.) * .123
 	var low = limp * .115 + load + abs(slip) * .155 + block * .05 + grab * .123 + step * .028
 	bounce *= 1. - .76 * step
 	var rhythm = sin(time * 5.31 + p.get("stride", 0.) * .47)
@@ -266,7 +274,7 @@ static func solve(kit, p, time):
 		recoil.z * .17
 		+ knee * .135
 		+ kick * .293
-		+ grab * .103
+		+ grab * .103 + p.get("press", 0.) * .079
 		+ hip_drive * (.055 if kicking else .145)
 		- wind * .093
 	)
@@ -280,11 +288,12 @@ static func solve(kit, p, time):
 	)
 	pelvis += transfer
 	pelvis = pelvis.lerp(Vector3(0, .307, -.06), down)
-	pelvis.y -= rise * .125
+	pelvis.y += settle * .096 - rise * .174
+	pelvis.z += rise * .128
 	var hip_angles = Vector3(
 		-down * 1.49 - kick * .35,
 		hip_turn + spin,
-		-limp * .15 * support + side * kick * high * .64 + p.get("toss", 0.) * .83
+		-limp * .15 * support + side * kick * high * .64 + roll * .54
 	)
 	var hip_basis = Basis.from_euler(hip_angles)
 	# Rotate about the ball of the support boot before solving leg reach.
@@ -324,8 +333,11 @@ static func solve(kit, p, time):
 		+ shoulder_drive * (.105 if !kicking else .017)
 		+ recoil.z - recoil.y * .38
 		+ grab * .1
-		- haul * .33
-		+ rise * .74
+		- absf(haul) * .36
+		+ p.get("press", 0.) * .19
+		# Swept fins on the Kite chassis and helmet need more clearance.
+		- (.018 if kit[0] == 1 or body == 1 else .154) * down
+		+ rise * .85 + settle * .19
 	)
 	var chest = Transform3D(
 		Basis.from_euler(
@@ -431,7 +443,20 @@ static func solve(kit, p, time):
 				else:
 					var cover = Vector3(s * .23, 2.09 - .4 * low, .434)
 					hand = hand.lerp(cover, shoulder_drive * .86)
-			hand = hand.lerp(Vector3(s * .724, .33, -.513), down)
+			if down > 0.:
+				# One palm catches the fall and posts behind the hip. The
+				# free arm reaches forward as the boots come underneath.
+				var post = j == int(p.get("fall_side", 0.) >= 0.)
+				var brace = Vector3(s * .71, .21 + settle * .14, -.49)
+				brace += Vector3(s * .18, .59, .37) * sin(PI * down) * (1. - recovery)
+				if post:
+					brace.z += rise * .24
+				else:
+					brace += Vector3(-s * .35, 1.12, 1.18) * rise
+				var reach = down
+				if post and recovery > 0.:
+					reach = 1. - smoothstep(.23, .72, recovery)
+				hand = hand.lerp(brace, reach)
 			if j == p.get("salute_side", 1):
 				hand = hand.lerp(Vector3(s * .68, 1.29, -.96), rest)
 		if punching:
@@ -492,7 +517,18 @@ static func solve(kit, p, time):
 				-s * .67 * high * kick,
 				side * high * .97 * kick
 			)
-		foot = foot.lerp(Vector3(.31 * s, .15, 1.02 - rise * .52), down)
+		if down > 0.:
+			# Trailing leg swings up, then drops after the back lands.
+			# Plant one boot before driving the pelvis up from the mat.
+			var trailing = s * p.get("fall_side", 0.) < 0.
+			var fold_leg = smoothstep(.08 if trailing else .2, .61 if trailing else .79, recovery)
+			var leg_extension = down * (1. - fold_leg)
+			var leg_up = absf(roll) * (.52 if trailing else .28) + settle * .29
+			var gather = sin(PI * fold_leg)
+			var heel = Vector3(.31 * s, .156 + leg_up + gather * .206, 1.02 - leg_up * .31)
+			foot = foot.lerp(heel, leg_extension)
+			ankle.x -= leg_extension * .78
+			foot = hip + (foot - hip).limit_length(1.188 * leg_len)
 		foot.y = maxf(.125, foot.y)
 		var bend = Vector3(.273 * s, 0, 1)
 		if chamber > 0. and s == side:
@@ -515,6 +551,38 @@ static func solve(kit, p, time):
 		frame[offset + 6] = foot
 		frame[offset + 7] = ankle
 	return frame
+
+
+# A missing upper arm leaves the fixed shoulder plate as a purchase point.
+static func socket(a, j):
+	return j * 9 + (3 if a.broken[3] == j else 4)
+
+
+static func bind_arms(a, b, weight, pulling):
+	var inv = Basis(Y, -a.yaw)
+	var length = Spec.arm_scale[a.kit[3]] * .499
+	for j in 2:
+		if a.broken[3] == j:
+			continue
+		var k = j * 8
+		var slot = socket(b, 1 - j)
+		var shoulder = a.pose[k]
+		var target = inv * (b.vol[0][slot] - a.pos) / a.height
+		var s = 2 * j - 1
+		# The pulling hands cup the shoulders from outside. The defender
+		# frames inside the arms, leaving the elbows room to bend.
+		var wrap = Vector3(s * .63, -.16, 0.) if pulling else Vector3(-s * .61, -.54, 0.)
+		var normal = ((shoulder - target).normalized() + wrap).normalized()
+		var radius = (a.vol[1][7 + j * 9] + b.vol[1][slot]) / a.height
+		var wrist = a.pose[k + 3].lerp(Vector3(-.12, -s * .52, s * .39), weight)
+		var tip = V if a.broken[4] == j else Basis.from_euler(wrist).z * .063
+		var hand = a.pose[k + 2].lerp(target + normal * radius - tip, weight)
+		hand = shoulder + (hand - shoulder).limit_length(length * 1.994)
+		var pole = Vector3(s * (.84 if pulling else .21), -1., -.34)
+		var elbow = joint(shoulder, hand, pole, length)
+		a.pose[k + 1] = a.pose[k + 1].lerp(elbow, weight)
+		a.pose[k + 2] = hand
+		a.pose[k + 3] = wrist
 
 
 static func mix_pose(pose, other, fraction, anchored = false, free_leg = -1):
@@ -606,7 +674,7 @@ static func sweep(p: Vector3, v: Vector3, r: float) -> float:
 	return t if t <= 1. else INF
 
 
-static func contact(a, b, indices, dt, start = 0., finish = 1.):
+static func contact(a, b, indices, dt, start = 0., finish = 1., grabbing = false):
 	var best = INF
 	var found = []
 	for k in indices:
@@ -615,7 +683,7 @@ static func contact(a, b, indices, dt, start = 0., finish = 1.):
 		var p0 = a.prev[0][k]
 		var step = a.vol[0][k] - p0
 		for j in b.vol[0].size():
-			if b.vol[1][j] <= 0:
+			if b.vol[1][j] <= 0 or (grabbing and b.vol[2][j] in [0, 5]):
 				continue
 			var offset = b.prev[0][j] - p0
 			var rel = step - (b.vol[0][j] - b.prev[0][j])

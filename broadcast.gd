@@ -111,7 +111,8 @@ func react(event):
 	wear.record(bot, event, a.parts[zone], broken, sim.clock, self)
 	wear.illuminate(flash, flash_rgb)
 	if (large and replay_cooldown <= 0 or sim.result != -1) and replay_delay < 0:
-		replay_delay = .35
+		# Include the actual landing and its recorded sound on the replay.
+		replay_delay = a.fall_span + .17 if event[5] else .35
 
 
 func apply(frame, t):

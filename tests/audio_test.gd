@@ -85,6 +85,9 @@ func test():
 		var p = mix.players[i]
 		assert(p.stream == mix.clips[cues[i][0]])
 		assert(is_equal_approx(p.pitch_scale, cues[i][3] * .63))
+	if !throw_replay(game):
+		quit(1)
+		return
 	mix.enabled = false
 	# Let the audio thread retire queued playbacks before freeing the buses.
 	await process_frame
@@ -96,3 +99,37 @@ func test():
 		"PASS 80 cues, loops, pool priority, mute, pause, voice isolation, single landing, hit layers and replay"
 	)
 	quit()
+
+
+func throw_replay(game):
+	# Record a real throw in the opening exchange and check the cues in
+	# the same frame history that slow motion plays back.
+	seed(78)
+	game.cup = 3
+	game.round_no = 2
+	game.start("cup")
+	var bout = game.bout
+	bout.sim = bout.Bout.new([game.parts, bout.bots[1].parts], 48)
+	bout.replay_cooldown = 0.
+	for i in 200:
+		game._process(1. / 30.)
+		if bout.slow >= 0.:
+			break
+	if bout.slow < 0.:
+		return false
+	var grip = -1
+	var landing = -1
+	for k in bout.highlight.size():
+		var frame = bout.highlight[k]
+		if !frame[2]:
+			continue
+		for cue in frame[2]:
+			if cue[0] == "grip":
+				assert(grip < 0)
+				grip = k
+			if cue[0].begins_with("land"):
+				assert(landing < 0 and k > 0)
+				assert(bout.highlight[k - 1][0][1][0].y > 0.)
+				assert(frame[0][1][0].y == 0.)
+				landing = k
+	return grip >= 0 and landing > grip and landing < bout.highlight.size() - 1

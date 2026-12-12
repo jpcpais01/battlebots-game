@@ -33,6 +33,10 @@ var advice = ""
 var until = 0.
 var rand = RandomNumberGenerator.new()
 var clock = 0.
+var grip = -1
+var grip_time = 0.
+var grip_span = 0.
+var clearance = 1.598
 
 
 func _init(pair, game_seed):
@@ -91,8 +95,8 @@ func _init(pair, game_seed):
 			"stop_plane": Plane(),
 			"stop_time": 0.,
 			"rest": 0.,
-			"throws": 0.,
-			"held": 0.,
+			"fall_side": 0.,
+			"held": false,
 			"feet": [],
 			"step": -1,
 			"phase": 0.,
@@ -106,8 +110,9 @@ func _init(pair, game_seed):
 			"seen": 0,
 			"blend_from": {},
 			"blend_time": 0.,
+			"blend_start": 0.,
 			"blend_kick": false,
-			"fall_speed": 0.,
+			"fall_span": 0.,
 			"down_time": 0.,
 			"grabbed": false,
 			"is_counter": false,
@@ -144,6 +149,7 @@ func transition(a, name1, length):
 	# Keep the interrupted pose as the start of the flinch. The collision
 	# volumes and replay use the same blended frame as the renderer.
 	a.blend_kick = false
+	a.blend_start = 0.
 	if MOVES.has(a.state) and a.clock < a.duration and name1 in ["Stagger", "Down"]:
 		a.blend_from = a.pose
 		a.blend_kick = (
@@ -355,8 +361,9 @@ func sample(a):
 		"stride": minf(1., a.vel.length()),
 		"transfer": a.transfer,
 		"missing": a.broken[5],
-		"rise": sin(PI * a.down) if a.rest <= .39 else 0.,
-		"toss": a.throws * sin(PI * minf(1., a.down_time / .62))
+		"get_up": smoothstep(.76, 1.69, a.down_time) if a.down > 0. and result < 0 else 0.,
+		"fall_side": a.fall_side,
+		"land_time": a.down_time - a.fall_span
 	}
 	for j in 2:
 		p[j] = inv * (a.feet[j] - a.pos) / a.height
@@ -374,7 +381,12 @@ func sample(a):
 			p.wind = smoothstep(0., a.entry, t) * (1. - smoothstep(0., .71, drive))
 			p.charge = smoothstep(0., a.entry, t) * (1. - release)
 			p.grab = smoothstep(0., 1., drive) * (1. - release)
-			p.haul = sin(PI * release) if a.grabbed else 0.
+			if a.grabbed:
+				var phase = grip_time / grip_span
+				var turn = smoothstep(.38, 1., phase)
+				p.grab = maxf(p.grab, smoothstep(0., .13, grip_time))
+				p.haul = a.side * turn * (.54 if a.state == "Throw" else .24)
+				p.load = sin(PI * minf(1., phase * 1.12)) * .179
 		else:
 			Rig.sequence(a, p, a.state in KICKS)
 			p.arc = m[6]
@@ -388,16 +400,25 @@ func sample(a):
 				p.draw_back = (
 					clampf((arm_range(a, 1.96) - p.target.z * a.height) * .68, 0., .39) * p.wind
 				)
+	if a.held:
+		p.press = smoothstep(0., .13, grip_time)
+		p.twist -= fighters[grip].side * p.press * .24
+	elif a.state == "Down" and a.air > 0.:
+		p.press = 1. - smoothstep(0., .23, a.down_time)
+		p.twist += signf(a.fall_side) * p.press * .24
 	if a.blend_kick and a.clock < a.blend_time:
 		p.pivot = a.blend_pivot * (1. - smoothstep(0., a.blend_time, a.clock))
 	var pose = Rig.solve(a.kit, p, clock)
 	if !a.blend_from.is_empty():
-		if a.clock >= a.blend_time:
+		var age = a.clock - a.blend_start
+		if age >= a.blend_time:
 			a.blend_from = {}
 		else:
 			var free_leg = int(a.side > 0) if a.blend_kick else -1
-			var blend = 1. - smoothstep(0., a.blend_time, a.clock)
-			Rig.mix_pose(pose, a.blend_from, blend, a.state == "Stagger", free_leg)
+			var blend = 1. - smoothstep(0., a.blend_time, age)
+			if a.air > 0.:
+				blend = pow(1. - age / a.blend_time, 2.)
+			Rig.mix_pose(pose, a.blend_from, blend, a.state != "Down", free_leg)
 	return pose
 
 
@@ -410,7 +431,6 @@ func motion(i, dt):
 	a.clock += dt
 	a.counter = maxf(0, a.counter - dt)
 	a.stun = maxf(0, a.stun - dt)
-	a.held = maxf(0, a.held - dt)
 	a.rest = maxf(0, a.rest - dt)
 	a.shock = maxf(0, a.shock - dt)
 	a.momentum = maxf(0, a.momentum - dt * .17)
@@ -429,19 +449,23 @@ func motion(i, dt):
 	a.twist = clampf(a.twist + a.spin_vel * dt, -.65, .65)
 	for j in 2:
 		a.cool[j] -= dt
-	if a.rest > .39:
+	if a.state == "Down":
 		a.down_time += dt
-		a.fall_speed += dt * 10.4
-		a.down = minf(1., a.down + a.fall_speed * dt)
-	elif a.down > 0:
-		a.down = move_toward(a.down, 0, dt * 1.56)
-		a.balance = maxf(a.balance, .67)
-	if a.air > 0 or a.vy > 0:
-		a.vy -= 9.81 * dt
-		a.air = maxf(0., a.air + a.vy * dt)
-		if a.air <= 0:
-			a.vy = 0
-	var busy = a.stun > 0 or a.held > 0 or a.down > 0 or result != -1
+		var phase = minf(1., a.down_time / a.fall_span)
+		# Rotate faster as support gives way. The back meets the deck at
+		# the end of the ballistic arc, then the hips settle independently.
+		# Take some of the rotation on the posting arm before impact.
+		a.down = 1. if phase >= 1. else phase * (.81 + phase * (.79 - phase * .60))
+		if a.air > 0. or a.vy > 0.:
+			a.air += dt * (a.vy - 4.905 * dt)
+			a.vy -= 9.81 * dt
+			if phase >= 1.:
+				a.air = 0.
+				a.vy = 0.
+		if a.down_time >= .76 and result < 0:
+			a.down = 1. - smoothstep(.76, 1.69, a.down_time)
+			a.balance = maxf(a.balance, .67)
+	var busy = a.stun > 0 or a.held or a.down > 0 or result != -1 or i == grip
 	var moving = MOVES.has(a.state)
 	if !busy:
 		var regen = (4.4 if moving else 14.6) * (1. if a.parts[2] > 0 else .68)
@@ -498,8 +522,6 @@ func motion(i, dt):
 				# Angle off after landing a straight to preserve the reach advantage.
 				walk = clampf((d - 1.96 * a.height) * 3., -1.64, 0.)
 				circle = .92 * a.orbit
-			if a.grabbed and a.state == "Throw":
-				circle = a.side * 1.6
 		elif a.state == "Step":
 			var pocket = arm_range(a, 1.715)
 			walk = clampf((d - pocket) * 4.3, -1.62, 2.25)
@@ -518,7 +540,7 @@ func motion(i, dt):
 	# the existing commitment window during the actual strike.
 	var error = angle_difference(a.yaw, atan2(dir.x, dir.z))
 	var turn = clampf(error * 13., -4.85, 4.85)
-	a.turn_rate = move_toward(a.turn_rate, turn, dt * 42. * 135. / a.mass) if tracking else 0.
+	a.turn_rate = move_toward(a.turn_rate, turn, dt * 42. * 135. / a.mass) if tracking or grip >= 0 else 0.
 	a.yaw += a.turn_rate * dt
 	var desired = (
 		(dir * walk + dir.cross(Y) * circle) * (.55 + a.stats[1] * .006) * (1. if a.parts[5] > 0 else .57)
@@ -532,7 +554,13 @@ func motion(i, dt):
 			var approach = smoothstep(2.81, 3.31, a.pos.dot(normal))
 			desired -= normal * maxf(0., desired.dot(normal)) * approach
 	var accel = (6.1 if busy else 16.8) * (135. / a.mass)
-	if a.air == 0:
+	if a.down > 0. and a.air == 0.:
+		# Boots skid briefly before the back contacts the deck. No motor
+		# steering or residual drive while falling or on the mat.
+		a.drive = Vector3.ZERO
+		var drag = 7.6 if a.down_time >= a.fall_span else 2.85
+		a.vel = a.vel.move_toward(Vector3.ZERO, dt * drag)
+	elif a.air == 0:
 		var force = ((desired - a.vel) * 14.).limit_length(accel)
 		a.drive = a.drive.move_toward(force, dt * accel * 14.)
 		a.vel += a.drive * dt
@@ -546,7 +574,7 @@ func motion(i, dt):
 	)
 
 
-func constrain():
+func constrain(dt = 1. / 60.):
 	var a = fighters[0]
 	var b = fighters[1]
 	var delta = b.pos - a.pos
@@ -559,14 +587,21 @@ func constrain():
 			var entry = smoothstep(.03, actor.entry, actor.clock)
 			var release = smoothstep(actor.entry + actor.exit, actor.duration, actor.clock)
 			min_gap = minf(min_gap, 1.598 - .52 * entry * (1. - release))
-	# A clinch pulls both centers of mass together until the grip releases.
-	if (
-		(a.grabbed and b.held > 0 and a.state == "Clinch")
-		or (b.grabbed and a.held > 0 and b.state == "Clinch")
-	):
-		var pull = maxf(0., d - 1.23) * .24 * dir / (a.mass + b.mass)
-		a.pos += pull * b.mass
-		b.pos -= pull * a.mass
+	if grip >= 0:
+		var leader = fighters[grip]
+		var phase = minf(1., grip_time / grip_span)
+		# Close on a shared center of mass. Pull and turn with a bounded
+		# relative speed so a big reach advantage cannot teleport the feet.
+		min_gap = .98 * (a.height + b.height) * .5
+		var closing = clampf((d - min_gap) * 15., 0., 2.58)
+		var pivot = leader.side * sin(PI * phase) * (1.22 if leader.state == "Throw" else .57)
+		var relative = dir * closing + dir.cross(Y) * pivot
+		var change = (relative - (a.vel - b.vel)).limit_length(dt * 32.)
+		a.vel += change * b.mass / (a.mass + b.mass)
+		b.vel -= change * a.mass / (a.mass + b.mass)
+	# Leave room for both fighters to step out of the pocket on release.
+	clearance = minf(min_gap, clearance + dt * 2.18)
+	min_gap = clearance
 	var inv_mass = 1. / a.mass + 1. / b.mass
 	if d < min_gap:
 		var c = dir * (min_gap - d) / inv_mass
@@ -588,7 +623,7 @@ func constrain():
 func collision(i, dt):
 	var a = fighters[i]
 	var b = fighters[1 - i]
-	if !MOVES.has(a.state) or a.connected or a.held > 0 or b.down > .175 or b.air > .04:
+	if !MOVES.has(a.state) or a.connected or a.held or b.down > .175 or b.air > .04:
 		return []
 	var previous = a.clock - dt
 	if a.clock < a.entry or previous >= a.entry + a.exit:
@@ -598,12 +633,14 @@ func collision(i, dt):
 	var k = 9 if a.side == 1 else 0
 	var indices = [k + 7]
 	if a.state in GRABS:
+		if a.broken[3] >= 0 or a.broken[4] >= 0 or b.down > 0.:
+			return []
 		indices = [7, 16]
 	elif a.state == "Rocket Knee":
 		indices = [k + 9]
 	elif a.state in KICKS:
 		indices = [k + 11, k + 10]
-	return Rig.contact(a, b, indices, dt, start, finish)
+	return Rig.contact(a, b, indices, dt, start, finish, a.state in GRABS)
 
 
 func stop_strike(a, b, hit, dt, clash = false):
@@ -655,6 +692,59 @@ func clash_strikes(hits, dt):
 	impact(first, hits[first], dt, true)
 
 
+func catch_grip(i):
+	var a = fighters[i]
+	var b = fighters[1 - i]
+	grip = i
+	grip_time = 0.
+	grip_span = .37 if a.state == "Clinch" else clampf(.32 * sqrt(b.mass / a.mass), .27, .39)
+	a.grabbed = true
+	a.duration = maxf(a.duration, a.clock + grip_span + .336)
+	b.held = true
+	transition(b, "Stagger", grip_span + .19)
+
+
+func resolve_grip(dt):
+	var a = fighters[grip]
+	var b = fighters[1 - grip]
+	var weight = smoothstep(0., .133, grip_time)
+	Rig.bind_arms(a, b, weight, true)
+	Rig.bind_arms(b, a, weight, false)
+	a.vol = Rig.shapes(a)
+	b.vol = Rig.shapes(b)
+	if grip_time < grip_span:
+		return
+	# Contact on a reaching glove can start a tie-up, but the lift needs
+	# purchase on the shoulder girdle. Check both hands after reach limits.
+	var contact = []
+	var grips = 0
+	for j in 2:
+		var k = 7 + j * 9
+		var slot = Rig.socket(b, 1 - j)
+		var offset = b.vol[0][slot] - a.vol[0][k]
+		if offset.length() > a.vol[1][k] + b.vol[1][slot] + .042:
+			continue
+		grips += 1
+		if !contact.is_empty() and 2 * j - 1 != a.side:
+			continue
+		var normal = offset.normalized()
+		var point = b.vol[0][slot] - normal * b.vol[1][slot]
+		contact = [b.vol[2][slot], point, normal, 1., slot, k, 1.]
+	if grips == 2 or (grips == 1 and a.state == "Clinch"):
+		impact(grip, contact, dt)
+	else:
+		a.chain = 0
+		b.counter = .36
+	a.grabbed = false
+	b.held = false
+	grip = -1
+	# Carry the paired pose into follow-through without freezing the feet.
+	for actor in fighters:
+		actor.blend_from = actor.pose
+		actor.blend_time = .15
+		actor.blend_start = actor.clock
+
+
 func impact(i, hit, dt, clash = false):
 	var a = fighters[i]
 	var b = fighters[1 - i]
@@ -663,6 +753,9 @@ func impact(i, hit, dt, clash = false):
 	var n = hit[2]
 	var speed = minf(13., hit[3])
 	var grab = a.state in GRABS
+	if grab and grip < 0:
+		catch_grip(i)
+		return
 	# The shoulder plate is exposed even with the hands up. Only an
 	# elbow, forearm or glove intercepting in front of the torso can block.
 	var guard_link = hit[4] in [5, 6, 7, 14, 15, 16]
@@ -694,11 +787,13 @@ func impact(i, hit, dt, clash = false):
 	if a.state == "Quake Stomp":
 		b.balance = maxf(0., b.balance - .48)
 	if grab:
-		a.grabbed = true
-		b.held = .403
 		b.energy = maxf(0., b.energy - 13)
 		damage = 5. if a.state == "Clinch" else 13. * a.mass / b.mass
-		impulse = 58. if a.state == "Clinch" else 144.
+		var line = (b.pos - a.pos).normalized()
+		var turn = .86 if a.state == "Throw" else .32
+		push = (line + line.cross(Y) * a.side * turn).normalized()
+		var speed_out = 2.92 if a.state == "Throw" else 1.78
+		impulse = speed_out / (1. / a.mass + 1. / b.mass)
 	if block:
 		b.energy = maxf(0., b.energy - 6.)
 		b.counter = .51
@@ -721,8 +816,8 @@ func impact(i, hit, dt, clash = false):
 		impulse *= 1.24
 	var recoil = minf(3.47, impulse / b.mass) * (.38 if block else 1.)
 	if grab:
-		b.vel += push * recoil
-		a.vel -= push * minf(1., impulse * .27 / a.mass)
+		b.vel += push * impulse / b.mass
+		a.vel -= push * impulse / a.mass
 	else:
 		# Transfer the horizontal component once, equally and oppositely.
 		# The feet supply traction through acceleration on subsequent ticks.
@@ -760,9 +855,14 @@ func impact(i, hit, dt, clash = false):
 		b.knocks += 1
 		b.rest = 1.47
 		b.down_time = 0.
-		b.fall_speed = .78 + recoil * .35
-		b.throws = float(a.state == "Throw")
-		b.vy = 2.98 if b.throws else 0.
+		var lateral = Basis(Y, b.yaw).x.dot(b.vel)
+		b.fall_side = clampf(-lateral * .49 - b.spin_vel * .086, -.8, .8)
+		b.vy = 0.
+		b.fall_span = clampf(.515 - recoil * .056, .34, .49)
+		if a.state == "Throw":
+			b.vy = clampf(2.23 * sqrt(a.mass / b.mass), 1.87, 2.65)
+			b.fall_span = 2. * b.vy / 9.81
+			b.fall_side = -a.side * .79
 		b.stun = 1.746
 		transition(b, "Down", 1.77)
 		b.energy = minf(100., b.energy + 21.)
@@ -791,7 +891,9 @@ func tick(dt):
 		seconds += dt
 	for i in 2:
 		motion(i, dt)
-	constrain()
+	if grip >= 0:
+		grip_time += dt
+	constrain(dt)
 	for a in fighters:
 		Rig.plant(a, dt, a.state in KICKS)
 		a.prev = a.vol
@@ -799,6 +901,16 @@ func tick(dt):
 		a.vol = Rig.shapes(a)
 	if result != -1:
 		return
+	if grip >= 0:
+		resolve_grip(dt)
+	else:
+		resolve_strikes(dt)
+	if seconds >= 90 and result == -1:
+		result = 0 if fighters[0].hp > fighters[1].hp else 1
+		cause = "DECISION"
+
+
+func resolve_strikes(dt):
 	# Test both swings against the same snapshot. Within a tick the
 	# earlier contact can interrupt the later one. Only true ties use a draw.
 	var hits = [collision(0, dt), collision(1, dt)]
@@ -827,16 +939,13 @@ func tick(dt):
 	for i in 2:
 		var a = fighters[i]
 		var b = fighters[1 - i]
-		if !MOVES.has(a.state) or a.connected or a.held > 0.:
+		if !MOVES.has(a.state) or a.connected or a.held or a.grabbed:
 			continue
 		var past = a.clock - (a.entry + a.exit)
 		if past >= 0. and past < dt and b.down == 0. and a.pos.distance_to(b.pos) < 2.42:
 			b.counter = maxf(b.counter, .36)
 			if b.state == "Slip" and absf(b.slip) > .55:
 				b.duration = minf(b.duration, b.clock + .06)
-	if seconds >= 90:
-		result = 0 if fighters[0].hp > fighters[1].hp else 1
-		cause = "DECISION"
 
 
 func frame():
