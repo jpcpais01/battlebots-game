@@ -69,7 +69,7 @@ func _init():
 
 func hangar():
 	deck(false)
-	var f = Forge.new()
+	var f = Forge.new(-1, true)
 	var p = Vector3(0, 1.61, -2.36)
 	for s in [-1, 1]:
 		for i in 4:
@@ -167,7 +167,7 @@ func hangar():
 		mist(self, Vector3(s * 1.25, .04, -1.4), "92deff8a", 3.1, .57)
 		mist(self, Vector3(s * 1.74, 2.53, -2.16), "5cc5ffd5", 1.63, 1.22)
 	f.finish(self, mat)
-	f = Forge.new()
+	f = Forge.new(-1, true)
 	for i in 36:
 		f.ring(
 			Vector3.ZERO, 1.37, .025, "b3e4ff" if i % 6 != 0 else "ff6422", true, false, i * TAU / 36, .148, 7
@@ -194,21 +194,29 @@ func sleeve(mesh, a: Vector3, b: Vector3, width, tint, phase, start, end):
 	mesh.vertices += 6
 
 
-func arena():
+func arena(detailed := true):
 	deck(true)
 	var links = ShaderMaterial.new()
 	links.shader = preload("res://cage.gdshader")
 	var haze_mat = ShaderMaterial.new()
 	haze_mat.shader = preload("res://beam.gdshader")
-	var f = Forge.new()
+	var f = Forge.new(-1, detailed)
 	for i in 8:
 		var a = TAU * i / 8.
 		var dir = Vector3(sin(a), 0, cos(a))
-		var b = Forge.new()
+		var b = Forge.new(-1, detailed)
 		b.trans = Transform3D(Basis(Vector3.UP, a), dir * 4.85)
 		b.box(Vector3(-2, 1, 0), Vector3(.244, 2.16, .238), "121a25", .041)
 		for y in [.15, .51, 1.52, 1.86, 2.035]:
 			b.box(Vector3(-2, y, 0), Vector3(.278, .067, .267), "242e3a", .02)
+		# Tension plates and anchor bolts on the inside of the corner pad.
+		b.fine = false
+		if detailed:
+			for h in [.3, 1.77]:
+				b.box(Vector3(-2, h, -.13), Vector3(.21, .134, .042), "354258", .014)
+				for side in [-1, 1]:
+					var pin = Vector3(-2 + side * .067, h, -.151)
+					b.rod(pin, pin - Vector3.BACK * .014, .022, "93a3b6", 6)
 		for x in [-1.76, -1.47, -1.18, -.89, -.6, -.31, 0, .31, .6, .89, 1.18, 1.47, 1.76]:
 			b.box(Vector3(x, 1.96, 0), Vector3(.042, .122, .128), "344053", .009)
 			b.rod(Vector3(x, .09, 0), Vector3(x, .21, 0), .015, "27384a", 6)
@@ -245,11 +253,12 @@ func arena():
 				1,
 				true
 			)
+		b.fine = detailed
 		b.box(Vector3(0, 1.96, 0), Vector3(4., .106, .108), "141a25", .024)
 		fence.append(b.finish(self, links))
 		# Batch the fixtures with the removable fence section. On high
 		# tracking shots these lamps can pass directly in front of the lens.
-		var barrier = Forge.new()
+		var barrier = Forge.new(-1, detailed)
 		barrier.trans = b.trans
 		# The front row sits behind padded boards, even on high angles.
 		barrier.box(Vector3(0, .185, .54), Vector3(4.48, .54, .08), "0c1625", 0, Vector3.ZERO, 1, true)
@@ -288,6 +297,8 @@ func arena():
 			for cell in range(5):
 				var lamp = Vector3(x + (cell - 2) * .103, 2.76, 1.86)
 				barrier.box(lamp, Vector3(.069, .049, .169), "caf0ff", 0, Vector3.ZERO, 1, true)
+				if detailed:
+					barrier.box(lamp + Vector3(0, .026, .043), Vector3(.094, .087, .154), "273950")
 		beam.finish(fence[-1], haze_mat)
 		f.trans = b.trans
 		barrier.box(Vector3(0, .081, 0), Vector3(4.01, .16, .13), "101622", 0, Vector3.ZERO, 1, true)
@@ -345,6 +356,7 @@ func arena():
 			led.outline_size = 0
 			fence[-1].add_child(led)
 			sponsor.append(led)
+		barrier.fine = false
 		for y in [4.53, 4.83]:
 			barrier.rod(Vector3(-2.99, y, 2.11), Vector3(2.99, y, 2.11), .043, "30435a", 6, true)
 		for q in 24:
@@ -454,11 +466,26 @@ func arena():
 			crowd.st.set_uv(Vector2(phase, 0.))
 			var lean = seed_rng.randf_range(-.154, .154)
 			crowd.trans = Transform3D(Basis.from_euler(Vector3(lean, a, lean)), p)
+			# Spend the curved profiles on the first few rows. Keep the
+			# distant silhouettes light and share the existing cheer phase.
+			crowd.fine = detailed and row < 4
 			crowd.profile(Vector3(0, -.39, 0), Vector3(0, .176, 0), .148, shirt, .21)
 			if row < 3:
 				crowd.profile(Vector3.UP * .176, Vector3.UP * .23, .21, shirt, .091)
-			crowd.profile(Vector3.UP * .185, Vector3.UP * .445, .083, skin, .118)
-			if row < 3:
+			if crowd.fine:
+				crowd.profile(Vector3.UP * .196, Vector3.UP * .285, .061, skin, .078)
+				crowd.profile(Vector3.UP * .272, Vector3.UP * .344, .072, skin, .111)
+				crowd.profile(Vector3.UP * .344, Vector3.UP * .448, .111, skin, .114)
+			else:
+				crowd.profile(Vector3.UP * .185, Vector3.UP * .445, .083, skin, .118)
+			if detailed and row < 3:
+				var hair = ["151b25", "38272a", "17181e", "66503e"][i % 4]
+				var hat = i % 5 == 1
+				crowd.profile(Vector3.UP * .411, Vector3.UP * .489, .122, shirt if hat else hair, .092)
+				crowd.profile(Vector3.UP * .489, Vector3.UP * .512, .092, shirt if hat else hair, .034)
+				if hat:
+					crowd.ribbon(Vector3(0, .413, -.104), Vector3(0, .4, -.183), .113, shirt)
+			elif row < 3:
 				crowd.profile(Vector3.UP * .405, Vector3.UP * .49, .122, "151b25", .088)
 			else:
 				crowd.ribbon(Vector3(0, .405, -.093), Vector3(0, .49, -.093), .114, "151b25")
@@ -472,7 +499,11 @@ func arena():
 				crowd.st.set_uv(Vector2(phase, 1.))
 				var hand = elbow + Vector3(-.097 * s, .014 + .25 * lift, -.21 + .095 * lift)
 				sleeve(crowd, elbow, hand, .042, skin, phase, .51, 1.)
-				crowd.ribbon(hand - Vector3.UP * .038, hand + Vector3.UP * .062, .048, skin)
+				if detailed and row < 3:
+					crowd.profile(hand - Vector3.UP * .048, hand + Vector3.UP * .046, .032, skin, .048)
+					crowd.ribbon(hand + Vector3.UP * .035, hand + Vector3.UP * .076, .042, skin)
+				else:
+					crowd.ribbon(hand - Vector3.UP * .038, hand + Vector3.UP * .062, .048, skin)
 				if s == 1 and seed_rng.randf() < .17:
 					crowd.ribbon(hand + Vector3.UP * .021, hand + Vector3.UP * .117, .031, "cbf6ff")
 	people = ShaderMaterial.new()

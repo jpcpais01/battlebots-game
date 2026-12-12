@@ -49,17 +49,20 @@ var render_time = 0.
 var display = []
 var flash_rgb = Vector3.ZERO
 var foley
-var referee = preload("res://referee.gd").new()
+var referee
+var fine: bool
 
 
-func _init(camera, audio, stage, pair, inks, match_seed):
+func _init(camera, audio, stage, pair, inks, match_seed, detailed := true):
+	fine = detailed
+	referee = preload("res://referee.gd").new(fine)
 	cam = camera
 	sound = audio
 	foley = preload("res://ring_audio.gd").new(audio, cam)
 	venue = stage
 	sim = Bout.new(pair, match_seed)
 	for i in 2:
-		var bot = Chassis.new().build(pair[i], inks[i])
+		var bot = Chassis.new().build(pair[i], inks[i], fine)
 		add_child(bot)
 		bots.append(bot)
 		helmets.append(bot.shields[0].get_aabb())
@@ -260,7 +263,7 @@ func camera(dt):
 func stretcher(dt):
 	var bot = bots[1 - sim.result]
 	if !stretch:
-		var f = Forge.new()
+		var f = Forge.new(-1, fine)
 		f.box(Vector3.ZERO, Vector3(1.42, .19, 2.93), "233242", .087)
 		f.box(Vector3(0, .1, 0), Vector3(1.27, .09, 2.82), "dce5ef", .039)
 		for s in [-1, 1]:

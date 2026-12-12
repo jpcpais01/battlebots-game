@@ -1,5 +1,14 @@
 # Playtest record
 
+## Android 0.5.5 — Model geometry
+
+- Compared Godot 4.7.2 renders with `b8c3799` on 12 December 2026. A second section between loft stations smooths curved panels, while rolled shoulders and stepped edges catch narrow highlights. The first loft obscured Kite’s visor and parts of its lit chest seams. Refit the strips to the new surface. Added Forge bearing marks and pipe collars, Bastion visor bars, Vector aperture markings and pivots, finer wire ends and smoother referee geometry. Checked all four garage poses, head and chest close-ups, the entrance and live combat.
+- Counted indexed triangles in all fighter meshes including hidden mechanisms. Eco and 0.5.4 counts match. Full quality changed Forge from 18,436 to 35,820, Kite from 7,926 to 15,238, Bastion from 11,364 to 22,244 and Vector from 7,216 to 14,400. Mesh counts stayed at 24, 23, 22 and 24. Sharing cap normals and matching coplanar vertices reduced Forge’s full-quality vertex count from 63,717 in the first detailed build to 44,946 with the same triangles.
+- Pip went from 3,164 to 6,168 triangles. Venue geometry increased from 64,070 to 91,028 with the extra crowd detail concentrated near the fence. Eco uses the lighter venue, fighters and referee. Switching quality rebuilds the arena and preview in settings, which may briefly pause on slower hardware. The garage increased from 11,590 to 18,198 triangles and the globe from 4,224 to 8,448 in both settings.
+- Godot tests passed for factory, damage, lighting, career, referee, framing, contact, strikes, defense and audio using disposable saves. Covered 4,096 kit poses, four mesh budget comparisons, 12,184 broadcast frames including 2,598 replay frames and 306 strike transitions. No changes to the hit volumes.
+- Measured a seeded live fight at 960 × 540 on Mesa llvmpipe GLES with 145 steps before the 16-frame warmup and 48 measured frames. Full quality retained 158 draws and increased primitives from 63,231 to 104,081. Median frame time rose from 166.2 to 194.9 ms and p90 from 179.6 to 208.0 ms. Eco measured 40.2 ms median, 48.0 ms p90 and 63,187 primitives. Single software-renderer runs do not establish phone frame rates. No physical phone test.
+- The ARM64 APK (code 14) passed signature, ZIP and 16 KB alignment checks. Its package and certificate match 0.5.4. `build/Models-0.5.5.jpg` shows matching 0.5.4 close-ups above 0.5.5. `build/Lineup-0.5.5.jpg` shows full-length kits.
+
 ## Android 0.5.4 — Local impact damage and breakage
 
 - Compared Godot 4.7.2 frames against `28f5b13` on 12 December 2026. A shoulder strike used to leave three parallel white marks. A heavy head strike could cover both optics. Repeated the close-up across all four kits, reduced the damaged area and checked six live matchups including mixed builds, Eco and slow motion. In the Cape Town replay (game seed 78, bout seed 22), a broken leg stayed upright on its boot. The same replay now shows it rolled onto its side.

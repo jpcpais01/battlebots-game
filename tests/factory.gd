@@ -45,8 +45,43 @@ func check_rigs():
 	return true
 
 
+# Count the submitted index stream, including hidden mechanisms, rather
+# than unique positions. Paint, poses and mesh batching must survive a swap.
+func mesh_stats(bot):
+	var count = 0
+	var meshes = bot.find_children("*", "MeshInstance3D", true, false)
+	for node in meshes:
+		var mesh = node.mesh
+		assert(mesh.get_surface_count() == 1)
+		var indices = mesh.surface_get_array_index_len(0)
+		count += (indices if indices > 0 else mesh.surface_get_array_len(0)) / 3
+		var arrays = mesh.surface_get_arrays(0)
+		for point in arrays[Mesh.ARRAY_VERTEX]:
+			assert(point.is_finite())
+		for normal in arrays[Mesh.ARRAY_NORMAL]:
+			assert(normal.is_finite() and normal.length_squared() > .9)
+	return [count, meshes.size()]
+
+
+func check_detail():
+	for maker in 4:
+		var kit = [maker, maker, maker, maker, maker, maker]
+		var eco = preload("res://chassis.gd").new().build(kit, 0, false)
+		var full = preload("res://chassis.gd").new().build(kit, 0, true)
+		var low = mesh_stats(eco)
+		var high = mesh_stats(full)
+		print("Factory ", maker, " Eco ", low[0], " full ", high[0], " in ", high[1], " meshes")
+		assert(high[1] == low[1] and high[0] >= low[0] * 1.8 and high[0] <= low[0] * 2)
+		for side in 2:
+			for bone in 6:
+				assert(full.limbs[side][bone].transform == eco.limbs[side][bone].transform)
+		full.free()
+		eco.free()
+	return true
+
+
 func test():
-	if !check_rigs():
+	if !check_rigs() or !check_detail():
 		quit(1)
 		return
 	seed(43)

@@ -8,11 +8,13 @@ var trans := Transform3D.IDENTITY
 var vertices := 0
 # Workshop meshes inherit the finish of their own slot, including on hybrids.
 var maker: int
+var fine: bool
 var crown := 0.
 var crown_center := Vector3.ZERO
 
 
-func _init(factory := -1):
+func _init(factory := -1, detailed := false):
+	fine = detailed
 	maker = factory
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if !alloy:
@@ -24,6 +26,10 @@ func _init(factory := -1):
 
 func tri(a: Vector3, b: Vector3, c: Vector3):
 	var n = (b - a).cross(c - a).normalized()
+	# Match normals across coplanar triangles despite floating point
+	# roundoff, so indexing shares vertices on the same broad face.
+	if fine:
+		n = n.snapped(Vector3.ONE * .0001)
 	if crown > 0. and n.length_squared() > .9:
 		# Bow the reflection very slightly across pressed faces. Keep the
 		# chamfer sharp and leave positions and damage traces untouched.
@@ -92,50 +98,76 @@ func box(p: Vector3, size: Vector3, col, b = .0, rot := Vector3.ZERO, taper = 1.
 	if maker >= 0 and !lit:
 		crown_center = t.origin
 		crown = .106 / maxf(x, maxf(y, z))
+	# Round corners across the silhouette. The extra shoulder rings turn
+	# a single hard chamfer into a rolled rim on the larger castings.
+	var roll = fine and b >= .026
+	var heights = [0., .18, .58, .58, .18, 0.] if roll else [0., .58, .58, 0.]
+	var insets = [.58, .19, 0., 0., .19, .58] if roll else [.58, 0., 0., .58]
+	var steps = (2 if roll else 3) if fine else 1
 	var rings = []
-	for j in 4:
-		var inset = b * .58 if j == 0 or j == 3 else 0.
-		var a = x * (taper if j >= 2 else 1.) - inset
+	for j in heights.size():
+		var top = j * 2 >= heights.size()
+		var inset = b * insets[j]
+		var a = x * (taper if top else 1.) - inset
 		var d = z - inset
-		var h = [-y, -y + b * .58, y - b * .58, y][j]
-		var f = b - inset * .76
+		var h = (y - b * heights[j]) * (1 if top else -1)
+		var radius = minf(b - inset * .76, minf(a, d) * .99)
 		var pts = []
-		for q in [
-			Vector2(-a, -d + f),
-			Vector2(-a, d - f),
-			Vector2(-a + f, d),
-			Vector2(a - f, d),
-			Vector2(a, d - f),
-			Vector2(a, -d + f),
-			Vector2(a - f, -d),
-			Vector2(-a + f, -d)
-		]:
-			pts.append(t * Vector3(q.x, h, q.y))
+		for corner in 4:
+			var u = -1 if corner < 2 else 1
+			var v = 1 if corner == 1 or corner == 2 else -1
+			var center = Vector3(u * (a - radius), h, v * (d - radius))
+			for k in steps + 1:
+				var angle = (corner - 1 + float(k) / steps) * PI * .5
+				pts.append(t * (center + Vector3(-cos(angle), 0, sin(angle)) * radius))
 		rings.append(pts)
-	for i in 8:
-		var k = (i + 1) % 8
-		for j in 3:
+	var count = 4 * (steps + 1)
+	for i in count:
+		var k = (i + 1) % count
+		for j in rings.size() - 1:
 			quad(rings[j][i], rings[j][k], rings[j + 1][k], rings[j + 1][i])
-		tri(t * Vector3(0, y, 0), rings[3][i], rings[3][k])
+		tri(t * Vector3(0, y, 0), rings[-1][i], rings[-1][k])
 		tri(t * Vector3(0, -y, 0), rings[0][k], rings[0][i])
 	crown = 0.
 
 
 func rod(a: Vector3, b: Vector3, r: float, col, n = 10, lit = false, r2 = -1.):
 	paint(col, lit)
+	# Round turned parts, but keep the flats on hex fasteners and the
+	# polygonal rails. Machine a small bevel into their exposed ends.
+	if fine and n >= 7:
+		n += roundi(n * .68)
 	var axis = (b - a).normalized()
 	var x = axis.cross(Vector3.UP if abs(axis.y) < .96 else Vector3.FORWARD).normalized()
 	var z = axis.cross(x)
 	var u = trans * (a + x * r)
 	var end_radius = r if r2 < 0 else r2
 	var v = trans * (b + x * end_radius)
-	var turned = maker >= 0 and n >= 8 and !lit
+	var turned = (maker >= 0 or fine) and n >= 8 and !lit
+	var chamfer = fine and n <= 6 and !lit and r >= .022
+	var cut = minf(.008, minf(r * .17, a.distance_to(b) * .22))
+	var offset = trans.basis * axis * cut
+	var ca = trans * a
+	var cb = trans * b
 	var taper = axis * ((r - end_radius) / maxf(.0001, a.distance_to(b)))
 	var prev = trans.basis * (x + taper).normalized()
+	var cap = trans.basis * axis
 	for i in range(1, n + 1):
-		var dir = x * cos(i * TAU / n) + z * sin(i * TAU / n)
+		var dir = x if i == n else x * cos(i * TAU / n) + z * sin(i * TAU / n)
 		var m = trans * (a + dir * r)
 		var l = trans * (b + dir * end_radius)
+		if chamfer:
+			var a0 = ca.lerp(u, .83)
+			var a1 = ca.lerp(m, .83)
+			var b0 = cb.lerp(v, .83)
+			var b1 = cb.lerp(l, .83)
+			quad(a0, a1, m + offset, u + offset)
+			quad(u + offset, m + offset, l - offset, v - offset)
+			quad(v - offset, l - offset, b1, b0)
+			cap_pair(ca, a0, a1, cb, b0, b1, cap)
+			u = m
+			v = l
+			continue
 		if turned:
 			# Share side normals around machined cylinders, but keep the
 			# end caps planar and hexagonal bolts faceted.
@@ -155,10 +187,22 @@ func rod(a: Vector3, b: Vector3, r: float, col, n = 10, lit = false, r2 = -1.):
 			prev = next
 		else:
 			quad(u, m, l, v)
-		tri(trans * a, m, u)
-		tri(trans * b, v, l)
+		cap_pair(ca, u, m, cb, v, l, cap)
 		u = m
 		v = l
+
+
+# One exact normal per end keeps the fan center and rim vertices shared.
+func cap_pair(a, u, m, b, v, l, normal):
+	st.set_normal(-normal)
+	st.add_vertex(a)
+	st.add_vertex(m)
+	st.add_vertex(u)
+	st.set_normal(normal)
+	st.add_vertex(b)
+	st.add_vertex(v)
+	st.add_vertex(l)
+	vertices += 6
 
 
 func ring(
@@ -167,6 +211,8 @@ func ring(
 	paint(col, lit)
 	var prev
 	var outer
+	if fine and n > 3:
+		n += roundi(n * .5) if maker == 3 else n
 	for i in n + 1:
 		var a = start + span * i / n
 		var d = Vector3(cos(a), sin(a), 0) if vertical else Vector3(cos(a), 0, sin(a))
@@ -180,7 +226,7 @@ func ring(
 
 func finish(parent, material = null):
 	var m = MeshInstance3D.new()
-	if vertices > 512:
+	if vertices > 128:
 		st.index()
 	m.mesh = st.commit()
 	m.material_override = material if material else alloy
@@ -204,7 +250,10 @@ func profile(a: Vector3, b: Vector3, r: float, col, r2: float):
 	var back = Vector3.FORWARD
 	var u = trans * (a - width * r)
 	var v = trans * (b - width * r2)
-	for d in [back * .82 - width * .67, back * .82 + width * .67, width]:
+	var arc = [back * .82 - width * .67, back * .82 + width * .67, width]
+	if fine:
+		arc = [back * .72 - width * .77, back, back * .72 + width * .77, width]
+	for d in arc:
 		var m = trans * (a + d * r)
 		var l = trans * (b + d * r2)
 		quad(u, m, l, v)
@@ -214,6 +263,8 @@ func profile(a: Vector3, b: Vector3, r: float, col, r2: float):
 
 # Loft a shell through elliptical cross sections [height, half width, depth, forward offset].
 func shell(rows, col, count = 12, rot = 0.):
+	if fine and count >= 8:
+		count *= 2
 	paint(col)
 	var last = []
 	for j in rows.size():
@@ -248,28 +299,56 @@ func plate(outline, z, depth, col, bevel = .012):
 	if maker >= 0:
 		crown_center = trans * Vector3(center.x, center.y, z + depth * .5)
 		crown = .54
+	# A stepped perimeter catches a thin highlight along the pressed edge.
+	var rim = [0., 0., .18, .68, 1., 1.31, 1.57] if fine else [0., 0., 1.]
+	var cuts = [0., .81, .46, .09, 0., .14, .14] if fine else [0., .7, 0.]
 	var last = []
-	for j in 3:
+	for j in rim.size():
 		var band = []
+		var height = depth - bevel * cuts[j] if j else 0.
 		for p in pts:
-			var q = p.move_toward(center, bevel) if j == 2 else p
-			band.append(trans * Vector3(q.x, q.y, z + [0., depth - bevel * .7, depth][j]))
+			var q = p.move_toward(center, minf(bevel * rim[j], p.distance_to(center) * .85))
+			band.append(trans * Vector3(q.x, q.y, z + height))
 		for i in pts.size():
 			var k = (i + 1) % pts.size()
 			if j:
 				quad(last[i], last[k], band[k], band[i])
-			if j == 2:
-				tri(trans * Vector3(center.x, center.y, z + depth), band[i], band[k])
+			if j == rim.size() - 1:
+				tri(trans * Vector3(center.x, center.y, z + height), band[i], band[k])
 			if j == 0:
 				tri(trans * Vector3(center.x, center.y, z), band[k], band[i])
 		last = band
 	crown = 0.
 
 
+# Add a curved half-section between authored stations. Limiting the
+# tangents at extrema keeps fin tips closed and avoids negative radii.
+func refine(rows):
+	var result = []
+	for i in rows.size() - 1:
+		var a = rows[i]
+		var b = rows[i + 1]
+		var mid = [(a[0] + b[0]) * .5]
+		for k in range(1, 5):
+			var slope = b[k] - a[k]
+			var prev = a[k] - rows[i - 1][k] if i else slope
+			var next = rows[i + 2][k] - b[k] if i + 2 < rows.size() else slope
+			var m = 2. * slope * prev / (slope + prev) if slope * prev > 0 else 0.
+			var n = 2. * slope * next / (slope + next) if slope * next > 0 else 0.
+			mid.append(.5 * (a[k] + b[k]) + .125 * (m - n))
+		result.append(a)
+		result.append(mid)
+	result.append(rows[-1])
+	return result
+
+
 # Variable-section fairing with interpolated normals. Sections go from the
 # lower tip to the upper tip, with independent lateral and depth offsets.
 func fairing(rows, col, n = 12):
 	paint(col)
+	if fine:
+		rows = refine(rows)
+		n += 4 if n >= 16 else 2
 	var bands = []
 	var normals = []
 	for row in rows:

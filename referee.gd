@@ -17,10 +17,12 @@ var flinch = 0.
 var checking = 0.
 var watch = 0.
 var bank = 0.
+var fine: bool
 
 
-func _init():
-	var f = Forge.new()
+func _init(detailed := true):
+	fine = detailed
+	var f = Forge.new(-1, fine)
 	# Porcelain helmet, dark rubber seal and a floating glass display.
 	f.fairing(
 		[
@@ -85,7 +87,7 @@ func _init():
 	f.box(whistle + Vector3(.043, .017, .02), Vector3(.063, .031, .034), ORANGE, .006)
 	f.finish(self)
 	visor.shader = preload("res://pip_face.gdshader")
-	f = Forge.new()
+	f = Forge.new(-1, fine)
 	f.fairing(
 		[
 			[-.106, .138, .071, 0, .162],
@@ -104,7 +106,7 @@ func _init():
 
 
 func make_fan(side):
-	var f = Forge.new()
+	var f = Forge.new(-1, fine)
 	f.rod(-X * .129 * side, Vector3.ZERO, .028, STEEL, 8)
 	f.rod(Y * .033, -Y * .047, .119, DARK, 14, false, .09)
 	f.rod(Y * .051, -Y * .009, .128, WHITE, 14, false, .118)
@@ -115,6 +117,11 @@ func make_fan(side):
 	f.rod(-Y * .055, -Y * .079, .073, DARK, 12, false, .063)
 	f.rod(-Y * .079, -Y * .113, .058, MINT, 12, true, .029)
 	f.rod(-Y * .112, -Y * .146, .027, "e1ffff", 8, true, .004)
+	if fine:
+		for k in 8:
+			var angle = TAU * k / 8.
+			f.box(Vector3(.058 * sin(angle), .058, .058 * cos(angle)),
+				Vector3(.01, .008, .062), STEEL, 0., Y * (angle + .39))
 	# Swept, orange-tipped winglets.
 	f.fairing(
 		[

@@ -4,6 +4,7 @@ const Spec = preload("res://spec.gd")
 const Workshop = preload("res://workshop.gd")
 const Rig = preload("res://rig.gd")
 var paint
+var fine: bool
 var parts
 var stats
 var chest
@@ -24,7 +25,8 @@ func node(parent):
 	return n
 
 
-func build(spec, ink):
+func build(spec, ink, detailed := true):
+	fine = detailed
 	parts = spec.duplicate()
 	paint = Spec.paints[ink]
 	stats = Spec.stats(parts)
@@ -33,7 +35,7 @@ func build(spec, ink):
 	core = node(hips)
 	chest = node(hips)
 	head = node(chest)
-	var w = Workshop.new(parts, paint)
+	var w = Workshop.new(parts, paint, detailed)
 	w.pelvis(hips)
 	w.core(core)
 	actuator = w.actuator
@@ -48,7 +50,7 @@ func build(spec, ink):
 			w.strut(pieces[[0, 1, 3, 4][j]], j, s)
 		knuckles.append(w.glove(pieces[2], s))
 		w.boot(pieces[5], s)
-		var piston = Forge.new()
+		var piston = Forge.new(-1, detailed)
 		for q in [-1, 1]:
 			piston.rod(Vector3(.052 * q, 0, 0), Vector3(.052 * q, 0, 1), .03, "a4b7c8", 8)
 		shafts.append(piston.finish(pieces[2]))
@@ -145,7 +147,7 @@ func salute():
 	if hand.has_meta("salute"):
 		return
 	hand.set_meta("salute", true)
-	var f = Forge.new()
+	var f = Forge.new(-1, fine)
 	for s in [-1, 1]:
 		var start = Vector3(.047 * s, .084, .089)
 		var end = Vector3(.124 * s, .39, .075)

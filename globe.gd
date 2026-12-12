@@ -11,6 +11,8 @@ func _init():
 	var sphere = SphereMesh.new()
 	sphere.radius = 1.36
 	sphere.height = 2.72
+	sphere.radial_segments = 96
+	sphere.rings = 43
 	earth.mesh = sphere
 	var m = ShaderMaterial.new()
 	m.shader = preload("res://earth.gdshader")

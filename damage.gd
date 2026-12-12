@@ -87,8 +87,8 @@ func grain(axis, drag):
 
 # A split has two opposing lips anchored under the skin. Their folds expose
 # a bright cut edge, the dark inner liner and a loom crossing the opening.
-func torn_edge(parent, p, normal, zone, rupture, paint, tangent):
-	var f = Forge.new()
+func torn_edge(parent, p, normal, zone, rupture, paint, tangent, fine):
+	var f = Forge.new(-1, fine)
 	var size = [.077, .129, .093, .105, .083, .107][zone]
 	var width = .77 if rupture else .43
 	var span = size * (1. if rupture else .83)
@@ -147,9 +147,9 @@ func torn_edge(parent, p, normal, zone, rupture, paint, tangent):
 			b = Vector3(x * 1.3, .11 * i, .72)
 			c = b + Vector3(random.randf_range(-.54, .57), -.32, random.randf_range(.52, 1.03))
 			d = c + Vector3(.13 * (i - 1), -.37, .13)
-		f.rod(a, b, .077, color, 6)
-		f.rod(b, c, .071, color, 6)
-		f.rod(c, d, .056, "deb15e" if rupture else color, 5)
+		f.rod(a, b, .077, color, 7 if fine else 6)
+		f.rod(b, c, .071, color, 7 if fine else 6)
+		f.rod(c, d, .056, "deb15e" if rupture else color, 7 if fine else 5)
 		if rupture:
 			for j in [-1, 1]:
 				f.rod(d, d + Vector3(j * .109, -.19, .092), .023, "d88b51", 4)
@@ -301,13 +301,13 @@ func record(bot, hit, remaining, broken, when, world):
 	if broken:
 		var joint = socket(bot, zone, side)
 		var along = joint[0].global_basis.inverse() * motion
-		tip = torn_edge(joint[0], joint[1], joint[2], zone, true, bot.paint, along)
+		tip = torn_edge(joint[0], joint[1], joint[2], zone, true, bot.paint, along, bot.fine)
 		# The loose copy inherits the last dent. Earlier replay materials
 		# remain untouched when we switch back to the attached version.
 		mesh.material_override = mat
 		detach(world, bot, zone, side, when, contact, carried, hit[11], hit[8])
 	elif grade > .53 and remaining > 0. and force > .28:
-		tip = torn_edge(mesh, point, axis, zone, false, bot.paint, tangent)
+		tip = torn_edge(mesh, point, axis, zone, false, bot.paint, tangent, bot.fine)
 	# Retain a second, spatially separate split. An unrelated glancing
 	# contact on the same batched shell must not repair an open seam.
 	var splits = previous.splits.duplicate() if previous else []

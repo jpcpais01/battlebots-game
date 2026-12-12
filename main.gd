@@ -75,7 +75,7 @@ func _ready():
 	add_child(lighting)
 	garage = Hall.new().hangar()
 	add_child(garage)
-	arena = Hall.new().arena()
+	arena = Hall.new().arena(scale_3d >= 1.)
 	add_child(arena)
 	globe = Globe.new()
 	add_child(globe)
@@ -128,7 +128,7 @@ func rebuild():
 		kit[slot] = preview
 	elif factory:
 		kit.fill(preview)
-	hero.build(kit, paint)
+	hero.build(kit, paint, scale_3d >= 1.)
 	var frame = kit[1]
 	var crown = Spec.neck[frame] + [.196, .255, .182, .352][kit[0]]
 	if frame == 1:
@@ -214,7 +214,7 @@ func start(kind):
 		["28b2e8", "e56d21", "df2950", "1dbd92", "714eef"][cup] if kind == "cup" else "41729d"
 	)
 	rng_seed = randi()
-	bout = Broadcast.new(cam, audio, arena, [parts, opponent], [paint, ink], rng_seed)
+	bout = Broadcast.new(cam, audio, arena, [parts, opponent], [paint, ink], rng_seed, scale_3d >= 1.)
 	add_child(bout)
 	go("fight")
 	audio.play("walkout", -9.)
@@ -366,6 +366,14 @@ func action(id):
 		"quality":
 			scale_3d = 1. if scale_3d < 1. else .77
 			configure_quality()
+			# Settings are changed outside combat. Replace the batched
+			# audience here so Eco keeps the original venue budget.
+			var old_arena = arena
+			arena = Hall.new().arena(scale_3d >= 1.)
+			arena.visible = old_arena.visible
+			add_child(arena)
+			old_arena.queue_free()
+			rebuild()
 			save()
 		"unlock":
 			unlock = !unlock
