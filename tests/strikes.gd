@@ -1,0 +1,116 @@
+extends SceneTree
+const Bout = preload("res://bout.gd")
+const KITS = preload("res://tests/footwork.gd").KITS
+const DT = 1. / 60.
+var transitions = 0
+var travel = 0.
+var largest = 0.
+var jumps = 0
+var joint_ticks = 0
+var joint_flips = 0
+
+
+func check_path(kit, move, side):
+	# Hold the root, aim and breathing clock steady to isolate the stroke.
+	var sim = Bout.new([kit, KITS[0]], 27)
+	var a = sim.fighters[0]
+	sim.attack(0, move)
+	a.side = side
+	var facing = Basis(Vector3.UP, a.yaw)
+	a.aim = a.pos + facing * Vector3(0, 2., 1.55) * a.height
+	var at = 8 if side > 0 else 0
+	var limb = at + (6 if move in Bout.KICKS else 2)
+	var ready = sim.sample(a)
+	a.clock = a.entry
+	var launch = sim.sample(a)
+	if move in Bout.KICKS:
+		# Measure the fold relative to its socket. Bastion squats lower
+		# during the load, so floor height alone hides part of the lift.
+		var hanging = ready[at + 4].y - ready[at + 5].y
+		var folded = launch[at + 4].y - launch[at + 5].y
+		assert(hanging - folded > .14, move)
+		assert(launch[limb].y > .25, move)
+		assert(launch[14 - at].y < .126)
+	if move == "Cross":
+		# The pelvis has already turned forward while the chest is still loaded.
+		var hip = launch.hip.basis.get_euler().y - ready.hip.basis.get_euler().y
+		var chest = launch.chest.basis.get_euler().y - ready.chest.basis.get_euler().y
+		assert(hip * side < -.03 and chest * side > .1)
+	a.clock = a.entry + a.exit * .5
+	var drive = sim.sample(a)
+	a.clock = lerpf(a.entry + a.exit, Bout.Rig.reset_time(a), .5)
+	var back = sim.sample(a)
+	if move == "Hook" or move == "High kick":
+		assert((drive[limb].x - back[limb].x) * side > .23, move)
+	if move == "Uppercut":
+		assert(back[limb].y > drive[limb].y + .26)
+	# A short interception and a full extension must both be able to
+	# hand off to the next attack at the earliest legal transition.
+	for stop in [.28, 1.]:
+		a.connected = true
+		a.strike_stop = stop
+		a.clock = a.duration * Bout.Rig.CHAIN_AT
+		var pose = sim.sample(a)
+		for j in 16:
+			assert(pose[j].distance_to(ready[j]) < .0001, move + " joint " + str(j))
+		assert(pose.hip.is_equal_approx(ready.hip) and pose.chest.is_equal_approx(ready.chest))
+		assert(pose.ram == 0. and pose.charge == 0.)
+	return true
+
+
+func observe(a, old):
+	if old.state not in Bout.MOVES or old.state in Bout.GRABS:
+		return
+	var i = (8 if old.side > 0 else 0) + (4 if old.state in Bout.KICKS else 0)
+	if a.clock == 0. and old.connected and a.state not in ["Stagger", "Down"]:
+		var distance = a.pose[i + 2].distance_to(old.pose[i + 2])
+		transitions += 1
+		travel += distance
+		largest = maxf(largest, distance)
+		jumps += int(distance > .15)
+	elif old.state == a.state:
+		joint_ticks += 1
+		joint_flips += int(a.pose[i + 1].distance_to(old.pose[i + 1]) > .45)
+
+
+func _init():
+	for kit in KITS:
+		for move in Bout.MOVES:
+			if move not in Bout.GRABS:
+				for side in [-1, 1]:
+					if !check_path(kit, move, side):
+						quit(1)
+						return
+	for n in 24:
+		@warning_ignore("integer_division")
+		var pair = [KITS[n % 6], KITS[(n + 1 + n / 6) % 6]]
+		var sim = Bout.new(pair, 711 + n)
+		for tick in 720:
+			if sim.result >= 0:
+				break
+			var old = []
+			for a in sim.fighters:
+				old.append(
+					{"state": a.state, "pose": a.pose, "side": a.side, "connected": a.connected}
+				)
+			sim.tick(DT)
+			for i in 2:
+				observe(sim.fighters[i], old[i])
+	print(
+		"Strike transitions ",
+		transitions,
+		" mean travel ",
+		travel / transitions,
+		" max ",
+		largest,
+		" jumps over .15 ",
+		jumps,
+		" joint travel over .45 ",
+		joint_flips,
+		"/",
+		joint_ticks
+	)
+	assert(transitions > 100 and travel / transitions < .045 and jumps < transitions * .02)
+	assert(joint_flips < joint_ticks * .001)
+	print("PASS strike sequencing, distinct returns and recovery on four sets and two hybrids")
+	quit()

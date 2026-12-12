@@ -139,7 +139,9 @@ func transition(a, name1, length):
 	a.blend_kick = false
 	if MOVES.has(a.state) and a.clock < a.duration and name1 in ["Stagger", "Down"]:
 		a.blend_from = a.pose
-		a.blend_kick = a.state in KICKS and a.clock > a.entry and name1 == "Stagger"
+		a.blend_kick = (
+			a.state in KICKS and a.clock > a.entry * Rig.LIFT_START and name1 == "Stagger"
+		)
 		if a.blend_kick:
 			var j = 0 if a.side > 0 else 1
 			a.blend_pivot = angle_difference(a.foot_yaw[j], a.yaw + a.pose[j * 8 + 7].y)
@@ -345,39 +347,26 @@ func sample(a):
 	if MOVES.has(a.state):
 		var m = MOVES[a.state]
 		var t = a.clock
-		var drive = clampf((t - a.entry) / a.exit, 0., 1.)
-		var release = smoothstep(a.entry + a.exit, a.duration - .025, t)
-		var reach = minf(smoothstep(0, 1, drive), a.strike_stop) * (1. - release)
-		p.wind = smoothstep(0., a.entry, t) * (1. - smoothstep(0., .71, drive))
 		p.move = a.state
 		p.target = inv * (a.aim - a.pos) / a.height
 		p.target.z += .064
 		p.effect = a.effect
-		p.charge = smoothstep(0., a.entry, t) * (1. - release)
 		if a.state in GRABS:
-			p.grab = reach
+			var drive = clampf((t - a.entry) / a.exit, 0., 1.)
+			var release = smoothstep(a.entry + a.exit, a.duration - .025, t)
+			p.wind = smoothstep(0., a.entry, t) * (1. - smoothstep(0., .71, drive))
+			p.charge = smoothstep(0., a.entry, t) * (1. - release)
+			p.grab = smoothstep(0., 1., drive) * (1. - release)
 			p.haul = sin(PI * release) if a.grabbed else 0.
-		elif a.state in KICKS:
-			p.kick = reach
-			p.sweep = m[6]
-			p.high = 1. if a.state in ["High kick", "Cyclone Kick"] else 0.
-			if a.state == "Rocket Knee":
-				p.knee = reach
-				p.kick = reach * .87
-			if a.state == "Quake Stomp":
-				p.target.y -= .162
-				p.sweep = .066
-			if a.state == "Cyclone Kick":
-				p.spin = -a.side * 1.14 * reach
 		else:
-			p.hit = reach
-			# Leave room for the lead arm to accelerate at short range.
-			if a.state in ["Jab", "Cross", "Lance Strike"]:
-				p.draw_back = clampf((arm_range(a, 1.96) - p.target.z * a.height) * .68, 0., .39) * p.wind
+			Rig.sequence(a, p, a.state in KICKS)
 			p.arc = m[6]
 			p.dip = m[7]
-			if a.effect in [0, 3]:
-				p.ram = (.24 if a.effect == 0 else .385) * smoothstep(.19, .89, reach)
+			# Leave room for the lead arm to accelerate at short range.
+			if a.state in ["Jab", "Cross", "Lance Strike"]:
+				p.draw_back = (
+					clampf((arm_range(a, 1.96) - p.target.z * a.height) * .68, 0., .39) * p.wind
+				)
 	if a.blend_kick and a.clock < a.blend_time:
 		p.pivot = a.blend_pivot * (1. - smoothstep(0., a.blend_time, a.clock))
 	var pose = Rig.solve(a.kit, p, clock)
@@ -437,7 +426,11 @@ func motion(i, dt):
 		if (
 			a.clock >= a.duration
 			or (
-				moving and a.connected and a.chain in [1, 2] and a.energy > 18 and a.clock > a.duration * .862
+				moving
+				and a.connected
+				and a.chain in [1, 2]
+				and a.energy > 18
+				and a.clock > a.duration * Rig.CHAIN_AT
 			)
 		):
 			if moving and !a.connected:
@@ -590,7 +583,7 @@ func impact(i, hit):
 	var grab = a.state in GRABS
 	var block = zone in [3, 4] and b.guard > .37 and !grab
 	a.connected = true
-	a.strike_stop = smoothstep(a.entry, a.entry + a.exit, a.clock) if !grab else 1.
+	a.strike_stop = clampf((a.clock - a.entry) / a.exit, 0., 1.) if !grab else 1.
 	# Normal impulse of two masses with small restitution. Support, arm
 	# leverage and the active assembly determine effective striking mass.
 	var drive = a.mass * m[5] * (.59 + a.stats[0] * .0055)

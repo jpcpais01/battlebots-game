@@ -6,6 +6,8 @@ const V = Vector3.ZERO
 const Y = Vector3.UP
 const Z = Vector3.BACK
 const X = Vector3.RIGHT
+const LIFT_START = .68
+const CHAIN_AT = .862
 
 
 static func joint(a: Vector3, b: Vector3, hint: Vector3, len: float) -> Vector3:
@@ -43,8 +45,8 @@ static func plant(a, dt, kicking = false):
 			a.step = -1
 	var speed = a.vel.length()
 	var duration = [.211, .164, .235, .193][legs] / (1. + speed * .39)
-	var until_drive = a.entry - a.clock if kicking else INF
-	var locked = kicking and until_drive < duration + .025
+	var until_lift = a.entry * LIFT_START - a.clock if kicking else INF
+	var locked = kicking and until_lift < duration + .025
 	var recovering = a.blend_kick and a.clock < a.blend_time
 	if a.step < 0 and !locked and !recovering:
 		var lead = a.vel.limit_length(2.2) * .092
@@ -87,7 +89,7 @@ static func plant(a, dt, kicking = false):
 				a.landing = a.landing.move_toward(goal, dt * 2.7 * (1. - x))
 				a.landing_yaw = rotate_toward(a.landing_yaw, yaw, dt * 3.2)
 		# A short counter can start during an existing step.
-		var remaining = minf((1. - x) * a.step_time, until_drive + dt)
+		var remaining = minf((1. - x) * a.step_time, until_lift + dt)
 		a.phase = 1. if remaining <= dt else x + dt * (1. - x) / remaining
 		x = a.phase
 		var swing = smoother(x)
@@ -105,7 +107,9 @@ static func plant(a, dt, kicking = false):
 			a.step = -1
 	elif locked:
 		var reach = smoothstep(a.entry, a.entry + a.exit, a.clock)
-		var release = smoothstep(a.entry + a.exit, a.duration - .025, a.clock)
+		var end = a.entry + a.exit * a.strike_stop
+		var reset = reset_time(a)
+		var release = smoothstep(end, reset, a.clock)
 		var support = (a.feet[0 if a.side > 0 else 1] - center) / a.height
 		load = (rot.inverse() * support).limit_length(.54) * .28
 		load.y = -.033
@@ -126,6 +130,63 @@ static func smoother(x: float) -> float:
 	return x * x * x * (10. + x * (6. * x - 15.))
 
 
+# Return to guard before the earliest legal follow-up on contact.
+static func reset_time(a):
+	return a.duration * CHAIN_AT if a.connected else a.duration - .018
+
+
+# All timing is sampled from the simulation clock. An impact limits extension
+# but the heavier links can keep turning as the limb folds back to guard.
+static func sequence(a, p, kicking):
+	var t = a.clock
+	var phase = (t - a.entry) / a.exit
+	var end = a.entry + a.exit * a.strike_stop
+	var reset = reset_time(a)
+	var back = smoothstep(end, reset, t)
+	var progress = minf(phase, a.strike_stop)
+	var out = smoothstep(0., 1., progress)
+	var load = smoothstep(0., .88 * a.entry, t)
+	var jab = a.state == "Jab"
+	# The hips reverse before the shoulders and hand. Arrest the turn
+	# sooner on a glancing or jammed strike than on a clean extension.
+	var hip = smoothstep(-.46, .54, minf(phase, a.strike_stop + .18))
+	var shoulder = smoothstep(-.16, .83, minf(phase, a.strike_stop + .22))
+	var weight = .32 if jab else 1.
+	var settle = 1. - smoothstep(end + .04, reset, t)
+	p.wind = load * (1. - smoothstep(-.09, .61, phase)) * weight
+	p.hip_drive = hip * (1. - back)
+	p.shoulder_drive = shoulder * settle
+	var scale = .55 if jab else (1.24 if a.state == "Hook" else 1.)
+	p.hip_turn = a.side * (.21 * load * weight * (1. - hip) - .46 * scale * hip) * (1. - back)
+	p.chest_turn = (
+		a.side * (.27 * load * weight * (1. - shoulder) - .64 * scale * shoulder) * settle
+	)
+	p.charge = load * (1. - back)
+	# Bend inwards on recovery. Using the retracting reach as the arc's
+	# phase would replay the entire hook or roundhouse in reverse.
+	p.arc_out = sin(PI * out) * (1. - back)
+	p.fold = 4. * back * (1. - back)
+	var reach = out * (1. - back)
+	if kicking:
+		# Lift the knee before the lower link swings out. The boot returns
+		# under the knee before weight comes back onto it.
+		var lift = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .25, t)
+		p.chamber = lift * (1. - smoothstep(end + .035, reset, t))
+		p.kick = reach
+		p.high = float(a.state in ["High kick", "Cyclone Kick"])
+		if a.state == "Rocket Knee":
+			p.knee = reach
+			p.kick *= .87
+		elif a.state == "Quake Stomp":
+			p.target.y -= .162
+		elif a.state == "Cyclone Kick":
+			p.spin = -a.side * 1.14 * p.hip_drive
+	else:
+		p.hit = reach
+		if a.effect in [0, 3]:
+			p.ram = (.24 if a.effect == 0 else .385) * smoothstep(.19, .89, out) * (1. - back)
+
+
 static func solve(kit, p, time):
 	var idle = p.is_empty()
 	var body = kit[1]
@@ -141,6 +202,13 @@ static func solve(kit, p, time):
 	var punch = p.get("hit", 0.)
 	var side = p.get("side", -1)
 	var kick = p.get("kick", 0.)
+	var chamber = p.get("chamber", 0.)
+	var hip_drive = p.get("hip_drive", 0.)
+	var shoulder_drive = p.get("shoulder_drive", 0.)
+	var punching = p.has("hit")
+	var kicking = p.has("kick")
+	var arc_out = p.get("arc_out", 0.)
+	var fold = p.get("fold", 0.)
 	var block = p.get("guard", 0.)
 	var slip = p.get("slip", 0.)
 	var recoil = p.get("recoil", 0.)
@@ -161,32 +229,45 @@ static func solve(kit, p, time):
 	var rise = p.get("rise", 0.)
 	var arm_len = Spec.arm_scale[kit[3]]
 	var leg_len = Spec.leg_scale[kit[5]]
-	var load = wind * (.085 + .123 * p.get("dip", 0.))
+	var arc = p.get("arc", 0.)
+	var dip = p.get("dip", 0.)
+	var load = wind * (.085 + .123 * dip)
 	var low = limp * .115 + load + abs(slip) * .155 + block * .05 + grab * .123 + step * .028
 	bounce *= 1. - .76 * step
 	var rhythm = sin(time * 5.31 + p.get("stride", 0.) * .47)
-	var sway = (1. - down) * (1. - block) * (1. - kick) * (1. - punch) * (1. - grab) if !idle else 0.
-	var turn = (
+	var sway = (
+		(1. - down) * (1. - block) * (1. - kick) * (1. - punch) * (1. - grab) if !idle else 0.
+	)
+	var base_turn = (
 		[-.16, -.312, .061, -.315][body] + wave * .05
 		if idle
 		else (
 			.29
-			+ side * (wind * .51 - punch * 1.12)
+			+ side * (.51 * wind if !kicking and !punching else 0.)
 			+ slip * .28
-			- kick * side * 1.23
 			+ haul * .91
 			+ twist
 			+ rhythm * .094 * sway
 		)
 	)
+	var hip_turn = base_turn * .38 + p.get("hip_turn", 0.)
+	var chest_turn = base_turn * .62 + p.get("chest_turn", 0.)
+	var turn = hip_turn + chest_turn
 	var shift = (
 		sin(time * [3.47, 4.96, 2.1, 2.93][legs]) * [.051, .079, .023, .051][legs] * sway
 		+ slip * .286
-		- side * .18 * kick
+		- side * (.13 * kick + .065 * chamber)
 		+ support * limp * .17
-		+ side * .084 * wind
+		+ side * (.084 * wind - .065 * hip_drive)
 	)
-	var lean = -recoil * .128 + knee * .135 + kick * .293 + grab * .103 + punch * .137 - wind * .093
+	var lean = (
+		-recoil * .128
+		+ knee * .135
+		+ kick * .293
+		+ grab * .103
+		+ hip_drive * (.055 if kicking else .145)
+		- wind * .093
+	)
 	if idle:
 		shift = [.024, -.089, .0, .061][legs] + wave * [.018, .052, .009, .022][legs]
 		lean = [.076, .13, -.047, .015][legs]
@@ -200,7 +281,7 @@ static func solve(kit, p, time):
 	pelvis.y -= rise * .125
 	var hip_angles = Vector3(
 		-down * 1.49 - kick * .35,
-		turn * .38 + spin,
+		hip_turn + spin,
 		-limp * .15 * support + side * kick * high * .64 + p.get("toss", 0.) * .83
 	)
 	var hip_basis = Basis.from_euler(hip_angles)
@@ -216,7 +297,7 @@ static func solve(kit, p, time):
 	if p.has("transfer") and down == 0.:
 		for j in 2:
 			var s = 2 * j - 1
-			if (kick > 0. and s == side) or j == p.get("missing", -1):
+			if (chamber > 0. and s == side) or j == p.get("missing", -1):
 				continue
 			var offset = (pelvis + hip_basis.x * (.166 * s)) - p[j]
 			if j == support_index:
@@ -225,8 +306,8 @@ static func solve(kit, p, time):
 			var limit = sqrt(maxf(.36, span * span - offset.x * offset.x - offset.z * offset.z))
 			var compression = clampf(offset.y - limit, 0., .18)
 			pelvis.y -= compression
-			if kick > 0. and compression >= .18:
-				# A long driving knee can run out of support reach.
+			if compression >= .18:
+				# A lunge or an interrupted kick can run out of support reach.
 				# Let the torso trail the root instead of lengthening the shin.
 				offset.y -= compression
 				pelvis += offset.limit_length(span) - offset
@@ -238,7 +319,7 @@ static func solve(kit, p, time):
 			else .137 + (.052 if body == 0 else -.066 if body == 3 else 0.) * sway
 		)
 		+ wind * .17
-		+ punch * .105
+		+ shoulder_drive * (.105 if !kicking else .017)
 		- recoil * .5
 		+ grab * .1
 		- haul * .33
@@ -246,7 +327,9 @@ static func solve(kit, p, time):
 	)
 	var chest = Transform3D(
 		Basis.from_euler(
-			Vector3(body_pitch, turn * .62, -slip * .34 + side * wind * .13 - kick * side * high * .42)
+			Vector3(
+				body_pitch, chest_turn, -slip * .34 + side * wind * .13 - kick * side * high * .42
+			)
 		),
 		Vector3(0, .37, 0)
 	)
@@ -316,34 +399,58 @@ static func solve(kit, p, time):
 			hand += transfer
 			hand += Vector3(slip * .31, .072 * step, -recoil * .19)
 			hand = hand.lerp(Vector3(.543 * s, 1.723 + haul * .445, .967), grab)
-			hand = hand.lerp(Vector3(s * .85, 1.53, .1 - s * side * .275), kick)
-			if side == s:
-				extension = punch
-				var chamber = Vector3(.146 * s, -.203, -.281) * wind
-				if action == "Jab":
-					chamber *= .34
-				chamber.z -= p.get("draw_back", 0.)
-				if action == "Pile Driver":
-					chamber += Vector3(0, .65, .1) * wind
-				var arc = p.get("arc", 0.)
-				var dip = p.get("dip", 0.)
-				hand = (hand + chamber).lerp(target, punch)
-				hand += Vector3(s * arc, -dip, 0) * sin(PI * punch)
-			else:
-				hand += Vector3(s * .034, .134, -.081) * punch
+			if chamber > 0.:
+				# Keep one glove near the cheek as the other arm balances the leg.
+				var balance = (
+					Vector3(s * .82, 1.48, -.16) if side == s else Vector3(s * .29, 2.04, .51)
+				)
+				hand = hand.lerp(balance, .5 * chamber + .5 * kick)
+			elif punching:
+				if side == s:
+					extension = punch
+					var draw = Vector3(.135 * s, -.16, -.222)
+					match action:
+						"Jab":
+							draw = Vector3(.026 * s, -.04, -.09)
+						"Hook", "Arc Flash":
+							draw = Vector3(.235 * s, -.058, -.135)
+						"Uppercut":
+							draw = Vector3(.084 * s, -.34, -.258)
+						"Pile Driver":
+							draw = Vector3(.146 * s, .47, -.17)
+					hand += draw * wind
+					hand.z -= p.get("draw_back", 0.)
+					hand = hand.lerp(target, punch)
+					hand += Vector3(s * arc, -dip * .78, 0) * arc_out
+					# Tuck back under the cheek with the elbow leading.
+					hand += Vector3(-s * .065, .086, -.129) * fold
+				else:
+					var cover = Vector3(s * .23, 2.09 - .4 * low, .434)
+					hand = hand.lerp(cover, shoulder_drive * .86)
 			hand = hand.lerp(Vector3(s * .724, .33, -.513), down)
 			if j == p.get("salute_side", 1):
 				hand = hand.lerp(Vector3(s * .68, 1.29, -.96), rest)
+		if punching:
+			# During the windup the shoulder can advance past a drawn-back
+			# hand. Keep the forearm folded in front of its socket.
+			var room = .32 * arm_len
+			hand.z += maxf(0., shoulder.z + room - hand.z) * smoothstep(0., .42, p.charge)
 		var length1 = arm_len * .499
 		hand = shoulder + (hand - shoulder).limit_length(length1 * 1.994)
-		var elbow = joint(
-			shoulder, hand, Vector3(s * (.6 + wind * .25), -1, -.48).lerp(Vector3(s, .16, .51), down), length1
-		)
+		var pole = Vector3(s * (.6 + wind * .25), -1, -.48)
+		if side == s and punching:
+			# A hooking elbow opens level with the fist. A straight stays tucked.
+			var flare = clampf(arc * 1.56, 0., 1.) * shoulder_drive
+			pole = pole.lerp(Vector3(s, -.09, -.2), flare)
+		var elbow = joint(shoulder, hand, pole.lerp(Vector3(s, .16, .51), down), length1)
 		var wrist = Vector3(
 			[-.3, -.48, -.78, -.056][kit[4]] if idle else -.82 + .83 * extension + grab * .68,
 			-.193 * s * (1. - extension),
-			s * extension * (.17 + .54 * p.get("arc", 0.))
+			s * extension * (.17 + .54 * arc)
 		)
+		if extension > 0.:
+			wrist.y -= s * arc * extension
+			wrist.x -= dip * extension
 		var hip = hips * Vector3(.166 * s, 0, 0)
 		var foot = (
 			Vector3(s * [.341, .208, .444, .228][legs], .125, -s * [.22, .398, .129, .229][legs])
@@ -355,15 +462,31 @@ static func solve(kit, p, time):
 			ankle.y += pivot
 			foot += pivot_offset
 		var knee_pos
-		if s == side and kick > 0:
-			var chamber = sin(PI * kick)
-			var lateral = p.get("sweep", 0.) * chamber
-			foot = foot.lerp(target, kick) + Vector3(s * lateral, .41 * chamber, 0)
+		if s == side and chamber > 0.:
+			var tucked = (
+				hip + Vector3(s * (.185 + .139 * high), -.515 + high * .155, .095 + .146 * high)
+			)
+			if action == "Quake Stomp":
+				tucked += Vector3(0, .184, .185)
+			elif action == "Comet Heel":
+				tucked.z += .261
+			foot = foot.lerp(tucked, chamber).lerp(target, kick)
+			foot += Vector3(s * arc, .23 + high * .125, -.185 * high) * arc_out
 			foot = hip + (foot - hip).limit_length(1.188 * leg_len)
-			ankle += Vector3(-.79 * kick, -s * .67 * high * kick, side * high * .97 * kick)
+			ankle += Vector3(
+				.37 * (chamber - kick) - .79 * kick,
+				-s * .67 * high * kick,
+				side * high * .97 * kick
+			)
 		foot = foot.lerp(Vector3(.31 * s, .15, 1.02 - rise * .52), down)
 		foot.y = maxf(.125, foot.y)
-		knee_pos = joint(hip, foot, Vector3(.273 * s + .21 * side * high, 0, 1), .595 * leg_len)
+		var bend = Vector3(.273 * s, 0, 1)
+		if chamber > 0. and s == side:
+			# Carry the knee pole around the thigh instead of projecting a
+			# constant forward vector through the shin as it passes horizontal.
+			var hinge = Vector3(1., 0., -s * (.27 + arc * .85))
+			bend = bend.lerp((foot - hip).cross(hinge).normalized(), smoothstep(0., .45, chamber))
+		knee_pos = joint(hip, foot, bend, .595 * leg_len)
 		if knee > 0 and s == side:
 			knee_pos = knee_pos.lerp(hip + (target - hip).normalized() * .615 * leg_len, knee)
 			foot = foot.lerp(knee_pos + Vector3(s * .082, -.492, -.228), knee)

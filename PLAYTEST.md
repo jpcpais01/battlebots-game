@@ -1,5 +1,21 @@
 # Playtest record
 
+## Motion pass 2 of 5 — Strike preparation, delivery and recovery
+
+- Compared against `f9c79ff` on 12 December 2026. Forge versus Kite in Cape Masters showed synchronized hip and shoulder turns and a high kick that swept back out before the next action. The local silent clip `build/Motion-2-strikes.mp4` compares bout seeds 0 (uppercut and hook) and 27 (high kick) at normal and quarter speed. The second exchange diverges after contact. Forge now completes its cross.
+- The pelvis drives the turn first. The chest follows through briefly after the striking limb stops extending. Jabs, hooks, uppercuts and overhead blows use different preparations, elbow angles and wrist rotation. The free hand covers the cheek. Grabs keep a two-handed preparation. Kicks fold at the knee before extension, use a moving knee hinge through horizontal and tuck back toward the body on return. Recovery starts at the contact phase and finishes by the earliest legal follow-up. Visible joints, swept volumes and replay use the same fixed-step pose.
+- `tests/strikes.gd` checks all 14 non-grappling moves on both sides of four factory sets and two hybrid kits. It also samples the first 12 seconds or until the result for seeds 711–734. Transition measurements use the striking hand or ankle in fighter space on the first tick of the next action after contact, excluding stagger and knockdown interrupts. Large displacements are a diagnostic for snapping. Fight outcomes and sample counts can change with the poses.
+
+| Observation | Pass 1 | Pass 2 |
+| --- | ---: | ---: |
+| Mean hand or ankle travel on transition, local units | 0.170 | 0.012 |
+| Maximum travel on transition | 1.035 | 0.079 |
+| Transitions over 0.15 units | 106 / 322 | 0 / 329 |
+| Striking elbow or knee moved over 0.45 units within a move | 22 / 15,153 | 0 / 15,443 |
+
+- Godot 4.7.2 passed strike, footwork, swept contact, factory, damage, audio, referee and career checks with disposable saves. No unsupported kick samples in 3,400 ticks. The seeded referee fight matched the fixed-step result, time and part health at 24, 30, 60 and 120 render updates per second. All moves landed in 200 bouts, averaging 23.30 seconds with 113–87 wins. In 72 factory bouts Forge, Kite, Bastion and Vector won 27, 9, 23 and 13 respectively. Investigate guard contact and reach before drawing balance conclusions.
+- Median of three interleaved desktop runs of 4,200 simulation ticks each rose from 154 to 170 microseconds per tick. The 960 × 540 llvmpipe opening measured 104.3 ms median and 152 draws, unchanged draw count. No physical phone measurements. Close-range overlap, interruptions and the reaction to an early block still need review. Contact uses swept spheres and the pose remains procedural.
+
 ## Motion pass 1 of 5 — Footwork and balance
 
 - Compared Godot 4.7.2 against `64e595b` on 12 December 2026. In the Cape Masters opening (game seed 78, bout seed 2362381467), boots turned with the torso and followed the moving fighter right up to touchdown. During Kite’s high kick against Forge in bout seed 27 the support foot took another step under the kick. The local comparison `build/Motion-1-footwork.mp4` shows both versions at 1× and 0.4× for the approach and 0.25× for the kick.
