@@ -36,9 +36,10 @@ float shade(vec3 p,mat4 body){
 void vertex(){
 	lp=VERTEX;
 	if(dent.w>0.){
-		vec3 rel=VERTEX-dent.xyz;
-		float t=max(0.,1.-dot(rel,rel)/(dent.w*dent.w));
-		VERTEX-=axis_grade.xyz*t*t*axis_grade.w*.042;
+		vec3 crush=press(lp,dent,axis_grade,shear);
+		if(prior_dent.w>0.) crush+=press(lp,prior_dent,prior_axis,prior_shear);
+		if(deep_dent.w>0.) crush+=press(lp,deep_dent,deep_axis,deep_shear);
+		VERTEX-=crush*min(1.,.065/max(.001,length(crush)));
 	}
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 	wn=MODEL_NORMAL_MATRIX*NORMAL;
@@ -57,12 +58,10 @@ vec3 environment(vec3 d, float blur){
 void fragment(){
 	vec3 n=normalize(wn);
 	if(dent.w>0.){
-		// The derivative of the vertex displacement restores the concave
-		// reflection even on a dent smaller than a single armor triangle.
-		vec3 q=(lp-dent.xyz)/dent.w;
-		vec3 slope=q*max(0.,1.-dot(q,q))*(.168*axis_grade.w/dent.w);
-		vec3 world_axis=mat3(MODEL_MATRIX)*axis_grade.xyz;
-		n=normalize(n-MODEL_NORMAL_MATRIX*slope*dot(n,world_axis));
+		vec3 slope=buckle(lp,dent,axis_grade,shear)*dot(n,mat3(MODEL_MATRIX)*axis_grade.xyz);
+		if(prior_dent.w>0.) slope+=buckle(lp,prior_dent,prior_axis,prior_shear)*dot(n,mat3(MODEL_MATRIX)*prior_axis.xyz);
+		if(deep_dent.w>0.) slope+=buckle(lp,deep_dent,deep_axis,deep_shear)*dot(n,mat3(MODEL_MATRIX)*deep_axis.xyz);
+		n=normalize(n-MODEL_NORMAL_MATRIX*slope);
 	}
 	vec3 v=normalize(CAMERA_POSITION_WORLD-wp);
 	n*=dot(n,v)<0. ? -1. : 1.;
@@ -123,8 +122,10 @@ void fragment(){
 	c*=(.84+.18*smoothstep(-.21,.2,lp.y))*(.72+.28*visibility);
 	c=mix(c,COLOR.rgb*1.42,step(.92,COLOR.a));
 	if(dent.w>0.){
-		if(prior_dent.w>0.) c=scuff(c,lp,prior_dent,prior_axis,spec,key,0.);
-		c=scuff(c,lp,dent,axis_grade,spec,key,residual_heat);
+		float brittle=max(ceramic,glass);
+		if(deep_dent.w>0.) c=scuff(c,lp,deep_dent,deep_axis,deep_shear,spec,key,0.,brittle);
+		if(prior_dent.w>0.) c=scuff(c,lp,prior_dent,prior_axis,prior_shear,spec,key,0.,brittle);
+		c=scuff(c,lp,dent,axis_grade,shear,spec,key,residual_heat,brittle);
 	}
 	vec3 delta=flash.xyz-wp;
 	// Only the plates facing a nearby impact catch its strongest light.

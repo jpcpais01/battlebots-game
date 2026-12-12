@@ -38,7 +38,9 @@ func hit(volume, hp, force):
 		fighter.broken[zone] = maxi(0, fighter.vol[3][volume])
 	var normal = Vector3.BACK
 	var p = fighter.vol[0][volume] + normal * fighter.vol[1][volume]
-	b.react(["hit", 1, "CROSS", zone, force, false, p, -1, 125., "Cross", volume, normal])
+	# First strike skids across the shoulder, the later blow drives inward.
+	var travel = Vector3(5., -2., -4.) if frame == 25 else Vector3(-1., .6, -7.)
+	b.react(["hit", 1, "CROSS", zone, force, false, p, -1, 125., "Cross", volume, normal, travel, Vector3.ZERO])
 
 
 func _process(_dt):

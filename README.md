@@ -2,9 +2,13 @@
 
 [Download BattleBots 0.5.0 for Android](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.5.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.5.0)
 
-The local 0.5.3 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+The local 0.5.4 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the release template and a local test signing identity. It has not been submitted to a store.
+
+## Local 0.5.4 update
+
+A sliding hit scrapes the finish in the direction of travel. A direct hit presses in the plate and bends the reflected lights. Deep splits expose the liner and wiring. Watch for arcs from broken leads, pressure jets, oil drops and fragments of the bot’s paint. Loose assemblies carry the motion of the struck limb and tumble according to where the blow landed.
 
 ## Local 0.5.3 update
 
@@ -26,7 +30,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The local 0.5.3 package uses Android version code 12 and the same signing certificate as 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The local 0.5.4 package uses Android version code 13 and the same signing certificate as 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -96,7 +100,7 @@ The Android preset targets ARM64 with OpenGL ES 3, SDK 36 and a minimum API leve
 - `forge.gd`, `workshop.gd` and `chassis.gd` generate and articulate the 24 modular assemblies. `rig.gd` solves the feet, limbs, torso and head, then attaches 21 collision volumes to each bot. The rig drives both live and recorded poses.
 - `bout.gd` runs at 60 ticks per second. The AI considers the opponent, available equipment, balance, stamina, momentum and coaching. Ordinary punches can start the next preparation during recovery. The AI adjusts spacing after misses or short interceptions and covers an approach against longer arms. During the active stroke the first swept sphere contact determines which part was hit. Effective mass, normal closing speed, guard and leverage drive recoil and damage. Movement combines foot placement, impulses and constrained body positions. A clinch or throw starts on swept contact and checks each glove against the opposing shoulder before release. Throws use a mass-dependent launch and gravity, with procedural poses for bracing, landing and recovery.
 - `metal.gdshader` shades the four factory coatings, curved armor normals, dents and impact light with a prefiltered studio reflection map. Rebuild the map with `godot --headless -s tests/bake_studio.gd` followed by an import. `ground.gd` sends the visible poses to the armor shader for soft occlusion and batches limb shadows, heel and toe contact and partial floor reflections. `hall.gd` batches and culls audience sections and near cage panels.
-- `damage.gd` projects a contact onto the struck mesh, records it in local coordinates and restores material and debris state on replay. The shader keeps the two most recent marks on each mesh. `damage_fx.gd` batches spark trails, pressure jets and fluid, with lower emission in Eco. Rebuild the procedural mask with `godot --headless -s tests/bake_wear.gd` followed by an import.
+- `damage.gd` projects a contact onto the struck mesh, records it in local coordinates and restores material and debris state on replay. Each mesh retains the last two marks, its deepest older impression and up to two open seams. The shader deforms existing vertices and adds curvature between them. The torn lips and wire harness are generated geometry. Debris uses a gravity arc with a rotating bound for deck contact and one damped bounce. `damage_fx.gd` batches spark trails, arcs, flakes, pressure jets and fluid, with lower emission in Eco. Rebuild the procedural mask with `godot --headless -s tests/bake_wear.gd` followed by an import.
 - `broadcast.gd` controls the camera, interpolated replay history, effects, detached pieces and evacuation. `audio.gd` loads 32 kHz PCM at launch and limits playback to 16 simultaneous effects and two ambience players. `ring_audio.gd` records selected takes and positions in the replay history. `voice.gd` uses short spectral windows and dynamic time warping against enrolled sounds.
 - `hud.gd` draws a scalable touch interface. Godot scales the 3D view at native resolution by default. Eco mode uses 77% on each axis, disables 2× MSAA and skips armor occlusion, arm shadows and reflected joints. `globe.gd`, `earth.gdshader` and `map.svg` use a hand-drawn approximate coastline and procedural terrain and clouds.
 - All game models, animations, effects, sounds, icons and map art were authored for this project. The Godot runtime, its bundled UI font and platform libraries have their own licenses. See [engine notices](ENGINE-NOTICES.txt).

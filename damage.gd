@@ -52,10 +52,11 @@ func trace(parent, contact, outward):
 			hit = triangles[mesh].intersect_segment(start, center)
 		if !hit:
 			continue
-		var distance = hit.position.distance_squared_to(p)
+		# Favor the first exposed surface over a hidden structural rib.
+		var distance = hit.position.distance_squared_to(start)
 		if distance < best:
 			best = distance
-			found = {"node": part, "point": hit.position, "axis": (axis + hit.normal).normalized()}
+			found = {"node": part, "point": hit.position, "axis": (axis * .31 + hit.normal).normalized()}
 	return found if found else fallback
 
 
@@ -76,47 +77,100 @@ func socket(bot, zone, side):
 	][zone]
 
 
-func torn_edge(parent, p, normal, zone, rupture, paint):
+func grain(axis, drag):
+	var tangent = drag.slide(axis)
+	if tangent.length_squared() < .001:
+		tangent = (Y if absf(axis.y) < .9 else Z).cross(axis)
+		tangent = tangent.rotated(axis, random.randf_range(-1., 1.))
+	return tangent.normalized()
+
+
+# A split has two opposing lips anchored under the skin. Their folds expose
+# a bright cut edge, the dark inner liner and a loom crossing the opening.
+func torn_edge(parent, p, normal, zone, rupture, paint, tangent):
 	var f = Forge.new()
-	var size = [.078, .115, .072, .089, .062, .083][zone] * (1. if rupture else .65)
-	var count = 10
-	var corners = []
-	for i in count:
-		var theta = i * TAU / count
-		corners.append(Vector3(cos(theta), sin(theta), 0) * size * random.randf_range(.79, 1.18))
-	for i in count:
-		var a = corners[i]
-		var b = corners[(i + 1) % count]
-		var tip = (a + b) * random.randf_range(.26, .64) + Z * size * random.randf_range(.26, .89)
-		f.paint("080a10")
-		f.tri(a, b, Z * .006)
-		if i % 4 == 0:
-			continue
-		f.paint(paint if i % 3 else "47556b")
-		f.tri(a, b, tip)
-		f.paint("c2d2db")
-		f.quad(tip, a, a + Z * .007, tip + Z * .007)
-		f.paint("512c1d")
-		f.tri(tip, b, b * .57 + Z * .011)
-	# Braided cable ends sit inside the curled lip of the panel.
-	for i in 5 if rupture else 3:
-		var a = corners[(i * 3) % count] * .52
-		var b = a + Z * size * random.randf_range(.64, 1.11)
-		var c = b + Vector3(random.randf_range(-.8, .8), random.randf_range(-.9, .65), .74) * size
-		var d = c + Vector3(random.randf_range(-.47, .47), -.48, .41) * size
-		var insulation = ["161c2b", "f39d23", "a62e17", "233a58", "090d16"][i]
-		f.rod(a, b, size * .125, insulation, 6)
-		f.rod(b, c, size * .111, insulation, 6)
-		f.rod(c, d, size * .057, "e19658", 5)
-		f.rod(d, d + Z * .009, size * .066, "ffba57", 5, true)
+	var size = [.077, .129, .093, .105, .083, .107][zone]
+	var width = .77 if rupture else .43
+	var span = size * (1. if rupture else .83)
+	var gaps = []
+	for i in 8:
+		var x = i / 3.5 - 1.
+		var profile = (1. - x * x) * random.randf_range(.8, 1.15)
+		gaps.append(Vector3(x, random.randf_range(-.1, .1), profile * width))
+	var axis = normal.normalized()
+	var u = grain(axis, tangent)
+	var basis = Basis(u, axis.cross(u), axis)
+	if rupture:
+		# A sheared actuator leaves a recessed barrel and brass bush.
+		f.rod(-Z * .72, Z * .1, .86, "101927", 10)
+		f.rod(Z * .1, Z * .23, .63, "956037", 10)
+		f.rod(Z * .23, Z * .25, .51, "080c12", 10)
+	for side in [-1, 1]:
+		var last = []
+		for i in 8:
+			var g = gaps[i]
+			var flare = random.randf_range(.12, .48) * (1. - g.x * g.x)
+			var y = g.y + g.z * side
+			var root = Vector3(g.x, y + side * .32, -.21)
+			var rim = Vector3(g.x, y, flare + .1)
+			var bend = rim + Vector3(.045, -side * .13, flare * .34)
+			var edge = bend - Z * .085
+			var well = Vector3(g.x, g.y, .026)
+			if i:
+				f.paint("080a10")
+				f.quad(last[4], well, edge, last[3])
+				f.paint("403c39" if i % 2 else "26313b")
+				f.quad(last[0], root, rim, last[1])
+				f.paint(paint if i % 3 else "47556b")
+				f.quad(last[1], rim, bend, last[2])
+				f.paint("d8e6e9")
+				f.quad(last[2], bend, edge, last[3])
+				if i in [2, 5] and (rupture or side > 0):
+					var flap = bend + Vector3(.28, side * .26, .4)
+					f.paint(paint)
+					f.tri(last[2], bend, flap)
+					f.paint("9caebb")
+					f.tri(flap, edge, bend)
+			last = [root, rim, bend, edge, well]
+	# The lip and liner above use normalized dimensions. Forge rods below
+	# share their local frame and the complete fracture costs one draw.
+	var ends = []
+	for i in 4 if rupture else 2:
+		var x = random.randf_range(-.52, -.24) + .21 * i
+		var a = Vector3(x, -width, -.07)
+		var b = Vector3(x - .13, -.15, .41)
+		var c = Vector3(x + .22, .21, .5)
+		var d = Vector3(x + .34, width, -.12)
+		var color = ["c47740", "101927", "af321c", "ce9715"][i]
+		if rupture:
+			a = Vector3(x, -.12, .17)
+			b = Vector3(x * 1.3, .11 * i, .72)
+			c = b + Vector3(random.randf_range(-.54, .57), -.32, random.randf_range(.52, 1.03))
+			d = c + Vector3(.13 * (i - 1), -.37, .13)
+		f.rod(a, b, .077, color, 6)
+		f.rod(b, c, .071, color, 6)
+		f.rod(c, d, .056, "deb15e" if rupture else color, 5)
+		if rupture:
+			for j in [-1, 1]:
+				f.rod(d, d + Vector3(j * .109, -.19, .092), .023, "d88b51", 4)
+		ends.append(d if rupture else c)
 	var piece = f.finish(parent)
 	piece.set_meta("tear", true)
-	piece.transform = Transform3D(Basis(Quaternion(Z, normal.normalized())), p)
+	piece.set_meta("ends", ends)
+	piece.transform = Transform3D(basis.scaled_local(Vector3.ONE * span), p)
 	piece.visible = false
 	return piece
 
 
-func detach(world, bot, zone, side, when):
+func clearance(bounds, basis):
+	var low = 0.
+	var pose = Transform3D(basis, Vector3.ZERO)
+	for bound in bounds:
+		low = minf(low, (pose * bound[0] * bound[1]).position.y)
+	return .009 - low
+
+
+func detach(world, bot, zone, side, when, contact, carried, outward, impulse):
 	var limb = bot.limbs[side]
 	var pieces = [
 		[bot.shields[0]], [bot.shields[1]], [], [limb[0], limb[1], limb[2]], [limb[2]], [limb[4], limb[5]]
@@ -139,19 +193,66 @@ func detach(world, bot, zone, side, when):
 		var meshes = [copy] if copy is MeshInstance3D else copy.get_children()
 		for item in meshes:
 			if item is MeshInstance3D and item.visible:
-				bounds.append(
-					(
-						item.transform * item.get_aabb()
-						if item == copy
-						else copy.transform * item.transform * item.get_aabb()
-					)
-				)
-	var speed = Vector3(random.randf_range(-1.6, 1.6), 2.3, random.randf_range(-1.6, 1.6))
-	var spin = Vector3(random.randf_range(-1., 1.), .3, random.randf_range(-1., 1.)).normalized()
-	debris.append([group, group.transform, speed, when, bounds, spin])
+				var local = item.transform if item == copy else copy.transform * item.transform
+				bounds.append([local, item.get_aabb()])
+	# Linear momentum follows the struck link. An off-center blow
+	# contributes angular momentum about the loose assembly's center.
+	var mass = [8., 21., 0., 18., 6., 14.][zone]
+	var push = -outward * minf(3.9, impulse * .21 / mass)
+	var speed = carried.limit_length(3.) * .76 + push + Y * 1.14
+	var torque = (contact - group.global_position).cross(push)
+	var spin = (torque + Vector3(.034, -.026, .014)).normalized()
+	var rate = clampf(3. + torque.length() * 6., 3., 12.)
+	# Solve first floor contact once, using the rotating assembly's lowest
+	# corner. A long boot and a loose gauntlet should land differently.
+	var start = group.transform
+	var flight = 0.
+	var step = 1. / 30.
+	for i in 64:
+		var t = flight + step
+		var bottom = clearance(bounds, Basis(spin, rate * t) * start.basis)
+		if start.origin.y + t * (speed.y - 4.905 * t) <= bottom:
+			step *= .5
+			if step < .0005:
+				break
+		else:
+			flight = t
+	var bounce = clampf((9.81 * flight - speed.y) * (.42 - mass * .011) / 9.81, .02, .34)
+	var landing = Basis(spin, rate * (flight + .22 * bounce)) * start.basis
+	var rest = landing
+	var roll = Vector3.ZERO
+	if group.get_child_count() > 1:
+		# Let the raised end of a long limb fall toward the floor. Pick
+		# the lower resting face on either side of that roll, once.
+		var link = group.get_child(-1).position - group.get_child(0).position
+		var up = landing * link.normalized()
+		if up.y < 0.:
+			up = -up
+		var flat = up.slide(Y).normalized()
+		if flat.length_squared() < .5:
+			flat = Vector3.RIGHT
+		var down = Basis(Quaternion(up, flat)) * landing
+		rest = down
+		var height = clearance(bounds, rest)
+		for i in [-1, 1, -2, 2, -3, 3]:
+			var test = Basis(flat, i * PI / 8.) * down
+			var h = clearance(bounds, test)
+			if h < height - .009:
+				rest = test
+				height = h
+		roll = (flat - up.slide(Y)) * link.length() * .42
+	debris.append({
+		"node": group, "start": start, "speed": speed, "when": when, "bounds": bounds,
+		"spin": spin, "rate": rate, "flight": flight, "bounce": bounce,
+		"rest": rest, "roll": roll, "settled": false
+	})
 
 
 func record(bot, hit, remaining, broken, when, world):
+	# Interpolation can still be displaying the preceding tick when the
+	# next hit arrives. Always extend the latest simulation snapshot.
+	if cursor < events.size():
+		seek(when)
 	var zone = hit[3]
 	var volume = hit[10]
 	var side = int(volume >= 12)
@@ -162,41 +263,69 @@ func record(bot, hit, remaining, broken, when, world):
 	var mesh = target.node
 	var point = target.point
 	var axis = target.axis
+	var motion = hit[12] if hit.size() > 12 else -hit[11] * 6.
+	var carried = hit[13] if hit.size() > 13 else Vector3.ZERO
+	var normal = (mesh.global_basis.inverse().transposed() * axis).normalized()
+	var skid = motion.slide(normal)
+	var tangent = grain(axis, mesh.global_basis.inverse() * skid)
+	var shear = clampf(skid.length() / maxf(.01, motion.length()), 0., .96)
 	var grade = clampf(1. - remaining / bot.Spec.part_health(zone, bot.parts[zone]), .04, 1.)
-	var radius = (
-		[.214, .272, .187, .178, .161, .192][zone] * (.38 + .41 * grade + .21 * minf(1., hit[4] / 14.))
-	)
+	var force = clampf(hit[4] / 23. + hit[8] / 810., .06, 1.)
+	# Part health controls fatigue, local impulse controls how deep this
+	# particular mark is. A tap on damaged armor should still be a tap.
+	var severity = clampf(.64 * grade + .46 * force, .06, 1.)
+	var radius = [.136, .248, .163, .166, .146, .184][zone]
+	radius *= (.23 + .38 * grade + .43 * force) * (1. + shear * .38)
 	var mat = Forge.alloy.duplicate()
 	mat.set_shader_parameter("dent", Vector4(point.x, point.y, point.z, radius))
-	mat.set_shader_parameter("axis_grade", Vector4(axis.x, axis.y, axis.z, grade))
+	mat.set_shader_parameter("axis_grade", Vector4(axis.x, axis.y, axis.z, severity))
+	mat.set_shader_parameter("shear", Vector4(tangent.x, tangent.y, tangent.z, shear))
 	var previous = active.get(mesh)
 	if previous:
 		previous.material.set_shader_parameter("flash", Vector4.ZERO)
-		mat.set_shader_parameter("prior_dent", previous.material.get_shader_parameter("dent"))
-		mat.set_shader_parameter("prior_axis", previous.material.get_shader_parameter("axis_grade"))
+		var old = previous.material
+		mat.set_shader_parameter("prior_dent", old.get_shader_parameter("dent"))
+		mat.set_shader_parameter("prior_axis", old.get_shader_parameter("axis_grade"))
+		mat.set_shader_parameter("prior_shear", old.get_shader_parameter("shear"))
+		# Keep the stronger of the two older scars, without retaining an
+		# unbounded list of shader uniforms for a long combination.
+		if previous.previous:
+			var keep = "prior_"
+			var deepest = old.get_shader_parameter("deep_axis")
+			if deepest != null and deepest.w > old.get_shader_parameter("prior_axis").w:
+				keep = "deep_"
+			for field in ["dent", "axis", "shear"]:
+				mat.set_shader_parameter("deep_" + field, old.get_shader_parameter(keep + field))
 	var tip = null
+	var contact = mesh.to_global(point)
 	if broken:
 		var joint = socket(bot, zone, side)
-		tip = torn_edge(joint[0], joint[1], joint[2], zone, true, bot.paint)
-		detach(world, bot, zone, side, when)
-	elif grade > .53 and remaining > 0.:
-		tip = torn_edge(mesh, point, axis, zone, false, bot.paint)
+		var along = joint[0].global_basis.inverse() * motion
+		tip = torn_edge(joint[0], joint[1], joint[2], zone, true, bot.paint, along)
+		# The loose copy inherits the last dent. Earlier replay materials
+		# remain untouched when we switch back to the attached version.
+		mesh.material_override = mat
+		detach(world, bot, zone, side, when, contact, carried, hit[11], hit[8])
+	elif grade > .53 and remaining > 0. and force > .28:
+		tip = torn_edge(mesh, point, axis, zone, false, bot.paint, tangent)
+	# Retain a second, spatially separate split. An unrelated glancing
+	# contact on the same batched shell must not repair an open seam.
+	var splits = previous.splits.duplicate() if previous else []
+	var retired = []
+	if tip and !broken:
+		for old_tip in splits.duplicate():
+			if old_tip.position.distance_to(point) < .108:
+				retired.append(old_tip)
+				splits.erase(old_tip)
+		if splits.size() >= 2:
+			retired.append(splits.pop_front())
+		splits.append(tip)
 	var entry = {
-		"node": mesh,
-		"material": mat,
-		"point": point,
-		"axis": axis,
-		"grade": grade,
-		"tear": tip,
-		"broken": broken,
-		"when": when,
-		"zone": zone,
-		"previous": previous,
-		"contact": hit[6],
-		"normal": hit[11],
-		"power": hit[4],
-		"source": bot,
-		"side": side
+		"splits": splits, "retired": retired,
+		"node": mesh, "material": mat, "point": point, "axis": axis, "grade": grade,
+		"tear": tip, "broken": broken, "when": when, "zone": zone, "previous": previous,
+		"contact": contact, "normal": normal, "power": hit[4], "source": bot, "side": side,
+		"skid": skid.limit_length(9.), "force": force, "charged": hit[7] == 1
 	}
 	events.append(entry)
 	seek(when)
@@ -211,44 +340,54 @@ func seek(t):
 		if e.previous:
 			active[e.node] = e.previous
 			e.node.material_override = e.previous.material
-			if e.previous.tear:
-				e.previous.tear.visible = true
+			for retired in e.retired:
+				retired.visible = true
 		else:
 			active.erase(e.node)
 			e.node.material_override = Forge.alloy
 	while cursor < events.size() and events[cursor].when <= t:
 		var e = events[cursor]
-		if e.previous and e.previous.tear and !e.previous.broken:
-			e.previous.tear.visible = false
+		for retired in e.retired:
+			retired.visible = false
 		active[e.node] = e
 		e.node.material_override = e.material
 		if e.tear:
 			e.tear.visible = true
 		cursor += 1
 	for entry in active.values():
-		var heat = maxf(0., 1. - (t - entry.when) / 1.29) * entry.grade
+		var heat = maxf(0., 1. - (t - entry.when) / 1.08) * entry.force
 		if heat != entry.get("heat", -1.):
 			entry.heat = heat
 			entry.material.set_shader_parameter("residual_heat", heat)
 	for item in debris:
-		var age = t - item[3]
-		var obj = item[0]
+		var age = t - item.when
+		var obj = item.node
 		obj.visible = age >= 0.
 		if age < 0.:
 			continue
-		var start = item[1]
-		var flight = (item[2].y + sqrt(item[2].y * item[2].y + 19.62 * maxf(0., start.origin.y - .12))) / 9.81
+		var start = item.start
+		var flight = item.flight
+		var span = item.bounce
+		# Sleep settled debris until replay crosses the landing again.
+		var settle = smoothstep(0., .31, age - flight - span)
+		var settled = settle >= 1.
+		if settled and item.settled:
+			continue
+		item.settled = settled
 		var dt = minf(age, flight)
-		var rebound = clampf(age - flight, 0., .28)
-		var pos = start.origin + item[2] * dt - Y * 4.905 * dt * dt
-		pos += item[2].slide(Y) * rebound * .37 + Y * rebound * (1.3734 - 4.905 * rebound)
-		var rotate = Transform3D(Basis(item[5], dt * 6.4 + rebound * 2.) * start.basis, Vector3.ZERO)
-		var floor_y = 0.
-		for bound in item[4]:
-			floor_y = maxf(floor_y, -(rotate * bound).position.y)
-		pos.y = maxf(floor_y + .01, pos.y + (floor_y - .12) * smoothstep(flight * .68, flight, dt))
-		rotate.origin = pos.slide(Y).limit_length(4.29) + Y * pos.y
-		obj.transform = rotate
+		var rebound = clampf(age - flight, 0., span)
+		# Friction slows both slide and spin during the first bounce. The
+		# closed form is independent of playback direction and frame rate.
+		var slide = rebound * (1. - .5 * rebound / span)
+		var basis = Basis(item.spin, (dt + slide * .44) * item.rate) * start.basis
+		var pos = start.origin + item.speed * dt - Y * 4.905 * dt * dt
+		pos += item.speed.slide(Y) * slide * .49
+		if settle > 0.:
+			basis = basis.slerp(item.rest, settle)
+			pos += item.roll * settle
+		var bottom = clearance(item.bounds, basis)
+		pos.y = maxf(bottom, pos.y) if age < flight else bottom + 4.905 * rebound * (span - rebound)
+		obj.transform = Transform3D(basis, pos.slide(Y).limit_length(4.29) + Y * pos.y)
 
 
 func illuminate(flash, color):

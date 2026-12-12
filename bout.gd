@@ -963,6 +963,11 @@ func impact(i, hit, dt, clash = false):
 	var zone = hit[0]
 	var p = hit[1]
 	var n = hit[2]
+	# Keep both velocities before stopping the strike at the swept surface.
+	# Grazing motion strips paint along the plate. A detached piece also
+	# carries the local velocity of the link it was torn from.
+	var carried = (b.vol[0][hit[4]] - b.prev[0][hit[4]]) / dt
+	var travel = (a.vol[0][hit[5]] - a.prev[0][hit[5]]) / dt - carried
 	var speed = minf(13., hit[3])
 	var grab = a.state in GRABS
 	if grab and grip < 0:
@@ -1102,7 +1107,10 @@ func impact(i, hit, dt, clash = false):
 		label = "CLASH"
 	elif a.is_counter and a.state != "Throw":
 		label = "COUNTER"
-	events.append(["hit", i, label, zone, damage, knocked, p, a.effect, impulse, a.state, hit[4], -n])
+	events.append([
+		"hit", i, label, zone, damage, knocked, p, a.effect, impulse, a.state, hit[4], -n,
+		travel, carried
+	])
 	if b.hp <= 0:
 		result = i
 		cause = "KNOCKOUT"

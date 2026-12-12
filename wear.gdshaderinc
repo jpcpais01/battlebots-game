@@ -1,40 +1,72 @@
-// Contact in the mesh's own space so damage stays fixed during animation.
+// Three local impressions per damaged assembly. The tangent follows the
+// relative slip velocity at the instant of contact. Its w is the shear ratio.
 uniform sampler2D wear_map : filter_linear_mipmap,repeat_disable;
 uniform vec4 dent;
 uniform vec4 axis_grade;
+uniform vec4 shear;
 uniform vec4 prior_dent;
 uniform vec4 prior_axis;
+uniform vec4 prior_shear;
+uniform vec4 deep_dent;
+uniform vec4 deep_axis;
+uniform vec4 deep_shear;
 uniform float residual_heat;
 
-vec3 scuff(vec3 coat, vec3 point, vec4 hit, vec4 face, vec3 shine, float key, float heat) {
+vec3 press(vec3 p, vec4 hit, vec4 face, vec4 drag) {
+	vec3 q=(p-hit.xyz)/hit.w;
+	float along=dot(q,drag.xyz);
+	float scale=1.+drag.w*1.65;
+	q+=(q-drag.xyz*along)*(scale-1.);
+	float t=max(0.,1.-dot(q,q));
+	return face.xyz*(t*t*hit.w*.24*face.w*(1.-drag.w*.72));
+}
+
+// Recover curvature below the mesh resolution. The derivative of the
+// anisotropic depression changes the reflected strip lights at its rim.
+vec3 buckle(vec3 p, vec4 hit, vec4 face, vec4 drag) {
+	vec3 q=(p-hit.xyz)/hit.w;
+	vec3 along=drag.xyz*dot(q,drag.xyz);
+	float scale=1.+drag.w*1.65;
+	vec3 normal=along+(q-along)*scale*scale;
+	return normal*max(0.,1.-dot(normal,q))*(.96*face.w*(1.-drag.w*.72));
+}
+
+vec3 scuff(vec3 coat, vec3 point, vec4 hit, vec4 face, vec4 drag, vec3 shine, float key, float heat, float brittle) {
 	vec3 delta=(point-hit.xyz)/hit.w;
 	float depth=dot(delta,face.xyz);
-	vec3 u=normalize(cross(abs(face.y)>.9?vec3(1.,0.,0.):vec3(0.,1.,0.),face.xyz));
-	vec2 local=vec2(dot(delta,u),dot(delta,cross(face.xyz,u)));
+	vec2 local=vec2(dot(delta,drag.xyz),dot(delta,cross(face.xyz,drag.xyz)));
+	local.y*=1.+drag.w*1.65;
 	float weight=face.w;
-	// Shear the mask according to the point of contact. Fine grazes strip
-	// paint in parallel lines. A large impact pits and splits the metal.
-	local.y+=local.x*clamp(hit.x*2.7+hit.y*1.6,-.64,.64);
-	local.y*=1.53-.47*weight;
-	float radius=length(vec3(local,depth*1.35));
-	vec3 mask=texture(wear_map,local*.46+.5).rgb;
-	float rough=radius+(mask.g-.5)*.51+(mask.r-.5)*.68;
-	float deep=smoothstep(.22,.74,weight);
-	float falloff=1.-smoothstep(.59,1.,radius);
-	float split=mask.b*falloff*deep;
-	float gouge=abs(local.y-.23*local.x+(mask.g-.5)*.076);
-	float score=1.-smoothstep(.009,.051,min(gouge,abs(gouge-.139)));
-	float scraped=(1.-smoothstep(.32,.68,rough))*falloff;
-	float cavity=(1.-smoothstep(.18,.42,rough))*deep;
-	// The rolled lip catches light opposite the scorched interior.
-	float ridge=smoothstep(.26,.41,rough)*scraped;
-	float lip=clamp(.63-local.y*.96+local.x*.63,.08,1.);
-	vec3 steel=vec3(.27,.302,.35)*(.29+key*.42+mask.g*.7)+shine*.19;
-	vec3 carbon=vec3(.021,.023,.032)+vec3(.138,.061,.033)*smoothstep(.13,.41,rough)*mask.g;
-	coat*=1.-falloff*(.17+.59*weight);
-	coat=mix(coat,steel,clamp(scraped*(.61+.56*deep)+score*falloff,0.,1.));
-	coat+=vec3(.69,.74,.79)*(ridge*lip*smoothstep(.29,.63,mask.g)+score*falloff*.46);
-	coat=mix(coat,carbon,clamp(cavity+split*1.26,0.,1.));
-	coat+=heat*vec3(1.,.26,.039)*(split*1.4+ridge*1.18)*smoothstep(.27,.56,mask.g);
+	float radius=length(vec3(local,depth*1.48));
+	vec3 mask=texture(wear_map,local*.44+.5).rgb;
+	// Sample before diverging to preserve mip derivatives at the boundary.
+	if(radius>=1.08) return coat;
+	float cloud=mask.r-.5;
+	float grit=mask.g-.5;
+	float rough=radius+cloud*.39+grit*.68;
+	float deep=smoothstep(.22,.84,weight);
+	float falloff=1.-smoothstep(.59,1.08,radius);
+	// A dragged edge skips across the enamel. Hairlines branch farther
+	// across ceramic, visor glass and brittle finishes.
+	float track=local.y*6.+cloud*.28+grit*.35;
+	float lines=1.-smoothstep(.026,.154,abs(fract(track)-.5));
+	float skid=lines*falloff*smoothstep(-.16,.22,grit+.18*cloud)*(.28+.72*drag.w);
+	float crack=mask.b*falloff*(.08+deep*.75+brittle*.41);
+	float coat_loss=.17+.37*weight;
+	float exposed=1.-smoothstep(coat_loss-.13,coat_loss+.045,rough);
+	float primer=1.-smoothstep(coat_loss+.015,coat_loss+.126,rough);
+	float bowl=1.-smoothstep(.035,.46,radius+cloud*.2);
+	float fold=smoothstep(.29,.55,radius)*(1.-smoothstep(.55,.72,radius));
+	float chip=smoothstep(.06,.17,grit)*falloff;
+	vec3 steel=vec3(.39,.424,.45)*(.56+key*.52+grit*.93)+min(shine,vec3(2.))*.19;
+	float lip=clamp(.46-local.y*.93+local.x*.69,.03,1.);
+	coat*=1.-falloff*(.12+weight*.4+cloud*.18);
+	coat=mix(coat,vec3(.13,.116,.107),primer*falloff*.83);
+	coat=mix(coat,steel,clamp((exposed+chip*.67)*falloff+skid,0.,1.));
+	coat*=1.-bowl*(.26+.66*weight);
+	coat+=vec3(.48,.57,.65)*lip*(fold*primer+chip*.6+skid*.73);
+	float split=clamp(crack*1.53+deep*(1.-smoothstep(.04,.31,rough)),0.,1.);
+	coat=mix(coat,vec3(.012,.017,.024)+vec3(.09,.044,.019)*mask.g,split);
+	coat+=heat*vec3(1.,.207,.024)*(crack*1.41+fold*exposed*.58+chip*.31);
 	return coat;
 }
