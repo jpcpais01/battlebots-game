@@ -722,9 +722,20 @@ func live():
 	panel(mid - 74, top, 148, 69, DARK)
 	var remain = ceili(90. - minf(b.render_time, sim.seconds))
 	txt("%d:%02d" % [remain / 60, remain % 60], mid, top + 23, 26, WHITE, 1, 2, true)
-	txt(
-		"1 V 1" if game.match_type == "quick" else "BOUT " + str(game.round_no + 1), mid, top + 52, 16, DIM, 1
-	)
+	# Keep move names in the clock panel, clear of visors and high kicks.
+	var info = "1 V 1" if game.match_type == "quick" else "BOUT " + str(game.round_no + 1)
+	var tint = DIM
+	if b.slow < 0 and b.delay <= 0 and sim.result == -1 and !game.paused:
+		if b.special_clock > 0:
+			info = b.special
+			tint = DIM.lerp(b.accent, smoothstep(0., .16, b.special_clock))
+		elif b.banner > 0 and b.caption:
+			info = b.caption
+			tint = DIM.lerp(GOLD, smoothstep(0., .16, b.banner))
+	var width = 1.
+	if info.length() > 10:
+		width = minf(1., 132. / heavy.get_string_size(info, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x)
+	txt(info, mid, top + 52, 17, tint, 1, 1, false, width)
 	button("back", "", w - mx - 43, top, 55, 55, false, "pause")
 	if b.slow >= 0:
 		panel(mid - 104, h - my - 87, 208, 54, DARK)
@@ -748,13 +759,6 @@ func live():
 		)
 		txt("Tap a call to guide your bot for 5 seconds.", mid, h - my - 36, 18, WHITE, 1)
 	elif b.exiting <= 0 and sim.result == -1:
-		if b.special_clock > 0:
-			panel(mid - 112, top + 84, 224, 38, DARK, Color(b.accent, .8))
-			txt(b.special, mid - 2, top + 102, 20, b.accent, 1, 2, true)
-		elif b.banner > 0 and b.caption:
-			var strength = smoothstep(0., .16, b.banner)
-			panel(mid - 91, top + 74, 182, 33, Color(DARK, .76 * strength), Color(LINE, .56 * strength))
-			txt(b.caption, mid, top + 90, 19, Color(GOLD, strength), 1, 2, true)
 		var active = sim.seconds < sim.until
 		var recovering = sim.fighters[0].down > .18 or sim.fighters[0].rest > .1
 		if recovering:

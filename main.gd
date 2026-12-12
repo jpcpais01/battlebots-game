@@ -423,6 +423,8 @@ func _process(dt):
 		globe.position.x = -.166 * size.x / size.y * 3.59
 		globe.orient(cup, dt)
 	elif page == "fight" and !paused:
+		# Reserve the score and coach strips plus any phone safe-area inset.
+		bout.frame_margin = clampf((114. + hud.my) / hud.h, Broadcast.BASE_MARGIN, .205)
 		bout.update(dt)
 		if bout.sim.result >= 0 and voice.listening:
 			voice.stop()

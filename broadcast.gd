@@ -36,6 +36,11 @@ var stretch
 var angle = 0.
 var cut = 0.
 var style = 0
+var framing := Vector2.ZERO
+const BASE_MARGIN = .158
+var frame_margin := BASE_MARGIN
+var previous_shot := -1
+var helmets: Array[AABB] = []
 var completed = false
 var loss = []
 var wear = preload("res://damage.gd").new()
@@ -57,6 +62,7 @@ func _init(camera, audio, stage, pair, inks, match_seed):
 		var bot = Chassis.new().build(pair[i], inks[i])
 		add_child(bot)
 		bots.append(bot)
+		helmets.append(bot.shields[0].get_aabb())
 		var drive = Drive.new()
 		add_child(drive)
 		fx.append(drive)
@@ -130,6 +136,63 @@ func apply(frame, t):
 		bot.damage(data[3], data[4])
 
 
+# Measure the visible kit against the top and bottom of the broadcast
+# window. The support of a transformed box along n is its projected center
+# plus the absolute contributions of its three local half axes.
+func crown(bot, box: AABB, n: Vector3) -> float:
+	var head = bot.head.global_transform
+	var axis = head.basis.transposed() * n
+	var limit = head.origin.dot(n) + .14 * axis.length()
+	if bot.shields[0].visible:
+		limit = (head * box.get_center()).dot(n) + .5 * axis.abs().dot(box.size)
+		if bot.parts[0] == 3:
+			# The rotating aperture sweeps a disk, not a rotating square.
+			var center = bot.panels[3][0].global_position
+			var rim = .326 * Vector2(axis.x, axis.y).length() + .031 * absf(axis.z)
+			limit = maxf(limit, center.dot(n) + rim)
+	if bot.parts[1] == 1 and bot.shields[1].visible:
+		for wing in bot.panels[1]:
+			var tip = wing.to_global(Vector3(.59 * signf(wing.position.x), .619, -.44))
+			limit = maxf(limit, tip.dot(n) + .012)
+	return limit
+
+
+func frame_fighters(dt: float, cut_now: bool):
+	# In camera space, y + slope*z <= 0 is the upper safe plane.
+	# Translate the camera up first. Only back away if the two bounds
+	# cannot fit together. Neither the focal length nor the tilt changes.
+	var up = cam.basis.y
+	var back = cam.basis.z
+	var slope = tan(deg_to_rad(cam.fov * .5)) * (1. - 2. * frame_margin)
+	var ceiling = up + back * slope
+	var floor_plane = -up + back * slope
+	var high = -INF
+	var low = -INF
+	for i in 2:
+		var bot = bots[i]
+		high = maxf(high, crown(bot, helmets[i], ceiling))
+		low = maxf(low, bot.hips.global_position.dot(floor_plane) + .14)
+		for limb in bot.limbs:
+			if limb[5].visible:
+				var boot = limb[5].global_transform
+				var toe = boot * Vector3(0, -.124, .27)
+				var heel = boot * Vector3(0, -.124, -.145)
+				low = maxf(low, maxf(toe.dot(floor_plane), heel.dot(floor_plane)))
+	high -= cam.position.dot(ceiling)
+	low -= cam.position.dot(floor_plane)
+	var lift = clampf((high - low) * .5, minf(0., -low), maxf(0., high))
+	var retreat = maxf(0., (high + low) * .5 / slope)
+	# Release spare room slowly between strikes. Start a new shot already
+	# framed, including when replay is skipped.
+	var speed = 15. if retreat > framing.y else 2.4
+	var weight = 1. if cut_now else 1. - exp(-dt * speed)
+	framing.y = lerpf(framing.y, retreat, weight)
+	var remaining = maxf(high - framing.x, low + framing.x) - slope * framing.y
+	var follow = 16. if remaining > 0. else 3.
+	framing.x = lerpf(framing.x, lift, 1. if cut_now else 1. - exp(-dt * follow))
+	cam.position += up * framing.x + back * framing.y
+
+
 func camera(dt):
 	var mid = (bots[0].position + bots[1].position) * .5
 	var diff = bots[1].position - bots[0].position
@@ -167,14 +230,17 @@ func camera(dt):
 		h = 2.38
 		angle = bots[1 - sim.result].rotation.y - 1.85
 	if exiting <= 0:
-		# Reserve space above the tallest helmet for the score strip.
-		# Use static kit dimensions so individual punches never pump the lens.
+		# Establish the base distance before accounting for the posed kit.
 		radius *= maxf(1., maxf(bots[0].scale.y, bots[1].scale.y) * .995)
 		radius += .19 if slow < 0 else .13
 	cam.fov = 36.
 	cam.position = mid + Vector3(sin(angle) * radius, h, cos(angle) * radius)
 	var aim = mid + Vector3.UP * (1.31 if exiting == 0 else 1.04)
 	cam.look_at(aim + Vector3.UP * shake * sin(elapsed * 131.))
+	if exiting <= 0. and delay <= 0.:
+		var shot = 4 if slow >= 0. else style
+		frame_fighters(dt, shot != previous_shot)
+		previous_shot = shot
 	# Keep the arena reaction on the same recorded tick as the robots.
 	var crowd_clock = render_time - delay
 	if exiting > 0.:
