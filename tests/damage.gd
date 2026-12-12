@@ -91,6 +91,7 @@ func run():
 	game.audio.enabled = false
 	for maker in 4:
 		game.parts = [maker, maker, maker, maker, maker, maker]
+		game.skins.equipped = [0, 3, 8, 12][maker]
 		game.start("quick")
 		b = game.bout
 		fighter = b.sim.fighters[0]
@@ -102,7 +103,11 @@ func run():
 		fighter.energy = 44.
 		var first = hit(15, 46., .1)
 		assert(first.node.get_parent() == bot.limbs[1][1] and first.tear == null)
-		assert(first.material != bot.Forge.alloy and first.node.material_override == first.material)
+		assert(first.material != bot.finish_material and first.node.material_override == first.material)
+		if bot.skin_id:
+			var tile = game.skins.coating(bot.skin_id)
+			assert(first.material.get_shader_parameter("wrap_tile") == tile)
+			assert(bot.finish_material != b.bots[1].finish_material)
 		var early = b.sim.frame()
 		assert(is_equal_approx(game.hud.part_ratios(0)[3], 46. / fighter.durability[3]))
 		assert(game.hud.part_ratios(1)[3] == 1.)
@@ -128,7 +133,7 @@ func run():
 		assert(game.hud.part_ratios(0)[3] == 1. and b.display[0][4][3] == -1)
 		assert(b.display[0][6] == 155. and b.display[0][7] == 100.)
 		assert(b.wear.cursor == 0 and b.wear.active.is_empty() and !broken.tear.visible)
-		assert(!b.wear.debris[0].node.visible and first.node.material_override == bot.Forge.alloy)
+		assert(!b.wear.debris[0].node.visible and first.node.material_override == bot.finish_material)
 		assert(bot.limbs[1][0].visible)
 		b.apply(early, .1)
 		assert(first.node.material_override == first.material and !second.tear.visible)

@@ -55,10 +55,9 @@ func test():
 	game.action("claim")
 	var prize = book.selected
 	assert(book.remaining() == 11 and book.price() == 250 and game.coins == 1200)
-	assert(book.has(prize) and book.equipped == 0 and book.reveal > 0.)
+	assert(book.has(prize) and book.equipped == prize and book.reveal > 0.)
 	assert(cfg.load("user://career.cfg") == OK)
 	assert(cfg.get_value("skins", "owned") == book.owned)
-	game.action("finish")
 	game.queue_free()
 	await process_frame
 	open()
@@ -89,6 +88,7 @@ func test():
 		game.action("claim")
 		game.action("claim")
 		assert(game.coins == (left - 1) * 250 and book.remaining() == left - 1)
+		assert(book.equipped == prize)
 		assert((old ^ book.owned) == (1 << (book.selected - 1)))
 	assert(book.owned == book.ALL and book.pick() == 0)
 	game.action("case")

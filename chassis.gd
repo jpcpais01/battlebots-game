@@ -7,6 +7,7 @@ const SkinBook = preload("res://skin_book.gd")
 var paint
 var base_paint
 var skin_id := 0
+var finish_material: ShaderMaterial
 var fine: bool
 var parts
 var stats
@@ -58,21 +59,30 @@ func build(spec, ink, detailed := true):
 		for q in [-1, 1]:
 			piston.rod(Vector3(.052 * q, 0, 0), Vector3(.052 * q, 0, 1), .03, "a4b7c8", 8)
 		shafts.append(piston.finish(pieces[2]))
+	finish_material = Forge.alloy
 	pose({}, 0.)
 	return self
 
 
-# Per-instance uniforms stay on the original batched meshes, including
-# duplicate assemblies after a break and replacement materials on replay.
+# One material per wrapped bot, shared by every armored assembly. On
+# mobile GLES this avoids allocating an instance-uniform slot for every
+# moving panel, including unwrapped opponents and detached parts.
 func apply_skin(id: int):
 	if id == skin_id:
 		return
 	skin_id = id
 	paint = base_paint if !id else SkinBook.INKS[id]
-	var coating = SkinBook.coating(id)
-	for mesh in find_children("*", "MeshInstance3D", true, false):
-		if mesh.material_override == Forge.alloy:
-			mesh.set_instance_shader_parameter(&"wrap_tile", coating)
+	var previous = finish_material
+	if id:
+		if previous == Forge.alloy:
+			finish_material = Forge.alloy.duplicate()
+		finish_material.set_shader_parameter("wrap_tile", SkinBook.coating(id))
+	else:
+		finish_material = Forge.alloy
+	if previous != finish_material:
+		for mesh in find_children("*", "MeshInstance3D", true, false):
+			if mesh.material_override == previous:
+				mesh.material_override = finish_material
 
 
 func link(obj, begin, end):

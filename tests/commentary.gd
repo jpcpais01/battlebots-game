@@ -30,7 +30,7 @@ func test():
 	mix.set_process(false)
 	var desk = mix.booth
 	desk.random.seed = 83
-	if desk.voices.size() != 72:
+	if desk.voices.size() != 160:
 		printerr("Incomplete voice bank: ", desk.voices.size())
 		quit(1)
 		return
@@ -42,6 +42,7 @@ func test():
 		assert(stream.get_length() > .15 and stream.get_length() < 5.)
 	check_controls(game)
 	check_priority(desk)
+	check_reactions(desk)
 	check_matches(desk, roles)
 	mix.enabled = false
 	await process_frame
@@ -124,7 +125,69 @@ func check_priority(desk):
 	assert(desk.last_line == "flawless")
 
 
+func check_reactions(desk):
+	var player = ClockPlayer.new()
+	desk.reset()
+	desk.recent.clear()
+	var sim = Bout.new([Spec.standard, Spec.standard], 37)
+	sim.clock = 4.
+	var block = ["hit", 0, "BLOCK", 3, 1., false, Vector3.ZERO, -1, 0., "Jab"]
+	var cross = ["hit", 0, "CROSS", 1, 12., false, Vector3.ZERO, -1, 0., "Cross"]
+	desk.contact(sim, block, true)
+	desk.contact(sim, block, true)
+	desk.contact(sim, cross, true)
+	assert(desk.pending.key in desk.SHOCK)
+	desk.advance(.45, player)
+	assert(desk.last_line == "" and desk.pending.is_empty())
+	# A fresh call can slip in just after a completed sentence. Neither
+	# the live clock nor a stalled decoder can cause two voices to overlap.
+	desk.offer(["guard0"], desk.ANALYST, 4)
+	desk.advance(.16, player)
+	desk.advance(player.stream.get_length() - .08, player)
+	desk.offer(["down2"], desk.LEAD, 10)
+	desk.advance(.09, player)
+	assert(desk.last_line == "guard0")
+	player.playing = true
+	desk.advance(.1, player)
+	assert(desk.last_line == "guard0")
+	player.playing = false
+	desk.advance(.02, player)
+	assert(desk.last_line == "down2")
+	desk.advance(6., player)
+	sim.fighters[0].hp = 100.
+	desk.observe(sim, true)
+	sim.fighters[1].hp = 90.
+	desk.observe(sim, true)
+	assert(desk.pending.key.begins_with("swing"))
+	desk.advance(.16, player)
+	assert(desk.last_line.begins_with("swing"))
+	desk.advance(5., player)
+	desk.offer(["five"], desk.ROBOT, 8)
+	desk.advance(.18, player)
+	desk.advance(4., player)
+	desk.offer(["ten"], desk.ROBOT, 8)
+	assert(desk.pending.is_empty())
+	# Exercise the expiring two-mic exchange independently of the bout RNG.
+	var answered = false
+	for i in 12:
+		desk.reset()
+		desk.recent.clear()
+		desk.offer(["pop0"], desk.LEAD, 9)
+		desk.advance(.16, player)
+		if desk.pending.is_empty():
+			continue
+		desk.advance(player.stream.get_length(), player)
+		assert(desk.last_line == "pop0")
+		desk.advance(.16, player)
+		assert(desk.last_role == desk.ANALYST and desk.last_line.begins_with("react"))
+		answered = true
+		break
+	assert(answered)
+
+
 func check_matches(desk, roles):
+	desk.bouts = 0
+	desk.recent.clear()
 	seed(2938)
 	desk.random.seed = 79
 	var player = ClockPlayer.new()
@@ -154,5 +217,6 @@ func check_matches(desk, roles):
 				break
 		assert(sim.result >= 0 and desk.terminal)
 		full += int(!desk.turns.has(0))
-	assert(full >= 8 and unique.size() >= 26)
+	assert(full >= 8 and unique.size() >= 55)
+	assert(counts[0] > counts[1] + counts[2] and counts[1] >= 10 and counts[2] >= 8)
 	print("Commentary calls ", counts, " unique ", unique.size(), " all three voices ", full, "/12")

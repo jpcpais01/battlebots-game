@@ -4,7 +4,12 @@ extends RefCounted
 const LEAD = 0
 const ANALYST = 1
 const ROBOT = 2
-const HISTORY = 12
+const HISTORY = 24
+const EXCLAMATIONS = ["pop0", "pop1", "pop2", "pop3", "pop4", "pop5", "pop6", "pop7",
+	"oh0", "oh1", "oh2", "oh3", "oh4", "oh5"]
+const SHOCK = ["shock0", "shock1", "shock2", "shock3"]
+const REPLAYS = ["slow", "slow1", "slow2", "slow3"]
+const REWINDS = ["replay", "replay1"]
 var voices = {}
 var random = RandomNumberGenerator.new()
 var recent = []
@@ -25,6 +30,11 @@ var hits = 0
 var blocks = 0
 var broken = 0
 var streak = 0
+var last_blocker = -1
+var behind = [false, false]
+var next_stat = 0.
+var next_swing = 0.
+var last_reaction = -10.
 var terminal = false
 var outro = ""
 var exit_deadline = 0.
@@ -59,6 +69,11 @@ func reset():
 	blocks = 0
 	broken = 0
 	streak = 0
+	last_blocker = -1
+	behind.fill(false)
+	next_stat = 0.
+	next_swing = 0.
+	last_reaction = -10.
 	terminal = false
 	exit_deadline = 0.
 	outro = ""
@@ -81,13 +96,19 @@ func silence():
 # A single expiring slot keeps descriptions tied to the action. The best
 # candidate can displace an unsaid line, never overlap or cut off speech.
 func offer(keys, role, rank, lifetime = 1.24, delay = .14):
-	if maxf(time + delay, free_at) > time + lifetime:
+	# Urgent calls may use the breathing room after a read, never the read itself.
+	if role == ROBOT and time < next_stat and !terminal:
+		return
+	var ready = minf(free_at, speaking_to + .09) if rank >= 9 else free_at
+	if maxf(time + delay, ready) > time + lifetime:
 		return
 	var priority = rank
-	if role == last_role and rank < 10:
-		priority -= 3
-	if turns[role] == 0 and rank < 10:
-		priority += 2
+	if role == last_role and rank < 9:
+		priority -= 1 if role == LEAD else 3
+	if turns[role] == 0 and rank < 9:
+		priority = mini(8, priority + 2)
+	if role == ANALYST and last_role == LEAD and rank < 8:
+		priority = mini(8, priority + 3)
 	if !pending.is_empty() and pending.until >= time and priority < pending.priority:
 		return
 	var start = random.randi_range(0, keys.size() - 1)
@@ -95,7 +116,10 @@ func offer(keys, role, rank, lifetime = 1.24, delay = .14):
 		var key = keys[(i + start) % keys.size()]
 		if !voices.has(key) or used.has(key) or key in recent or key == opener or key == finisher:
 			continue
-		pending = {"key": key, "role": role, "priority": priority, "until": time + lifetime, "at": time + delay}
+		pending = {
+			"key": key, "role": role, "priority": priority,
+			"until": time + lifetime, "at": maxf(time + delay, ready)
+		}
 		return
 
 
@@ -114,25 +138,33 @@ func observe(sim, enabled):
 		if sim.cause == "DECISION":
 			offer(["decision"], LEAD, 20, 3.7)
 		else:
-			offer(["ko0", "ko1", "ko2", "ko3"], LEAD, 20, 3.7)
+			offer(["ko0", "ko1", "ko2", "ko3", "ko4", "ko5", "ko6", "ko7"], LEAD, 20, 3.7)
 		if sim.fighters[sim.result].hp == 155.:
 			outro = "flawless"
 		elif sim.seconds < 15.:
 			outro = "short"
 		elif turns[ROBOT] < 2:
-			outro = "end"
+			outro = ["end", "end1", "end2"][random.randi_range(0, 2)]
 		return
 	# Some bouts open on the bell alone so a fast first hit can be called.
 	if enabled and sim.clock <= .02 and bouts % 3 != 0:
-		offer(["open0", "open1", "open2", "open3"], LEAD, 2, .5, .04)
+		offer(["open0", "open1", "open2", "open3", "open4"], LEAD, 2, .5, .04)
 	for event in sim.events:
 		if event[0] == "hit":
 			contact(sim, event, enabled)
 	for i in 2:
 		var down = sim.fighters[i].down
 		if enabled and prior_down[i] >= .05 and down < .05:
-			offer(["recovery"], ANALYST, 5, .67)
+			offer(["rise0", "rise1", "rise2"], LEAD, 6, .62)
+			offer(["recovery", "recover1", "recover2"], ANALYST, 6, .67)
 		prior_down[i] = down
+		var gap = sim.fighters[i].hp - sim.fighters[1 - i].hp
+		if gap <= -14.:
+			behind[i] = true
+		elif gap > 0. and behind[i]:
+			behind[i] = false
+			if enabled and time >= next_swing:
+				offer(["swing0", "swing1", "swing2"], LEAD, 9, 1.16)
 	if !enabled or time < next_read or time < free_at - .46:
 		return
 	next_read = time + random.randf_range(1.7, 2.7)
@@ -142,17 +174,19 @@ func observe(sim, enabled):
 	# deliberately shorter than calls about durable milestones.
 	var low = minf(a.hp, b.hp)
 	if low < 31.:
-		offer(["critical"], ROBOT, 6, .6)
+		if !used.has("critical") and !used.has("critical1"):
+			offer(["critical", "critical1"], ROBOT, 6, .6)
+		offer(["danger0", "danger1", "danger2"], LEAD, 5, .6)
 	elif maxf(a.hp, b.hp) < 77.5:
 		offer(["both"], ROBOT, 6, .6)
-	elif low < 77.5:
-		offer(["half"], ROBOT, 5, .6)
+	elif low < 77.5 and !used.has("half") and !used.has("half1"):
+		offer(["half", "half1"], ROBOT, 5, .6)
 	elif low < 130. and absf(a.hp - b.hp) < 5.:
 		offer(["close"], ROBOT, 4, .45)
 	if minf(a.energy, b.energy) < 21.:
 		offer(["low_power"], ANALYST, 5, .42)
 	if maxf(a.pos.length(), b.pos.length()) >= 3.:
-		offer(["pressure"], ANALYST, 4, .46)
+		offer(["pressure", "pressure1"], ANALYST, 4, .46)
 	if sim.seconds < 10.:
 		if a.mass == b.mass:
 			offer(["equal"], ROBOT, 3, 1.)
@@ -179,67 +213,91 @@ func contact(sim, e, enabled):
 	var separated = broken > previous
 	if separated and enabled:
 		if broken == 1:
-			offer(["part"], ROBOT, 7, 1.45)
+			offer(["part", "part1"], ROBOT, 7, 1.45)
 		elif broken == 2:
 			offer(["parts"], ROBOT, 7, 1.45)
 		var specific = ["", "", "", "arm", "fist", "leg"][zone]
-		if specific:
-			offer([specific], LEAD, 9, 1.44)
-		offer(["broken0", "broken1"], LEAD, 7, 1.35)
+		if specific and random.randf() < .62:
+			offer([specific, specific + "1"], LEAD, 12, 1.44, .09)
+		offer(["broken0", "broken1", "broken2", "broken3"], LEAD, 11, 1.35, .09)
+		if zone == 5:
+			offer(["leg2"], ANALYST, 7, 1.6)
 	if tag == "BLOCK":
 		blocks += 1
-		streak += 1
+		var defender = 1 - e[1]
+		streak = streak + 1 if last_blocker == defender else 1
+		last_blocker = defender
 		if enabled:
-			offer(["guard0", "guard1"], ANALYST, 4)
 			if streak >= 2:
-				offer(["block_run"], ANALYST, 6)
+				offer(["block_run", "block2"], ANALYST, 6, .83)
+			elif random.randf() < .43:
+				offer(["guard0", "guard1", "guard2", "guard3"], ANALYST, 4, .71)
 			if blocks == 3:
-				offer(["blocks"], ROBOT, 8, 1.7)
+				offer(["blocks", "blocks1"], ROBOT, 8, 1.5)
 			if move == "Arc Flash":
 				offer(["arc"], ANALYST, 7)
 		return
+	var breakthrough = streak >= 2 and last_blocker == 1 - e[1]
 	streak = 0
 	if tag == "CLASH":
 		if enabled:
-			offer(["clash"], LEAD, 5, .83)
+			offer(["clash", "clash1"], LEAD, 6, .63, .08)
 		return
 	if move not in sim.GRABS:
 		hits += 1
 		if enabled and hits in [5, 10, 20]:
-			var key = {5: "five", 10: "ten", 20: "twenty"}[hits]
-			offer([key], ROBOT, 8, 1.2)
+			var keys = {5: ["five", "five1"], 10: ["ten", "ten1"], 20: ["twenty"]}[hits]
+			offer(keys, ROBOT, 8, 1.2)
 	if !enabled:
 		return
 	if move == "Clinch":
-		offer(["grip"], ANALYST, 6, .72)
+		offer(["grip", "grip1"], ANALYST, 6, .72)
 	elif move == "Throw":
-		offer(["throw0", "throw1"], LEAD, 10, 1.08)
+		offer(["throw0", "throw1", "throw2"], LEAD, 10, 1.08, .08)
+		offer(["throw3"], ANALYST, 7, 1.35)
 	elif e[5]:
-		offer(["down0", "down1", "down2"], LEAD, 10, 1.46)
+		offer(["down0", "down1", "down2", "down3", "down4", "down5"], LEAD, 10, 1.23, .07)
 	elif e[7] >= 0:
-		offer(["drive" + str(e[7])], LEAD, 8, 1.)
+		offer(["drive" + str(e[7])], LEAD, 9, .88, .08)
 	elif tag == "COUNTER":
-		offer(["counter0", "counter1"], LEAD, 5)
-		offer(["counter2"], ANALYST, 5)
-	elif move in sim.KICKS:
-		offer(["low" if move == "Low kick" else "kick"], ANALYST, 5)
-	elif zone == 0 and e[4] >= 10.:
-		offer(["head0", "head1"], LEAD, 6)
-		offer(["head2"], ANALYST, 5)
-	if e[5] and target.knocks == 2:
-		offer(["second"], ROBOT, 12, 1.6)
-	if striker.chain == 2 and move in sim.PUNCHES:
-		offer(["chain0", "chain1"], LEAD, 6)
+		offer(["counter0", "counter1", "counter3", "counter4"], LEAD, 7, .74, .08)
+		offer(["counter2", "counter5"], ANALYST, 5, .93)
+	elif move == "Low kick":
+		offer(["low", "low1"], ANALYST, 5, .94)
+	elif move == "High kick":
+		offer(["kick0", "kick1"], LEAD, 6, .75, .08)
+		offer(["kick"], ANALYST, 5)
+	elif zone == 0 and e[4] >= 9.:
+		offer(["head0", "head1", "head3", "head4"], LEAD, 7, .72, .08)
+		offer(["head2"], ANALYST, 5, .84)
+	elif zone in [1, 2] and e[4] >= 8.:
+		offer(["body0", "body1", "body2"], LEAD, 6, .7, .08)
+		offer(["body3", "body4"] if zone == 1 else ["body3"], ANALYST, 5, .93)
+	if e[5]:
+		if target.knocks == 2:
+			offer(["second"], ROBOT, 11, 1.38)
+		offer(["ground0"], ANALYST, 6, .86)
+	if striker.chain >= 2 and move in sim.PUNCHES:
+		offer(["chain0", "chain1", "chain2", "chain3", "chain4"], LEAD, 7, .78, .09)
 	if move == "Arc Flash":
 		offer(["arc"], ANALYST, 7)
 	if move == "Quake Stomp":
 		offer(["stomp"], ANALYST, 7)
+	if move == "Rocket Knee":
+		offer(["kick2", "kick3"], LEAD, 8, .83)
 	if target.parts[zone] > 0. and target.parts[zone] < target.durability[zone] * .33:
-		offer(["split"], ANALYST, 5, .88)
+		offer(["split", "split1"], ANALYST, 5, .88)
 	if hits == 1 and move not in sim.GRABS:
-		offer(["first0", "first1", "first2"], LEAD, 4, .7)
+		offer(["first0", "first1", "first2"], LEAD, 5, .56)
 		if sim.seconds < 2. and contacts == 1:
-			offer(["fast"], ROBOT, 5, .98)
+			offer(["fast", "fast1"], ROBOT, 5, .98)
+	# Short spontaneous calls expire almost immediately. Never shout about
+	# a routine jab, a blocked hit, or an impact from several beats ago.
+	if move not in sim.GRABS and time - last_reaction > 4.:
+		if breakthrough or (e[4] >= 15. and random.randf() < .54):
+			offer(SHOCK, LEAD, 9, .42, .055)
+		elif e[4] >= 10. and random.randf() < .58:
+			offer(EXCLAMATIONS, LEAD, 9, .35, .055)
 
 
 func highlight():
@@ -247,14 +305,15 @@ func highlight():
 		return
 	if !pending.is_empty() and pending.priority < 8:
 		pending = {}
-	if random.randf() < .5:
-		offer(["replay"], ROBOT, 3, 1., .32)
+	if random.randf() < .24:
+		offer(REWINDS, ROBOT, 3, 1., .32)
 	else:
-		offer(["slow"], ANALYST, 3, 1., .33)
+		offer(REPLAYS, ANALYST, 3, 1., .33)
 
 
 func resume_live():
-	if pending.get("key", "") in ["replay", "slow"]:
+	var key = pending.get("key", "")
+	if key in REPLAYS or key in REWINDS:
 		pending = {}
 
 
@@ -275,7 +334,7 @@ func advance(dt, player):
 	if time > pending.until:
 		pending = {}
 		return
-	if time < maxf(free_at, pending.at) or player.playing:
+	if time < pending.at or player.playing:
 		return
 	var key = pending.key
 	if exit_deadline and time + voices[key].get_length() > exit_deadline:
@@ -283,10 +342,14 @@ func advance(dt, player):
 		return
 	if key.begins_with("open"):
 		opener = key
+	if key.begins_with("swing"):
+		next_swing = time + 10.
 	if key.begins_with("ko"):
 		finisher = key
 	last_role = pending.role
 	turns[last_role] += 1
+	if last_role == ROBOT:
+		next_stat = time + 13.
 	last_line = key
 	used[key] = true
 	recent.append(key)
@@ -296,4 +359,12 @@ func advance(dt, player):
 	player.stream = voices[key]
 	player.play()
 	speaking_to = time + player.stream.get_length()
-	free_at = speaking_to + random.randf_range(.62, 1.31)
+	free_at = speaking_to + random.randf_range(.88, 1.62)
+	if key in EXCLAMATIONS or key in SHOCK:
+		last_reaction = time
+		# Answer an actual live exclamation on the other mic. This is a
+		# low-priority slot so a new event can supersede it at any time.
+		if random.randf() < .72:
+			var reply_at = player.stream.get_length() + .13
+			free_at = time + reply_at
+			offer(["react0", "react1", "react2", "react3"], ANALYST, 7, reply_at + .24, reply_at)

@@ -145,7 +145,7 @@ func studio():
 			skin_reveal(hue, book.reveal)
 		surface(mid - 166, y - 28, 332, 56, DARK.lerp(hue, .22), DARK)
 		icon("check", mid - 124, y, 29, hue)
-		title("SKIN UNLOCKED", mid - 91, y, 20, WHITE, 0, 238)
+		title("SKIN EQUIPPED" if book.last_pull == book.equipped else "SKIN UNLOCKED", mid - 91, y, 20, WHITE, 0, 238)
 	else:
 		icon("rotate", mid - 82, y, 24)
 		txt("DRAG TO ROTATE", mid - 60, y, 16, WHITE, 0, 2)

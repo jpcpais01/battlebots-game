@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.7.3", "New voices at ringside", "Three new voices call the fight with 160 lines, instant reactions and more tactical analysis. Your first free skin now equips automatically. Wraps stand out more in the garage and in fights. Choose Skins to put a wrap back on after using base paint."],
 	["0.7.2", "Release history", "Tap the version on the home screen to see what changed in each build. Swipe through the full history, even offline."],
 	["0.7.1", "Longer reach in local AR", "Scan nearby ground and tilt up to place a fight up to about 10 metres away. An amber outline marks unverified ground. Check the estimated distance and make sure the ground stays level. Tracking now holds promising surface points longer."],
 	["0.7.0", "Ringside commentary and skins", "Three commentators call strikes, explain tactics and report stats over 102 sound effects and loops. Turn commentary off in Settings. All eight specials have new movement and effects. Find 12 finishes in Garage under Skins. The first case is free, then 250 credits each with no duplicates."],

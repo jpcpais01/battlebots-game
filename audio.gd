@@ -87,7 +87,7 @@ func _ready():
 	add_bus(MIX, "Master", limit)
 	booth.load_bank()
 	speaker.bus = MIX
-	speaker.volume_db = -2.
+	speaker.volume_db = -.5
 	add_child(speaker)
 	for i in 2:
 		var pan = AudioEffectPanner.new()
@@ -159,7 +159,7 @@ func _process(dt):
 	if before != duck:
 		for p in players:
 			if p.playing:
-				p.volume_db += 4.2 * (before - duck)
+				p.volume_db += 4.8 * (before - duck)
 	startup = maxf(0., startup - minf(dt, .1))
 	cheer_wait = maxf(0., cheer_wait - dt)
 	excitement = move_toward(excitement, 0., dt * .48)
@@ -214,7 +214,7 @@ func play(kind, gain = -10., pitch = 1., pan = 0., priority = 1):
 	priorities[slot] = priority
 	p.stream = clips[kind]
 	p.bus = MIX if absf(pan) < .18 else SIDES[int(pan > 0)]
-	p.volume_db = gain - 4.2 * duck
+	p.volume_db = gain - 4.8 * duck
 	p.pitch_scale = clampf(pitch, .45, 1.52)
 	p.play()
 

@@ -379,12 +379,16 @@ func open_case():
 	if !prize:
 		return
 	var previous = skins.owned
+	var prior_finish = skins.equipped
 	skins.owned |= 1 << (prize - 1)
+	if !previous:
+		skins.equipped = prize
 	coins -= cost
 	# Persist the award before revealing it. A suspended app cannot lose
 	# the prize or charge a second time when the animation resumes.
 	if save() != OK:
 		skins.owned = previous
+		skins.equipped = prior_finish
 		coins += cost
 		tell("Unable to save. Credits returned.")
 		return
@@ -542,6 +546,8 @@ func action(id):
 			save()
 			tell("Part equipped")
 		"paint":
+			if skins.equipped:
+				tell("Base paint applied. Restore in Skins.")
 			skins.equipped = 0
 			paint = idx
 			rebuild()

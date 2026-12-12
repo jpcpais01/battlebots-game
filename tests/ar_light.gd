@@ -72,6 +72,8 @@ func run():
 		var bot = Chassis.new()
 		root.add_child(bot)
 		bot.build(kit, 0)
+		if bots.is_empty():
+			bot.apply_skin(12)
 		bot.pose({"guard": .94}, .5)
 		bot.position.x = -1.32 if bots.is_empty() else 1.32
 		bot.rotation.y = -signf(bot.position.x) * .52

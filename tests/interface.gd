@@ -65,7 +65,6 @@ func test():
 		"back",
 		"case",
 		"claim",
-		"finish",
 		"back",
 		"slot/4",
 		"paint/3",
@@ -79,13 +78,13 @@ func test():
 		"back"
 	]:
 		await tap(id)
-		if id == "swatch/12" or id == "finish":
+		if id == "swatch/12" or id == "claim":
 			var book = game.skins
 			var coat = book.coating(book.selected)
 			var panels = 0
 			for mesh in game.hero.find_children("*", "MeshInstance3D", true, false):
-				if mesh.material_override == game.hero.Forge.alloy:
-					assert(mesh.get_instance_shader_parameter(&"wrap_tile") == coat)
+				if mesh.material_override == game.hero.finish_material:
+					assert(mesh.material_override.get_shader_parameter("wrap_tile") == coat)
 					panels += 1
 			assert(panels > 0)
 	assert(game.page == "home" and game.paint == 3 and game.parts[4] == 1)

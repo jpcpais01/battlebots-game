@@ -341,7 +341,7 @@ func record(bot, hit, remaining, broken, when, world):
 	var severity = clampf(.64 * grade + .46 * force, .06, 1.)
 	var radius = [.136, .248, .163, .166, .146, .184][zone]
 	radius *= (.23 + .38 * grade + .43 * force) * (1. + shear * .38)
-	var mat = Forge.alloy.duplicate()
+	var mat = bot.finish_material.duplicate()
 	mat.set_shader_parameter("dent", Vector4(point.x, point.y, point.z, radius))
 	mat.set_shader_parameter("axis_grade", Vector4(axis.x, axis.y, axis.z, severity))
 	mat.set_shader_parameter("shear", Vector4(tangent.x, tangent.y, tangent.z, shear))
@@ -409,7 +409,7 @@ func seek(t):
 				retired.visible = true
 		else:
 			active.erase(e.node)
-			e.node.material_override = Forge.alloy
+			e.node.material_override = e.source.finish_material
 	while cursor < events.size() and events[cursor].when <= t:
 		var e = events[cursor]
 		for retired in e.retired:

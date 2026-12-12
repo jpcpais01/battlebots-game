@@ -444,6 +444,10 @@ func set_light(glow, color):
 	lit = glow.w > 0.
 	Forge.alloy.set_shader_parameter("flash", glow)
 	Forge.alloy.set_shader_parameter("flash_color", color)
+	for bot in bots:
+		if bot.skin_id:
+			bot.finish_material.set_shader_parameter("flash", glow)
+			bot.finish_material.set_shader_parameter("flash_color", color)
 	venue.surface.set_shader_parameter("flash", glow)
 	venue.surface.set_shader_parameter("flash_color", color)
 	wear.illuminate(glow, color)

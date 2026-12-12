@@ -6,6 +6,12 @@ The Android build targets ARM64 phones running Android 7.0 or later with OpenGL 
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
 
+## 0.7.3 update — New voices at ringside
+
+Two new male commentators and a deeper robot call the fight. The lead reacts to heavy shots, turnarounds and broken guards. The analyst can pick up the next beat to explain a move. The robot chimes in with stats and the occasional joke. All 160 lines play offline.
+
+Your first free skin now equips immediately. To wear a skin you already own, go to **Garage → Skins**, choose it and tap **Equip Skin**. A check marks the active wrap. Later cases preview new finds without replacing your choice. Picking a paint color switches back to base paint.
+
 ## 0.7.2 update — Patch notes
 
 Tap the version number or **Patch Notes** at the bottom right of the home screen. Swipe up to see older releases or drag the scrollbar to jump through the list. The notes work offline. The back arrow and Android Back both return to the home screen.
@@ -125,7 +131,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.7.2 package uses Android version code 29 and the same signing certificate as 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.7.3 package uses Android version code 30 and the same signing certificate as 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -160,9 +166,9 @@ In a fight, listen for a motor winding up, the sweep of the strike and the sound
 
 The game ships with 102 synthesized effects and loops in `sound.bank`. To regenerate them, run `python3 tools/make_audio.py` from the project root using NumPy and SciPy. The script uses a fixed random seed, synthesized resonances, filtered noise and calculated reflections. It reads no recorded samples. The checked-in bank works without Python on the device or export machine.
 
-The 72 original English calls use speech generated with [ElevenLabs](https://elevenlabs.io). The game plays the finished recordings offline. `commentary.gd` considers actual contacts, defense, remaining health, lost parts and energy. It discards stale calls and leaves space between lines. Replay doesn't count an impact a second time.
+The 160 original English calls use speech generated with [ElevenLabs](https://elevenlabs.io). The game plays the finished recordings offline. `commentary.gd` considers actual contacts, defense, remaining health, lost parts and energy. It discards stale calls and leaves space between lines. Replay doesn't count an impact a second time.
 
-To rebuild `voice.bank` with new recordings, record a WAV or MP3 per key in `tools/commentary.json` and run `python3 tools/pack_commentary.py /path/to/recordings` with FFmpeg, NumPy and SciPy installed. Use the key as the filename stem. The tool masters the voices and adds the robot timbre and confirmation tones. Keep account details and raw takes outside the project. Verify the terms for generated voices before any commercial release.
+To rebuild `voice.bank` with new recordings, record a WAV or MP3 per key in `tools/commentary.json` and run `python3 tools/pack_commentary.py /path/to/recordings` with FFmpeg, NumPy and SciPy installed. Use the key as the filename stem. The tool masters the voices and adds the robot’s vocoder and rising cue. Keep account details and raw takes outside the project. Verify the terms for generated voices before any commercial release.
 
 ## Reading damage
 
@@ -265,7 +271,9 @@ XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/skins.g
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/career.gd
 ```
 
-Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/interface.gd` with a graphical renderer. It checks display glyphs, touch bounds, modal input and 47 touch targets through a full fight. Repeat with a new disposable save at each resolution.
+Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/interface.gd` with a graphical renderer. It checks display glyphs, touch bounds, modal input and 46 touch targets through a full fight. Repeat with a new disposable save at each resolution.
+
+Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/skin_render.gd` with GLES to compare armor pixels across all twelve swatches and verify a wrap in a frozen battle frame. Set `SKINSHOTS` to an existing folder to keep the images.
 
 For each Android update, prepend a player-facing entry to `RELEASES` in `patch_notes.gd`. The first entry supplies the home-screen version. Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/patch_notes.gd` with a graphical renderer. It checks version consistency, scrolling and closing the popup.
 

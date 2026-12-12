@@ -37,32 +37,46 @@ def decode(path):
 
 
 def robot(x, key):
-    # A pitch lift and two short modulated delays create a distinct synthetic
-    # timbre. Keep most of the dry signal so counts remain intelligible.
-    x = signal.resample_poly(x, 100, 121)
+    # A low metallic double with a dry center for consonants and numbers.
+    x = signal.resample_poly(x, 107, 100)
     n = np.arange(len(x))
     phase = n * (2*np.pi/RATE)
-    metal = x * (.72 + .10*np.cos(phase*67))
-    for delay, freq in ((.009, 1.63), (.015, 2.81)):
-        tap = n - RATE*(delay + .0013*np.sin(phase*freq))
-        metal += .17*np.interp(tap, n, x, left=0.)
-    # Small two-note telemetry cue. The pitch pattern is stable per read.
-    chirp = np.zeros(int(.084 * RATE))
-    for i, hz in enumerate((985, (1320, 1475, 1760)[sum(key.encode()) % 3])):
-        start = i*int(.034*RATE)
-        t = np.arange(int(.026*RATE))/RATE
-        chirp[start:start+len(t)] = .049*np.sin(t*np.pi*2*hz)*np.hanning(len(t))
-    return np.concatenate((chirp, metal))
+    metal = x * (.78 + .13*np.cos(phase*47))
+    for delay, freq in ((.006, 1.33), (.012, 2.21), (.018, .89)):
+        tap = n - RATE*(delay + .0007*np.sin(phase*freq))
+        metal += .16*np.interp(tap, n, x, left=0.)
+    # Follow the voice's energy in each frequency band with a synthetic
+    # carrier. Leave a parallel human channel for the consonants.
+    edges = np.geomspace(85, 9100, 27)
+    fundamental = 91 + sum(key.encode()) % 9
+    carrier = signal.sawtooth(phase*fundamental) + .55*signal.sawtooth(phase*(fundamental + 2.4))
+    synth = np.zeros_like(x)
+    envelope = signal.butter(2, 34, fs=RATE, output='sos')
+    for lo, hi in zip(edges, edges[1:]):
+        band = signal.butter(2, [lo, hi], btype='bandpass', fs=RATE, output='sos')
+        drive = signal.sosfilt(band, carrier)
+        level = signal.sosfilt(envelope, np.abs(signal.sosfilt(band, x)))
+        synth += level*drive/(np.std(drive) + .005)
+    metal = .54*metal + .58*synth*np.std(x)/max(.0001, np.std(synth))
+    # Short rising servo sound at the mic switch.
+    t = np.arange(int(.073*RATE))/RATE
+    hz = (196, 220, 247)[sum(key.encode()) % 3]
+    sweep = 2*np.pi*hz*(t + 8*t*t)
+    cue = .07*(np.sin(sweep) + .42*np.sin(sweep*2))*np.hanning(len(t))
+    return np.concatenate((cue, metal))
 
 
 def master(x, key):
     role, text = SCRIPT[key]
     if role == "robot":
         x = robot(x, key)
-    # Keep a natural breath but fit short calls between exchanges.
-    goal = .42 + len(text.split()) * (.235 if role == "lead" else .261)
-    tempo = np.clip(len(x)/(RATE*goal), 1.02, 1.22 if role == "lead" else 1.16)
-    high = {"robot": 153, "lead": 88, "analyst": 103}[role]
+    # Leave space for breaths and stress, especially on the analyst mic.
+    goal = .45 + len(text.split()) * (.265 if role == "lead" else .306)
+    limit = {"lead": 1.12, "analyst": 1.055, "robot": 1.13}[role]
+    tempo = np.clip(len(x)/(RATE*goal), 1., limit)
+    if key == "short":
+        tempo = max(tempo, len(x)/(RATE*2.85))  # Fit the 3.19 second evacuation window.
+    high = {"robot": 72, "lead": 84, "analyst": 78}[role]
     x[:160] *= np.linspace(0, 1, 160)
     x[-480:] *= np.linspace(1, 0, 480)
     filters = [
