@@ -257,11 +257,9 @@ func close_ar():
 	ar_tracking = false
 	cam.set_perspective(36., .05, 4000.)
 	bout.visible = true
-	bout.tracked_camera = false
-	bout.referee.visible = true
 	arena.visible = true
 	lighting.visible = true
-	bout.camera(0.)
+	bout.return_to_arena()
 
 
 func switch_to_arena():
@@ -551,8 +549,8 @@ func _process(dt):
 	if garage.visible:
 		lighting.redraw(cam, [hero], true, scale_3d < 1.)
 	elif ar and bout.visible:
-		lighting.redraw(cam, bout.bots, false, scale_3d < 1., null, ar.illumination)
+		lighting.redraw(cam, bout.bots, false, scale_3d < 1., null, ar.illumination, bout.stretch)
 	elif arena.visible and bout and !paused:
-		lighting.redraw(cam, bout.bots, false, scale_3d < 1., bout.referee)
+		lighting.redraw(cam, bout.bots, false, scale_3d < 1., bout.referee, null, bout.stretch)
 	if redraw:
 		hud.queue_redraw()

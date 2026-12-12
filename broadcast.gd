@@ -16,7 +16,8 @@ var sim
 var cam
 var sound
 var elapsed = 0.
-var delay = 1.84
+const WALKOUT = 1.84
+var delay = WALKOUT
 var flash = Vector4.ZERO
 var exiting = 0.
 var accumulator = 0.
@@ -37,6 +38,8 @@ var replay_lift := 0.
 var replay_cooldown = 5.
 var replay_delay = -1.
 var stretch
+var pickup: Vector3
+var destination: Vector3
 var angle = 0.
 var cut = 0.
 var style = 0
@@ -124,11 +127,12 @@ func react(event):
 	var bot = bots[i]
 	bot.position = a.pos + Vector3.UP * a.air
 	bot.rotation.y = a.yaw
-	bot.pose(a.pose, elapsed)
+	bot.pose(a.pose, WALKOUT + sim.clock)
 	wear.record(bot, event, a.parts[zone], broken, sim.clock, self)
-	if (large and replay_cooldown <= 0 or sim.result != -1) and replay_delay < 0:
-		# Include the actual landing and its recorded sound on the replay.
-		replay_delay = a.fall_span + .17 if event[5] else .35
+	# A second hit can finish the bout while an earlier replay is pending.
+	# Never cut that final fall short, even on a fast combination.
+	if sim.result != -1 or (large and replay_cooldown <= 0 and replay_delay < 0):
+		replay_delay = maxf(replay_delay, a.fall_span + .21 if event[5] else .35)
 
 
 func apply(frame, t):
@@ -255,6 +259,25 @@ func replay_cost(side: float) -> float:
 	return cost
 
 
+func select_replay_angle():
+	var left = replay_cost(-1.)
+	var right = replay_cost(1.)
+	replay_side = 1. if right < left else -1.
+	replay_lift = 1.12 * smoothstep(.1, 2.45, minf(left, right))
+
+
+func return_to_arena():
+	tracked_camera = false
+	referee.visible = true
+	if slow >= 0.:
+		select_replay_angle()
+	camera(0.)
+	if exiting > 0.:
+		referee.escort(exiting, bots[1 - sim.result], cam)
+	elif history.is_empty():
+		referee.introduce(delay, cam)
+
+
 func can_cut() -> bool:
 	# Keep the release, contact and first beat of recoil in the same shot.
 	for i in 2:
@@ -294,17 +317,19 @@ func camera(dt):
 		h = lerpf(1.96, 1.57, replay_width) + replay_lift
 		radius = 5.87
 	if exiting > 0:
-		mid = bots[1 - sim.result].position
-		radius = 5.42
-		h = 2.38
-		angle = bots[1 - sim.result].rotation.y - 1.85
+		var patient = bots[1 - sim.result]
+		mid = patient.position
+		radius = 5.46 * maxf(1., patient.scale.y)
+		var sweep = smoothstep(0., 3.37, exiting)
+		h = lerpf(2.84, 2.22, sweep)
+		angle = patient.rotation.y + (2 * patient.salute_side() - 1) * lerpf(1.47, 1.07, sweep)
 	if exiting <= 0:
 		# Establish the base distance before accounting for the posed kit.
 		radius *= maxf(1., maxf(bots[0].scale.y, bots[1].scale.y) * .995)
 		radius += .19 if slow < 0 else .13
 	cam.fov = 36.
 	cam.position = mid + Vector3(sin(angle) * radius, h, cos(angle) * radius)
-	var aim = mid + Vector3.UP * (1.31 if exiting == 0 else 1.04)
+	var aim = mid + Vector3.UP * (1.31 if exiting == 0 else .87)
 	# One short impulse and a smaller settling motion. The previous free
 	# running oscillator aliased at 30 Hz and could reverse on contact.
 	var u = (render_time - last_impact) / .16
@@ -323,44 +348,67 @@ func camera(dt):
 	venue.sight(cam, stand_response, crowd_clock)
 
 
+func build_carrier(bot):
+	var f = Forge.new(-1, fine)
+	# Recessed carbon bed, segmented pads and a pair of illuminated rails.
+	# Pods, skids and trim share the bed's one rigid surface.
+	f.box(Vector3.ZERO, Vector3(1.48, .163, 2.98), "18283a", .06)
+	for j in range(-2, 3):
+		f.box(Vector3(0, .091, j * .558), Vector3(1.38, .074, .546), "718697", .031)
+	for s in [-1, 1]:
+		f.box(Vector3(.728 * s, .027, 0), Vector3(.057, .109, 2.51), "587491", .016)
+		f.box(Vector3(.76 * s, .045, 0), Vector3(.014, .022, 2.39), "50edff", 0., Vector3.ZERO, 1., true)
+		for j in [-1, 1]:
+			var mount = Vector3(.566 * s, -.071, j * 1.11)
+			var y = Vector3.DOWN
+			f.rod(mount, mount + y * .065, .188, "536a7d", 12, false, .218)
+			f.rod(mount + y * .065, mount + y * .152, .218, "142133", 12, false, .165)
+			f.rod(mount + y * .136, mount + y * .168, .18, "53faff", 12, true, .153)
+			if fine:
+				for k in 3:
+					f.box(Vector3(.762 * s, -.006, j * (.84 + .084 * k)),
+						Vector3(.018, .06, .041), "ff8931", 0., Vector3(.31 * j, 0, 0))
+	stretch = f.finish(self)
+	stretch.rotation.y = bot.rotation.y
+	stretch.scale = bot.scale
+	for s in [-1, 1]:
+		Hall.mist(stretch, Vector3(0, -.24, s * 1.11), "46ffffae", 1.38, .43)
+
+
 func stretcher(dt):
 	var bot = bots[1 - sim.result]
 	if !stretch:
-		var f = Forge.new(-1, fine)
-		f.box(Vector3.ZERO, Vector3(1.42, .19, 2.93), "233242", .087)
-		f.box(Vector3(0, .1, 0), Vector3(1.27, .09, 2.82), "dce5ef", .039)
-		for s in [-1, 1]:
-			f.box(Vector3(.702 * s, 0, 0), Vector3(.039, .071, 2.69), "53faff", 0, Vector3.ZERO, 1, true)
-			for j in [-1, 1]:
-				f.rod(Vector3(s * .53, -.193, j), Vector3(s * .53, 0, j), .207, "0d1a26")
-				f.rod(Vector3(s * .53, -.224, j), Vector3(s * .53, -.194, j), .157, "6cffff", 12, true)
-		stretch = f.finish(self)
-		stretch.rotation.y = bot.rotation.y
-		for s in [-1, 1]:
-			Hall.mist(stretch, Vector3(0, -.29, s), "46ffffae", 1.3, .57)
+		build_carrier(bot)
+		pickup = bot.position
+		# Steer towards the middle when the knockout leaves the stretcher
+		# near the fence. In AR the load must stay inside the anchor area.
+		var forward = bot.basis.z.normalized()
+		destination = (pickup + forward * 2.52).limit_length(2.64)
+		if pickup.distance_to(destination) < 1.36:
+			destination = pickup.move_toward(Vector3.ZERO, 2.32)
 		sound.play("bell", -10., .91)
 		sound.play("lift", -12.)
-		exiting = .001
-	exiting += dt
-	var lift = smoothstep(.04, .94, exiting)
-	bot.position.y = lift * (.585 + .044 * sin(exiting * 5))
-	bot.position += bot.basis.z * dt * minf(exiting * exiting * .24, 1.8)
-	# Keep the landing pose through the replay cut, then gather the
-	# splayed limbs onto the stretcher while the platform rises.
+	var before = exiting
+	exiting = minf(3.37, exiting + dt)
+	var lift = smoothstep(.075, .98, exiting)
+	var u = clampf((exiting - .57) / 2.8, 0., 1.)
+	# Absolute time keeps travel identical through skipped frames and
+	# lets the load settle onto its suspension before forward motion.
+	bot.position = pickup.lerp(destination, u * u * (2. - u))
+	bot.position.y += lift * (.603 + .032 * sin(exiting * 4.8))
 	var carried = Bout.Rig.solve(bot.parts, {
-		"down": 1., "salute_side": bot.salute_side(), "peace": smoothstep(.76, 1.48, exiting)
-	}, elapsed)
+		"down": 1., "salute_side": bot.salute_side(), "peace": smoothstep(.79, 1.55, exiting)
+	}, sim.clock + exiting)
 	if exiting < .54:
 		Bout.Rig.mix_pose(carried, poses[1 - sim.result], 1. - smoothstep(0., .54, exiting))
-	bot.pose(carried, elapsed)
-	if exiting - dt <= 1.12 and exiting > 1.12:
+	bot.pose(carried, WALKOUT + sim.clock + exiting)
+	if before < 1.12 and exiting >= 1.12:
 		sound.play("pip_salute", -13.)
-	if exiting > 1.12:
-		bot.salute()
-	stretch.position = bot.position - Vector3.UP * .128
+	if exiting >= 1.12:
+		bot.salute(smoothstep(1.12, 1.48, exiting), exiting - 1.48)
+	stretch.position = bot.position - Vector3.UP * (.128 * bot.scale.y)
 	bots[sim.result].visible = false
-	if exiting >= 3.37:
-		completed = true
+	completed = exiting >= 3.37
 
 
 func interpolate(key, next, fraction):
@@ -410,8 +458,9 @@ func end_replay():
 	replay_cooldown = 14.
 	sound.replay = false
 	sound.stop_effects()
-	sound.play("live", -14.)
 	show_frame(history.back(), history.back(), 0.)
+	if sim.result == -1:
+		sound.play("live", -14.)
 
 
 func update(dt):
@@ -422,7 +471,7 @@ func update(dt):
 		if delay > 1.47 and delay - dt <= 1.47:
 			sound.play("pip_ready", -13.)
 		delay = maxf(0., delay - dt)
-		apply(sim.frame(), elapsed)
+		apply(sim.frame(), WALKOUT - delay)
 		if delay <= 0:
 			sound.play("bell", -6.)
 	elif slow >= 0:
@@ -433,6 +482,10 @@ func update(dt):
 			foley.replay_frame(highlight[k][2])
 		if slow >= highlight.size():
 			end_replay()
+			# Avoid a single flash of live camera between the replay
+			# and the evacuation shot. A manual skip uses the next branch.
+			if sim.result != -1:
+				stretcher(dt)
 		else:
 			var key = highlight[int(slow)]
 			var next = highlight[mini(int(slow) + 1, highlight.size() - 1)]
@@ -455,7 +508,9 @@ func update(dt):
 			foley.motion(sim)
 			var key = sim.frame()
 			var drone = referee.advance(sim, HEIGHTS[style])
-			var tick = [key, elapsed - accumulator, foley.take(), drone, cheer, flash, flash_rgb]
+			# Replay viewing time never advances a rotor or actuator. The
+			# damage trace, replay and first live pose share this same phase.
+			var tick = [key, WALKOUT + sim.clock, foley.take(), drone, cheer, flash, flash_rgb]
 			for i in 2:
 				tick.append(fx[i].record(key[i], bots[i].scale.y))
 			history.append(tick)
@@ -472,10 +527,7 @@ func update(dt):
 						closest = minf(closest, gap)
 					replay_width = smoothstep(1.10, 1.94, sqrt(closest))
 					if !tracked_camera:
-						var left = replay_cost(-1.)
-						var right = replay_cost(1.)
-						replay_side = 1. if right < left else -1.
-						replay_lift = 1.12 * smoothstep(.1, 2.45, minf(left, right))
+						select_replay_angle()
 					slow = 0.
 					sound.replay = true
 					sound.play("replay", -9., 1., 0., 3)
@@ -501,4 +553,5 @@ func update(dt):
 		if !tracked_camera:
 			referee.escort(exiting, bots[1 - sim.result], cam)
 		render_time = sim.clock + exiting
+		wear.seek(render_time)
 	impacts.render(wear, render_time, cam, sound)

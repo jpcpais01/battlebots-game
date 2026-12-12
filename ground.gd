@@ -162,7 +162,24 @@ func reflect_boot(limb, size, maker, paint, width, heel, toe, halo):
 	band(mirror(toe), mirror(toe + UP * .22 * size), width, .44 * gain, .06, cap)
 
 
-func redraw(cam, actors, showroom = false, eco = false, referee = null, room = null):
+func carrier_shadow(deck, eco):
+	# The platform takes the load off the boots. Replace the individual
+	# contact patches with its hull shadow and four pools of thruster light.
+	var at = deck.global_transform
+	var size = at.basis.x.length()
+	var a = at * Vector3(0, 0, -.99)
+	var b = at * Vector3(0, 0, .99)
+	cast(a, b, .82 * size)
+	band(a, b, .88 * size, .53 - .41 * smoothstep(.0, .58, at.origin.y), .34)
+	if !eco:
+		var gain = .38 * smoothstep(.17, .39, at.origin.y)
+		for x in [-.566, .566]:
+			for z in [-1.11, 1.11]:
+				var foot = at * Vector3(x, -.239, z)
+				band(foot, mirror(foot), .39 * size, gain, .015, Color("4fdafb"))
+
+
+func redraw(cam, actors, showroom = false, eco = false, referee = null, room = null, carrier = null):
 	slope = KEY
 	density = 1.
 	spread = .102
@@ -204,6 +221,9 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 		else:
 			second = body
 			second_ink = ink
+		if carrier:
+			carrier_shadow(carrier, eco)
+			continue
 		var down = 1. - smoothstep(.25, .74, chest.y)
 		# Keep a compact shadow under the seat until the legs lift it,
 		# even when the shoulders have already tilted upright.

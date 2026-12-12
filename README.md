@@ -2,9 +2,18 @@
 
 [**Download BattleBots 0.6.6 APK for Android**](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/heads/android/BattleBots.apk) · [All releases](https://github.com/jpcpais01/battlebots-game/releases)
 
-The 0.6.6 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+The local 0.6.7 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
+
+## 0.6.7 local Android build
+
+The GitHub download above still points to the earlier public build. The local APK is `build/BattleBots-0.6.7.apk`. Version 0.6.7 uses the same save format.
+
+- The hips drop under gravity after a knockdown. The bracing hand, knees and boots make contact at different times. Footwork carries momentum through impacts and turns.
+- Factory paint stays readable under the amber lights. Separate heel and toe shadows respond to the weight on each foot.
+- Replays follow the original contact flashes, powered trails and shock waves. Pip gives the fighters more room during the exchange.
+- The final replay cuts directly to the floating stretcher. The surviving hand or cuff raises a peace sign on the way out.
 
 ## 0.6.6 update — Compact fight HUD
 
@@ -88,7 +97,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.6.6 package uses Android version code 22 and the same signing certificate as 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The local 0.6.7 package uses Android version code 23 and the same signing certificate as 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 

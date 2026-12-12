@@ -253,6 +253,40 @@ func test():
 	assert(replay and game.page == "result" and game.fights == 1 and !game.ar)
 	assert(game.cam.projection == Camera3D.PROJECTION_PERSPECTIVE)
 	print("PASS guided scans, partial table and 3 m, FAR range, scale, reticle, parallax, tracking hold, same-fight fallback and Eco AR replay through result")
+	# Switch back mid-salute after tracking drops. The load must stay on
+	# the same clock, with no second payout or stale view of the drone.
+	game.action("home")
+	game.action("quality")
+	seed(78)
+	game.action("fight")
+	game.action("augmented")
+	staged = game.ar
+	sample_frame(AR.State.LOCKED)
+	b = game.bout
+	for i in 2100:
+		game._process(.06)
+		if b.exiting > 1.65:
+			break
+	assert(b.stretch and !b.referee.visible and game.cam.transform == eye)
+	assert(game.lighting.used > 0 and game.lighting.used <= 6)
+	var carried = b.stretch.global_transform
+	var elapsed = b.exiting
+	await snap("carry")
+	staged.state = AR.State.LOST
+	game._process(.1)
+	assert(!b.visible and b.exiting == elapsed)
+	game.action("back")
+	assert(!game.ar and !game.paused and b.visible and b.referee.visible and !b.tracked_camera)
+	assert(b.stretch.global_transform == carried and game.cam.transform != eye)
+	var escort = b.referee.global_position
+	game._process(.01)
+	assert(escort.distance_to(b.referee.global_position) < .05)
+	for i in 60:
+		game._process(.06)
+		if game.page == "result":
+			break
+	assert(game.page == "result" and game.fights == 2)
+	print("PASS tracking loss and return to the arena during evacuation")
 	game.queue_free()
 	await process_frame
 	quit()

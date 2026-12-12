@@ -33,6 +33,7 @@ func test():
 	var replay_light = false
 	var replay_cheer = false
 	var escorted = false
+	var final_replay = false
 	for i in 2000:
 		game._process(1. / 30.)
 		assert(ref.transform.is_finite())
@@ -41,6 +42,7 @@ func test():
 			assert(absf(pixel.x - root.get_visible_rect().size.x * .5) < 1.)
 			continue
 		if b.exiting > 0:
+			assert(final_replay and b.previous_shot == 4)
 			escorted = escorted or b.exiting > 1.3 and ref.visor.get_shader_parameter("smile") > .9
 			if game.page == "result":
 				break
@@ -57,7 +59,9 @@ func test():
 		assert(right.cross(Vector3.UP).dot(point - mid) < -.65)
 		saw_flinch = saw_flinch or ref.flinch > .8
 		saw_check = saw_check or ref.checking > .74
+		assert(is_equal_approx(b.history.back()[1], b.WALKOUT + b.sim.clock))
 		if b.slow >= 0:
+			final_replay = final_replay or b.sim.result >= 0
 			if replay_frames == 0:
 				var paused = ref.transform
 				game.back()
@@ -88,6 +92,64 @@ func test():
 	print(
 		"PASS referee entrance, patrol, flinch, knockdown, pause, replay, escort and unchanged fight outcome"
 	)
+	for maker in 4:
+		var low = extraction(game, maker, 30)
+		for hz in [60, 120]:
+			var high = extraction(game, maker, hz)
+			assert(high.size() == low.size())
+			for i in low.size():
+				assert(low[i].distance_to(high[i]) < .0001)
+		await process_frame
+	print("PASS terminal replay cut, wrist, cuff, visor clearance and extraction at 30/60/120 Hz")
 	game.queue_free()
 	await process_frame
 	quit()
+
+
+# Compare the same extraction at three refresh rates, including a lost
+# arm, a missing glove and a close pickup at the rail.
+func extraction(game, maker, hz):
+	game.parts = [maker, maker, maker, maker, maker, maker]
+	game.start("quick")
+	var b = game.bout
+	b.delay = 0.
+	b.sim.result = 1
+	var bot = b.bots[0]
+	var a = b.sim.fighters[0]
+	a.pos = Vector3(3.43, 0, -.54)
+	a.yaw = 1.48
+	a.pose = bot.Rig.solve(bot.parts, {"down": 1., "fall_side": -.54}, 0.)
+	if maker == 1:
+		a.broken[3] = 1
+	if maker == 2:
+		a.broken[4] = 1
+	if maker == 3:
+		a.broken[3] = 0
+		a.broken[4] = 1
+	b.apply(b.sim.frame(), 0.)
+	var side = bot.salute_side()
+	assert(side == (0 if maker in [1, 2] else 1))
+	var hand = bot.limbs[side][2]
+	var path = PackedVector3Array()
+	var last = hand.basis.z
+	var height = root.get_visible_rect().size.y
+	for i in 4 * hz:
+		b.update(1. / hz)
+		assert(b.stretch.position.is_equal_approx(bot.position - Vector3.UP * .128 * bot.scale.y))
+		# Deployment should not override the solved wrist on a single frame.
+		if b.exiting > .75:
+			assert(hand.basis.z.angle_to(last) < 11. / hz)
+		last = hand.basis.z
+		if b.exiting > 1.5:
+			var tip = bot.fingers.to_global(Vector3(.176, .42, 0))
+			var sign_pos = game.cam.unproject_position(tip)
+			var pip = game.cam.unproject_position(b.referee.global_position)
+			assert(sign_pos.y / height > .055)
+			assert(absf(pip.x - sign_pos.x) / height > .35)
+		if (i + 1) % (hz / 30) == 0 or b.completed:
+			path.append(bot.position)
+			path.append(hand.global_position)
+		if b.completed:
+			break
+	assert(b.completed and bot.position.length() < 3.)
+	return path

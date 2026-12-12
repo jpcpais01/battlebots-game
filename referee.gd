@@ -233,7 +233,8 @@ func introduce(delay, cam):
 
 
 func escort(t, bot, cam):
-	var side = cam.global_basis.x
-	position = bot.position - side * (1.29 + .15 * sin(t * 2.)) + Y * (1.31 + .096 * sin(5. * t))
+	# Leave the raised service fork clear on either surviving arm.
+	var side = cam.global_basis.x * (2 * bot.salute_side() - 1)
+	position = bot.position - side * (1.42 + .12 * sin(t * 2.)) + Y * (1.18 + .086 * sin(5. * t))
 	rotation.y = cam.rotation.y + .37
 	animate(t, -.12, -.1, 0., 0., smoothstep(.69, 1.16, t), .14)
