@@ -1,5 +1,9 @@
 # Playtest record
 
+## Version 0.2.2
+
+The fight HUD now reads from the displayed replay frame. The damage test verifies each manufacturer's starting durability, independent fighter state, partial damage, the detached side and restoration of HP, energy and slot integrity on rewind. A graphical check at 960 × 432 and 1280 × 720 covers the live and paused layouts, including a stress case with every slot damaged. Screen cutouts on physical phones still need verification.
+
 ## Version 0.2.1
 
 - The damage test injects hits into each manufacturer's six slots and checks the side, material, visible cable ends, debris and the state before and after a replay seek. It also checks the fixed batch limits of 112 luminous particles and 64 vapor or fluid instances. Eco emits fewer sparks and keeps at most 10 drifting steam puffs.

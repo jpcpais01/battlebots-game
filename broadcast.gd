@@ -39,6 +39,7 @@ var loss = []
 var wear = preload("res://damage.gd").new()
 var impacts = preload("res://damage_fx.gd").new()
 var render_time = 0.
+var display = []
 var flash_rgb = Vector3.ZERO
 
 
@@ -112,6 +113,7 @@ func react(event):
 
 
 func apply(frame, t):
+	display = frame
 	render_time = frame[0][5]
 	wear.seek(render_time)
 	for i in 2:

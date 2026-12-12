@@ -515,6 +515,141 @@ func voice_settings():
 		txt("Train all 3 to enable", x + 492, y + 529, 17, DIM, 1)
 
 
+# Atlas rectangles in 128 x 200 design units. The paired slots have two
+# regions so an actual detachment can be marked on the correct side.
+const BODY = preload("res://integrity.svg")
+const SEGMENTS = [
+	[Rect2(48, 0, 32, 27)],
+	[Rect2(35, 28, 58, 39)],
+	[Rect2(43, 68, 42, 36)],
+	[Rect2(0, 29, 33, 74), Rect2(95, 29, 33, 74)],
+	[Rect2(0, 105, 27, 24), Rect2(101, 105, 27, 24)],
+	[Rect2(27, 105, 35, 95), Rect2(66, 105, 35, 95)]
+]
+const HEALTHY = Color("c4e6f4")
+const CRITICAL = Color("ff5747")
+const HEALTH_TINT = Color("76e6d6")
+
+
+func condition_color(value):
+	if value <= .25:
+		return CRITICAL
+	if value < .55:
+		return Color("ff973b")
+	if value < .8:
+		return GOLD
+	if value < 1.:
+		return HEALTH_TINT
+	return HEALTHY
+
+
+func condition_label(value):
+	if value >= 1.:
+		return "100%"
+	if value <= 0.:
+		return "0%"
+	return "%d%%" % clampi(roundi(100. * value), 1, 99)
+
+
+func part_ratios(i):
+	var b = game.bout
+	var limits = b.sim.fighters[i].durability
+	var ratios = []
+	for j in 6:
+		ratios.append(clampf(b.display[i][3][j] / limits[j], 0., 1.))
+	return ratios
+
+
+func silhouette(center, scale1, ratios, broken, hit = null):
+	var origin = center - Vector2(64, 100) * scale1
+	var crosses = []
+	for j in 6:
+		for side in SEGMENTS[j].size():
+			var source = SEGMENTS[j][side]
+			var box = Rect2(origin + source.position * scale1, source.size * scale1)
+			var value = ratios[j]
+			var failed = broken[j] == side
+			var missing = failed or (j == 4 and broken[3] == side)
+			var tint = condition_color(value)
+			if missing:
+				tint = Color("72333c")
+				crosses.append(box.get_center())
+			elif value <= 0.:
+				tint = Color("7891a2")
+			elif hit and hit.zone == j and (j < 3 or side == hit.side):
+				var age = game.bout.render_time - hit.when
+				tint = tint.lightened(.55 * (1. - smoothstep(0., .39, age)))
+			draw_texture_rect_region(BODY, box, Rect2(source.position * 3., source.size * 3.), tint)
+			# Shade the depleted portion of the plate for a non-color cue.
+			if !missing and value > 0. and value < 1.:
+				var crop = Vector2(1., 1. - value)
+				draw_texture_rect_region(
+					BODY,
+					Rect2(box.position, box.size * crop),
+					Rect2(source.position * 3., source.size * 3. * crop),
+					tint.darkened(.56)
+				)
+	for pos in crosses:
+		var r = Vector2(6., 6.) * scale1
+		var m = Vector2(6., -6.) * scale1
+		draw_line(pos - r, pos + r, Color("ff8470"), 2.6, true)
+		draw_line(pos - m, pos + m, Color("ff8470"), 2.6, true)
+
+
+func body_status(i, top, col):
+	var b = game.bout
+	var values = b.display[i]
+	var ratios = part_ratios(i)
+	var hit = null
+	for k in range(b.wear.cursor - 1, -1, -1):
+		var e = b.wear.events[k]
+		if b.render_time - e.when > .39:
+			break
+		if e.source == b.bots[i]:
+			hit = e
+			break
+	var cx = mx + 94 if i == 0 else w - mx - 94
+	var cy = top + 85
+	panel(cx - 94, top, 188, 170, Color("06101ccc"), Color("60788b80"), 10.)
+	rect(cx - 27, top, 54, 2, col)
+	silhouette(Vector2(cx, cy), .72, ratios, values[4], hit)
+	# Only damaged plates need a readout in the live view.
+	for j in 6:
+		var amount = ratios[j]
+		if amount >= 1.:
+			continue
+		var side = [-1, 1, 1, -1, -1, 1][j]
+		var y = top + [22, 35, 81, 56, 100, 136][j]
+		var stem = [14, 22, 18, 42, 46, 24][j]
+		var tint = condition_color(amount)
+		var dy = [0, 12, -5, 0, 0, 0][j]
+		path(
+			[cx + side * stem, y + dy, cx + side * (stem + abs(dy)), y, cx + side * 51, y],
+			Color(tint, .76),
+			1.6
+		)
+		txt(condition_label(amount), cx + side * 71, y, 17, tint, 1, 2, false, .86)
+
+
+func damage_report(i, cy):
+	var b = game.bout
+	var values = b.display[i]
+	var x = mx if !i else w - mx - 263
+	var col = Color(b.bots[i].paint).lightened(.15)
+	var ratios = part_ratios(i)
+	panel(x, cy - 147, 263, 294, DARK, LINE)
+	txt(Spec.names[game.bot_name if !i else game.foe], x + 19, cy - 117, 23, col, 0, 2, true)
+	rect(x + 17, cy - 94, 229, 1, LINE)
+	silhouette(Vector2(x + 65, cy + 18), .82, ratios, values[4])
+	for j in 6:
+		var y = cy - 71 + j * 36
+		var tint = condition_color(ratios[j])
+		txt(Spec.slots[j].to_upper(), x + 127, y, 16, WHITE, 0, 1, false, .91)
+		txt(condition_label(ratios[j]), x + 245, y, 17, tint, 2, 2)
+		rect(x + 127, y + 14, 118, 3, Color("2d3b49"))
+		rect(x + 127, y + 14, 118 * ratios[j], 3, tint)
+
+
 func live():
 	var b = game.bout
 	var sim = b.sim
@@ -524,42 +659,25 @@ func live():
 	fade(0, 0, w, 166, Color("020814fa"), Color("05091000"), true)
 	fade(0, h, w, -128, Color("020611d6"), Color("05091000"), true)
 	for i in 2:
-		var s = sim.fighters[i]
+		var s = b.display[i]
 		var col = Color(b.bots[i].paint).lightened(.1)
-		var dx = w * .32
+		var dx = minf(w * .32, mid - mx - 163.)
 		var x = mid - 94 - dx if i == 0 else mid + 94
 		var label = Spec.names[game.bot_name if !i else game.foe]
 		txt(label, x if !i else x + dx, top + 14, 24, WHITE, i * 2, 2, true)
 		var stamina_x = x + dx if i == 0 else x
-		txt("HP  %d%%" % ceili(s.hp / 1.55), stamina_x, top + 16, 18, col, 2 - i * 2)
-		var hp = dx * maxf(0, s.hp / 155.)
+		txt("HP  %d%%" % ceili(s[6] / 1.55), stamina_x, top + 16, 18, col, 2 - i * 2)
+		var hp = dx * maxf(0, s[6] / 155.)
 		rect(x, top + 38, dx, 12, Color("233042"))
 		rect(x if !i else x + dx - hp, top + 38, hp, 12, col)
-		var energy = (dx - 87) * minf(1, s.energy / 100.)
+		var energy = (dx - 87) * minf(1, s[7] / 100.)
 		txt("ENERGY", stamina_x, top + 64, 16, DIM, 2 - i * 2)
 		rect(x if !i else x + 87, top + 62, dx - 87, 5, Color("263544"))
 		rect(x if !i else x + dx - energy, top + 62, energy, 5, WHITE)
-		var offset = 0.
-		for j in 6:
-			var v = s.parts[j]
-			if v < 17:
-				var dx1 = [64, 74, 65, 66, 67, 62][j]
-				rect(x + offset, top + 78, dx1, 26, DARK)
-				var badge = Spec.slots[j].to_upper()
-				txt(
-					badge + (" ×" if v <= 0 else " !"),
-					x + offset + dx1 * .5,
-					top + 90,
-					17,
-					Color("ff704a") if v <= 0 else GOLD,
-					1,
-					1,
-					false,
-					.86
-				)
-				offset += dx1 + 3
+		if !game.paused:
+			body_status(i, top + 93, col)
 	panel(mid - 74, top, 148, 69, DARK)
-	var remain = ceili(90. - sim.seconds)
+	var remain = ceili(90. - minf(b.render_time, sim.seconds))
 	txt("%d:%02d" % [remain / 60, remain % 60], mid, top + 23, 26, WHITE, 1, 2, true)
 	txt(
 		"1 V 1" if game.match_type == "quick" else "BOUT " + str(game.round_no + 1), mid, top + 52, 16, DIM, 1
@@ -623,16 +741,10 @@ func live():
 		regions.clear()
 		rect(0, 0, w, h, Color("020711d7"))
 		txt("PAUSED", mid, h * .5 - 184, 39, WHITE, 1, 2, true)
-		txt(
-			"Your bot fights on its own. Calls guide its choices for 5 seconds.",
-			mid,
-			h * .5 - 111,
-			19,
-			WHITE,
-			1,
-			0
-		)
-		txt("!   Damaged part", mid - 112, h * .5 - 70, 17, GOLD, 1)
+		txt("Coach calls guide your bot for 5 seconds.", mid, h * .5 - 111, 19, WHITE, 1, 0)
+		for i in 2:
+			damage_report(i, h * .5)
+		txt("%   Integrity left", mid - 112, h * .5 - 70, 17, GOLD, 1)
 		txt("×   Broken part", mid + 112, h * .5 - 70, 17, Color("ff704a"), 1)
 		button("back", "RESUME", mid - 146, h * .5 - 42, 292, 69, true)
 		button("home", "LEAVE FIGHT", mid - 146, h * .5 + 46, 292, 69)

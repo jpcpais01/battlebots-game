@@ -15,6 +15,10 @@ const cups = ["Atlantic Cup", "Metro Classic", "Pacific Cup", "Cape Masters", "W
 const standard = [0, 0, 0, 0, 0, 0]
 
 
+static func part_health(slot, maker):
+	return [65., 82., 57., 60., 58., 61.][slot] * [1., .89, 1.27, .95][maker]
+
+
 static func price(i, j):
 	return 150 + i * 35 + j * 45
 

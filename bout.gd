@@ -40,9 +40,9 @@ func _init(pair, game_seed):
 	for i in 2:
 		var kit = pair[i]
 		var stats = Spec.stats(kit)
-		var hp = [65., 82., 57., 60., 58., 61.]
+		var hp = []
 		for j in 6:
-			hp[j] *= [1., .89, 1.27, .95][kit[j]]
+			hp.append(Spec.part_health(j, kit[j]))
 		var a = {
 			"kit": kit.duplicate(),
 			"stats": stats,
@@ -59,6 +59,7 @@ func _init(pair, game_seed):
 			"hp": 155.,
 			"energy": 100.,
 			"parts": hp,
+			"durability": hp.duplicate(),
 			"state": "Step",
 			"clock": 0.,
 			"duration": rand.randf_range(.43, .64),
@@ -659,5 +660,16 @@ func tick(dt):
 func frame():
 	var out = []
 	for a in fighters:
-		out.append([a.pos + Y * a.air, a.yaw, a.pose, a.parts.duplicate(), a.broken.duplicate(), clock])
+		out.append(
+			[
+				a.pos + Y * a.air,
+				a.yaw,
+				a.pose,
+				a.parts.duplicate(),
+				a.broken.duplicate(),
+				clock,
+				a.hp,
+				a.energy
+			]
+		)
 	return out

@@ -2,7 +2,7 @@
 
 [Previous Android APK (0.1.0)](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.1.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.1.0)
 
-Version 0.2.1 targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+Version 0.2.2 targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the release template and a local test signing identity. It has not been submitted to a store.
 
@@ -10,12 +10,16 @@ An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a 
 
 - **Garage** — Select a slot and fit a part, tap a paint swatch or drag the model to rotate it. The pencil beside the bot name cycles through callsigns. Six slots and four manufacturers give 4,096 equipment combinations before paint.
 - **Parts Shop** — Preview the model and rating differences before buying. Forge emphasizes power, Kite speed, Bastion armor and Vector reach. Parts also change height and mass. In Settings, **Unlock all parts** lets you experiment for free. Turning it off replaces unowned components with stock components.
-- **Quick Fight** — Your current bot meets a randomly assembled opponent. The colored bar is health. The white bar is energy. An exclamation mark identifies a damaged part and a cross identifies a broken one. The opponent can lose armor without losing the underlying frame.
+- **Quick Fight** — Your current bot meets a randomly assembled opponent. The colored bar is health. The white bar is energy. The robot diagram on each side shows that fighter’s remaining part integrity. The opponent can lose armor without losing the underlying frame.
 - **Coaching** — Tap Attack, Defend or Target Head. Each call biases decisions for five simulation seconds. A new call replaces the previous one. Calls cannot force an animation, guarantee a hit or interrupt a knockdown. Pause explains the damage key.
 - **World Tour** — Select a cup from the globe or list. Win three consecutive fights in that cup to earn its title and a bonus. A loss ends that run. Other cities retain their own progress. Wins, purchases, paint, options and cup records are stored in the local career file.
 - **Voice Coach** — Optional and off by default. From Settings, train one example of each phrase and grant microphone access if prompted. Wait for the prompt before speaking. Use headphones and a quiet room. It compares patterns locally and may miss or confuse similar calls. Retrain a cue or clear all samples in the same menu. Stored features are in `user://calls.cfg`. Raw microphone audio stays in memory during processing. No cloud recognition or account is involved.
 
-## Reading damage in 0.2.1
+## Reading damage
+
+Each side of the broadcast has a body diagram. Healthy parts start pale blue. A hit briefly lights the affected region. Its fill then drops as it wears, shifting through teal, yellow and orange to red at 25% integrity. Damaged parts display their remaining percentage. A cross marks a broken or missing component.
+
+Pause for a named breakdown of all six slots on both bots. Arms, fists and legs each have a shared durability pool for the pair. The diagram marks the actual side that detached. During a replay, the diagram, health, energy and clock follow the recorded action.
 
 Small hits take the finish off the armor. Greater damage leaves dents, scorched splits and peeled-back edges with exposed cables. Struck hands, cores and heads can short out. Damaged arms, legs and chest plates can vent pressure and throw off hydraulic fluid. A broken assembly leaves an exposed socket. These effects last for the fight and follow the moving part through the replay. A new match starts with intact equipment.
 

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="600" viewBox="0 0 128 200">
+  <!-- One white atlas with shaded plate bevels. Each piece is tinted at draw time. -->
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0.35" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#a7bacb"/>
+    </linearGradient>
+    <g id="arm">
+      <path fill="url(#plate)" d="M12 38L27 31H32V51L22 57H9L7 52Z"/>
+      <path fill="#fff" d="M12 38L27 31H32V35L13 42L7 52Z"/>
+      <path fill="#99afc5" d="M12 60H24L25 68L10 73Z"/>
+      <path fill="url(#plate)" d="M6 76L22 71L26 78L23 92L19 101H4L2 96Z"/>
+      <path fill="#fff" d="M6 76L22 71L24 75L9 80L5 98L2 96Z"/>
+      <path fill="#8298ad" d="M12 82L22 79L21 83L11 86ZM11 89L21 86L20 90L10 93Z"/>
+    </g>
+    <g id="hand">
+      <path fill="url(#plate)" d="M5 106H20L26 112V122L21 127H6L2 123V111Z"/>
+      <path fill="#fff" d="M5 106H20L22 109H7L2 114V111Z"/>
+      <path fill="#788faa" d="M18 113H21V121H18ZM10 118H13V127H10Z"/>
+    </g>
+    <g id="leg">
+      <path fill="url(#plate)" d="M42 107H61L58 137L51 143H40L36 137L34 120Z"/>
+      <path fill="#fff" d="M42 107H61L60 112H44L36 128L34 120Z"/>
+      <path fill="#8196aa" d="M53 119L50 135L45 138L47 121Z"/>
+      <path fill="url(#plate)" d="M37 147H54L58 155L53 181H36L33 156Z"/>
+      <path fill="#fff" d="M37 147H54L55 151H39L36 166L33 156Z"/>
+      <path fill="#8298ae" d="M44 158H50L48 175H43Z"/>
+      <path fill="url(#plate)" d="M36 185H54L58 192V198H28V193Z"/>
+    </g>
+  </defs>
+  <path fill="url(#plate)" d="M50 7L55 2H73L78 7V19L72 25H56L50 19Z"/>
+  <path fill="#fff" d="M50 7L55 2H73L78 7Z"/>
+  <path fill="#142339" d="M52 10H76L73 15H55Z"/>
+  <path fill="#597589" d="M60 19H68V25H60Z"/>
+  <path fill="url(#plate)" d="M36 32L46 29L56 32H72L82 29L92 32V50L81 65H47L36 50Z"/>
+  <path fill="#fff" d="M36 32L46 29L56 32H72L82 29L92 32L92 37L80 34L70 38H58L48 34L36 37Z"/>
+  <path fill="#50657c" d="M36 43L63 51H65L92 43V47L65 56H63L36 47Z"/>
+  <path fill="url(#plate)" d="M48 69H80L78 85L84 96L78 102H50L44 96L50 85Z"/>
+  <path fill="#23374d" d="M55 77L64 72L73 77V86L64 91L55 86Z"/>
+  <circle cx="64" cy="81.5" r="5" fill="#fff"/>
+  <path fill="#5c748a" d="M48 93H80L82 97H46Z"/>
+  <use href="#arm"/><use href="#arm" transform="translate(128 0) scale(-1 1)"/>
+  <use href="#hand"/><use href="#hand" transform="translate(128 0) scale(-1 1)"/>
+  <use href="#leg"/><use href="#leg" transform="translate(128 0) scale(-1 1)"/>
+</svg>

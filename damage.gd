@@ -158,11 +158,7 @@ func record(bot, hit, remaining, broken, when, world):
 	var mesh = target.node
 	var point = target.point
 	var axis = target.axis
-	var grade = clampf(
-		1. - remaining / ([65., 82., 57., 60., 58., 61.][zone] * [1., .89, 1.27, .95][bot.parts[zone]]),
-		.04,
-		1.
-	)
+	var grade = clampf(1. - remaining / bot.Spec.part_health(zone, bot.parts[zone]), .04, 1.)
 	var radius = (
 		[.214, .272, .187, .178, .161, .192][zone] * (.38 + .41 * grade + .21 * minf(1., hit[4] / 14.))
 	)

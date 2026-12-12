@@ -38,10 +38,16 @@ func run():
 		fighter = b.sim.fighters[0]
 		bot = b.bots[0]
 		var clean = b.sim.frame()
+		for i in 2:
+			assert(game.hud.part_ratios(i) == [1., 1., 1., 1., 1., 1.])
+		fighter.hp = 93.
+		fighter.energy = 44.
 		var first = hit(15, 46., .1)
 		assert(first.node.get_parent() == bot.limbs[1][1] and first.tear == null)
 		assert(first.material != bot.Forge.alloy and first.node.material_override == first.material)
 		var early = b.sim.frame()
+		assert(is_equal_approx(game.hud.part_ratios(0)[3], 46. / fighter.durability[3]))
+		assert(game.hud.part_ratios(1)[3] == 1.)
 		var second = hit(15, 12., .32)
 		assert(second.tear.visible and second.grade > first.grade)
 		assert(second.material.get_shader_parameter("prior_dent").w > 0.)
@@ -52,12 +58,16 @@ func run():
 		assert(!bot.limbs[1][0].visible and bot.limbs[0][0].visible)
 		assert(b.wear.debris.size() == 1 and b.wear.debris[0][0].visible)
 		b.apply(clean, 0.)
+		assert(game.hud.part_ratios(0)[3] == 1. and b.display[0][4][3] == -1)
+		assert(b.display[0][6] == 155. and b.display[0][7] == 100.)
 		assert(b.wear.cursor == 0 and b.wear.active.is_empty() and !broken.tear.visible)
 		assert(!b.wear.debris[0][0].visible and first.node.material_override == bot.Forge.alloy)
 		assert(bot.limbs[1][0].visible)
 		b.apply(early, .1)
 		assert(first.node.material_override == first.material and !second.tear.visible)
 		b.apply(late, .51)
+		assert(game.hud.part_ratios(0)[3] == 0. and b.display[0][4][3] == 1)
+		assert(b.display[0][6] == 93. and b.display[0][7] == 44.)
 		assert(b.wear.cursor == 3 and broken.tear.visible and b.wear.debris[0][0].visible)
 		assert(!bot.limbs[1][0].visible)
 		for index in [0, 1, 2, 7, 9]:
