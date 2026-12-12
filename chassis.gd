@@ -6,6 +6,7 @@ const Rig = preload("res://rig.gd")
 const SkinBook = preload("res://skin_book.gd")
 var paint
 var base_paint
+var crest
 var skin_id := 0
 var finish_material: ShaderMaterial
 var fine: bool
@@ -70,6 +71,9 @@ func build(spec, ink, detailed := true):
 func apply_skin(id: int):
 	if id == skin_id:
 		return
+	if crest:
+		crest.free()
+		crest = null
 	skin_id = id
 	paint = base_paint if !id else SkinBook.INKS[id]
 	var previous = finish_material
@@ -77,6 +81,9 @@ func apply_skin(id: int):
 		if previous == Forge.alloy:
 			finish_material = Forge.alloy.duplicate()
 		finish_material.set_shader_parameter("wrap_tile", SkinBook.coating(id))
+		var ink = Color(paint)
+		finish_material.set_shader_parameter("wrap_light", Vector3(ink.r, ink.g, ink.b))
+		crest = preload("res://skin_crown.gd").build(shields[0], id, paint, finish_material)
 	else:
 		finish_material = Forge.alloy
 	if previous != finish_material:

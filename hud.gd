@@ -63,14 +63,14 @@ func home():
 		var length1 = 10 + i * 6
 		rect(mx + 222 + 8*i, top + 43 - length1, 5, length1, SKY if hot else WHITE)
 	button("play", "PLAY", mx, top + 83, 258, 81, true, "play")
-	for i in 3:
-		var id = ["garage", "shop", "world"][i]
+	for i in 4:
+		var id = ["garage", "shop", "skins", "world"][i]
 		var x = mx + i * 137
 		hot = hover == id or pressed == id
 		region(id, x, bottom - 58, 130, 58)
 		surface(x, bottom - 58, 130, 58, Color("17405a") if hot else Color("102538ec"), DARK)
 		icon(id, x + 24, bottom - 29, 24, SKY if hot else WHITE)
-		title(["GARAGE", "SHOP", "TOUR"][i], x + 46, bottom - 28, 17, WHITE, 0, 75)
+		title(["GARAGE", "PARTS", "SKINS", "TOUR"][i], x + 46, bottom - 28, 17, WHITE, 0, 75)
 	var y = bottom - 22
 	hot = hover == "notes" or pressed == "notes"
 	region("notes", edge - 207, y - 28, 211, 56)
@@ -116,14 +116,6 @@ func customize():
 	var shop = game.page == "shop"
 	var factory = game.factory
 	bar("PARTS SHOP" if shop else "GARAGE")
-	if !shop and !factory:
-		button("skins", "SKINS", mid - 98, my + 21, 196, 60, false, "skins", true)
-		if !game.skins.owned:
-			txt("FREE CASE", mid + 115, my + 51, 15, GOLD, 0, 2)
-		elif game.skins.equipped:
-			var skin = game.skins.equipped
-			var hue = game.skins.HUES[game.skins.RARITY[skin]]
-			txt(game.skins.LABELS[skin], mid + 115, my + 51, 15, hue, 0, 2)
 	var x = mx
 	var top = h * .5 - 230
 	var dx = 245.

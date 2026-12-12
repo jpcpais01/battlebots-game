@@ -195,6 +195,10 @@ func detach(world, bot, zone, side, when, contact, carried, outward, impulse):
 		group.add_child(copy)
 		copy.global_transform = part.global_transform
 		var meshes = [copy] if copy is MeshInstance3D else copy.get_children()
+		# Include the fitted crest in the loose helmet's rotating bounds
+		# and resting vertices without changing a fighter's hit volumes.
+		if zone == 0 and bot.crest:
+			meshes.append(copy.get_node("Crest"))
 		for item in meshes:
 			if item is MeshInstance3D and item.visible:
 				var local = item.transform if item == copy else copy.transform * item.transform

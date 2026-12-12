@@ -6,6 +6,12 @@ The Android build targets ARM64 phones running Android 7.0 or later with OpenGL 
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
 
+## 0.9.0 update — Night Market
+
+Tap **Skins** on the home screen to visit the rooftop shop. Pick any of the 20 swatches and drag the bot to see how the finish and helmet ornament fit your build. Try the ears on Lucky Cat, the horns on Red Oni or the scales on Jade Wyrm. Your equipped look stays on when you leave a preview.
+
+Tap the capsule to check the remaining designs and odds in each tier. Confirm to open it. You can skip the animation safely, as the game saves the unlock before the pod opens. The first draw equips automatically. For later draws, choose **Equip Skin** or **Collection** to keep your current look.
+
 ## 0.8.1 update — Every hit counts
 
 A clean blow to the head, chest or core can end a fight while the bot still has integrity left. Risk depends on what the strike actually hit, how hard it landed, wear at the contact point, overall condition and recent impacts. A hard follow-up is most dangerous before the bot can recover. Strikes to limbs can stagger or floor an opponent. A completed throw always puts the opponent down.
@@ -26,7 +32,7 @@ Placement instructions clear when the bots appear. The blue outline is solid ove
 
 Two new male commentators and a deeper robot call the fight. The lead reacts to heavy shots, turnarounds and broken guards. The analyst can pick up the next beat to explain a move. The robot chimes in with stats and the occasional joke. All 160 lines play offline.
 
-Your first free skin now equips immediately. To wear a skin you already own, go to **Garage → Skins**, choose it and tap **Equip Skin**. A check marks the active wrap. Later cases preview new finds without replacing your choice. Picking a paint color switches back to base paint.
+Your first free skin now equips immediately. To wear a skin you already own, go to **Home → Skins**, choose it and tap **Equip Skin**. A check marks the active wrap. Later cases preview new finds without replacing your choice. Picking a paint color switches back to base paint.
 
 ## 0.7.2 update — Patch notes
 
@@ -42,7 +48,7 @@ A direct surface hit still takes priority. The extension requires a tracked hori
 
 - Three commentators call the fight. The lead reacts to landed strikes, the analyst explains choices and openings, and a robot tracks milestones with the occasional bad joke. In Settings, turn off **Commentary** to keep just the effects and crowd. When Voice Coach is listening the commentators stay quiet to avoid triggering a call.
 - The eight powered moves have new windups, contact paths, effects and recoveries. Compare Kite’s rising Arc Flash with Bastion’s overhead Pile Driver, or Forge’s Rocket Knee with Vector’s heel-first Comet Heel. A glancing impact carries momentum along the direction of travel.
-- Visit **Garage → Skins** to preview 12 finishes. The first case is free. Further cases cost 250 in-game credits from fights. Each reveals one unowned cosmetic with no effect on stats. You can see the odds before opening. Choosing a paint color returns to base paint without losing any skins.
+- Visit **Home → Skins** to preview 20 finishes. The first case is free. Further cases cost 250 in-game credits from fights. Each reveals one unowned cosmetic with no effect on stats. You can see the odds before opening. Choosing a paint color returns to base paint without losing any skins.
 
 ## 0.6.10 update — Loose parts on the mat
 
@@ -147,7 +153,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.8.1 package uses Android version code 33 and the same signing certificate as 0.8.0 (code 32), 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.9.0 package uses Android version code 34 and the same signing certificate as 0.8.1 (code 33), 0.8.0 (code 32), 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -156,7 +162,7 @@ For each new build, increment Android `version/code` beyond the last distributed
 - **Garage** — Select a slot and fit a part, tap a paint swatch or drag the model to rotate it. The pencil beside the bot name cycles through callsigns. Six slots and four manufacturers give 4,096 equipment combinations before paint.
 - **Factory Sets** — In the garage, preview a complete set in your current paint. The left column lists your equipped parts. **Fit Set** equips all six at once when available. Otherwise **Parts Shop** previews the first missing part. Selecting a slot or leaving the garage cancels a preview.
 - **Parts Shop** — Preview the model and rating differences before buying. Forge emphasizes power, Kite speed, Bastion armor and Vector reach. Parts also change height and mass. In Settings, **Unlock all parts** lets you experiment for free. Turning it off replaces unowned components with stock components.
-- **Skin Studio** — Each remaining Sport skin has weight 12, Rare 7, Epic 5 and Legendary 2. At the start the four tiers have 60%, 28%, 10% and 2% chances respectively. Odds adjust after each draw. Collect all 12 with the free draw and 2,750 credits. All draws use a separate random generator. Equipped finishes carry through battles, replay and AR.
+- **Skin Shop** — Each remaining Sport skin has weight 45, Rare 28, Epic 15 and Legendary 6. At the start the four tiers have 60%, 28%, 10% and 2% chances respectively. Odds adjust after each draw. Collect all 20 with the free draw and 4,750 credits. Existing players keep their skins and first-draw history. All draws use a separate random generator. Equipped finishes carry through battles, replay and AR.
 - **Quick Fight** — Most rivals match four or more parts to their chest manufacturer. Some quick fights draw all six parts independently. The introduction labels mixed builds by chest manufacturer. The colored bar tracks overall integrity. The white bar is energy. The robot diagram on each side shows that fighter’s remaining part integrity. The opponent can lose armor without losing the underlying frame.
 - **Coaching** — Tap Attack, Defend or Target Head. Each call biases decisions for five simulation seconds. A new call replaces the previous one. Calls cannot force an animation, guarantee a hit or interrupt a knockdown. Pause explains the damage key.
 - **World Tour** — Select a cup from the globe or list. Win three consecutive fights in that cup to earn its title and a bonus. Each round features a different manufacturer. The finalist wears a complete set. A loss ends that run. Other cities retain their own progress. Wins, purchases, paint, options and cup records are stored in the local career file.
@@ -238,7 +244,7 @@ The Android preset targets ARM64 with OpenGL ES 3, SDK 36 and a minimum API leve
 
 ## Rebuilding the graphics
 
-Run `python3 tools/bake_beach.py` with NumPy, Pillow and SciPy to regenerate the ocean noise, surf and ringtone. The beach scene and props are built by `island.gd` and animated by `holiday.gd`. Run `python3 tools/bake_skins.py` with NumPy and Pillow to regenerate the wrap atlas. The original Pitlane display face is built from polygon outlines in `tools/make_display.py`. Run with Python and fontTools to regenerate `pitlane.ttf`. Regenerate the two picker illustrations with `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 960x448 --fixed-fps 30 --rendering-driver opengl3_es -s tests/bake_views.gd` on a graphical display. Run `godot --headless --import` after regenerating assets.
+Run `python3 tools/bake_beach.py` with NumPy, Pillow and SciPy to regenerate the ocean noise, surf and ringtone. The beach scene and props are built by `island.gd` and animated by `holiday.gd`. Use NumPy and Pillow with `python3 tools/bake_skins.py` for the wrap atlas and `python3 tools/bake_skyline.py` for the rooftop panorama. Run `python3 tools/bake_capsule.py` with NumPy and SciPy to rebuild the capsule sound. The original Pitlane display face is built from polygon outlines in `tools/make_display.py`. Run with Python and fontTools to regenerate `pitlane.ttf`. Regenerate the two picker illustrations with `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 960x448 --fixed-fps 30 --rendering-driver opengl3_es -s tests/bake_views.gd` on a graphical display. Run `godot --headless --import` after regenerating assets.
 
 The canvas, figure and armor maps are generated offline from original designs. From the project root run `python3 tools/bake_canvas.py`, `python3 tools/bake_fans.py` and `python3 tools/bake_panels.py` with Pillow, NumPy and SciPy installed. Use the existing Pitlane face for the floor lettering. Import the maps before regenerating the picker illustrations.
 
@@ -291,7 +297,7 @@ XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/career.
 
 Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/interface.gd` with a graphical renderer. It checks display glyphs, touch bounds, modal input and 51 touch targets through a full fight. Repeat with a new disposable save at each resolution.
 
-Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/skin_render.gd` with GLES to compare armor pixels across all twelve swatches and verify a wrap in a frozen battle frame. Set `SKINSHOTS` to an existing folder to keep the images.
+Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/skin_render.gd` with GLES to compare armor pixels across all 20 swatches and verify a wrap in a frozen battle frame. Set `SKINSHOTS` to an existing folder to keep the images.
 
 For each Android update, prepend a player-facing entry to `RELEASES` in `patch_notes.gd`. The first entry supplies the home-screen version. Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/patch_notes.gd` with a graphical renderer. It checks version consistency, scrolling and closing the popup.
 

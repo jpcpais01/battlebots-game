@@ -13,6 +13,7 @@ var cam = Camera3D.new()
 var hero
 var garage
 var island
+var gallery
 var beach = true
 var call_time = -1.
 var profile = false
@@ -176,7 +177,12 @@ func go(next):
 	if island and island.visible:
 		island.leave(garage)
 	choosing = ""
-	if page == "skins" or next == "skins":
+	if page == "skins":
+		hero.reparent(garage, false)
+		hero.visible = true
+		hero.position = Vector3.ZERO
+		gallery.spool.stop()
+		gallery.visible = false
 		skins.reset()
 		hero.apply_skin(skins.equipped)
 	if ar and next != "fight":
@@ -194,9 +200,9 @@ func go(next):
 	bubble = 0.
 	paused = false
 	var holiday = page == "home" and beach
-	garage.visible = !holiday and page in ["home", "garage", "shop", "settings", "voice", "skins"]
+	garage.visible = !holiday and page in ["home", "garage", "shop", "settings", "voice"]
 	arena.visible = page in ["fight", "result"]
-	lighting.visible = garage.visible or arena.visible
+	lighting.visible = garage.visible or arena.visible or page == "skins"
 	if !arena.visible:
 		Chassis.Forge.alloy.set_shader_parameter("flash", Vector4.ZERO)
 	globe.visible = page == "world"
@@ -204,7 +210,20 @@ func go(next):
 	if page != "fight" and page != "result" and bout:
 		bout.queue_free()
 		bout = null
-	if holiday:
+	if page == "skins":
+		if !gallery:
+			gallery = preload("res://skyline.gd").new().setup()
+			add_child(gallery)
+		skins.reset()
+		if !skins.selected:
+			skins.selected = 20
+		hero.apply_skin(skins.selected)
+		hero.reparent(gallery, false)
+		gallery.visible = true
+		rotation_target = -.34
+		hero.rotation.y = rotation_target
+		gallery.update(self, 0.)
+	elif holiday:
 		if !island:
 			island = preload("res://holiday.gd").new().setup()
 			add_child(island)
@@ -386,8 +405,17 @@ func back():
 		"skins":
 			if skins.confirming:
 				skins.confirming = false
+			elif skins.reveal > 0.:
+				skins.reveal = 0.
+				gallery.spool.stop()
+				hero.rotation.y = rotation_target
+				audio.play("reveal", -15.)
+			elif skins.last_pull:
+				skins.last_pull = 0
 			else:
-				go("garage")
+				go("home")
+				return
+			gallery.update(self, 0.)
 		"result":
 			go("world" if match_type == "cup" else "home")
 		"home":
@@ -423,10 +451,12 @@ func open_case():
 		return
 	skins.selected = prize
 	skins.last_pull = prize
-	skins.reveal = 1.32
+	skins.reveal = skins.SHOW
 	hero.apply_skin(prize)
-	rotation_target = hero.rotation.y + TAU
-	audio.play("reveal", -11.)
+	rotation_target = -.29
+	gallery.update(self, 0.)
+	if audio.enabled:
+		gallery.spool.play()
 
 
 func action(id):
@@ -461,16 +491,16 @@ func action(id):
 		"home", "world", "garage", "settings", "voice":
 			go(id)
 		"skins":
-			if page == "garage":
+			if page == "home":
 				go("skins")
 		"swatch":
-			if page == "skins" and !skins.confirming and idx >= 0 and idx <= skins.COUNT:
+			if page == "skins" and !skins.confirming and !skins.last_pull and idx >= 0 and idx <= skins.COUNT:
 				skins.selected = idx
 				skins.reveal = 0.
 				skins.last_pull = 0
 				hero.apply_skin(idx)
 		"finish":
-			if page == "skins" and !skins.confirming and skins.has(skins.selected):
+			if page == "skins" and !skins.confirming and skins.reveal <= 0. and skins.has(skins.selected):
 				var previous = skins.equipped
 				if previous == skins.selected:
 					return
@@ -481,8 +511,9 @@ func action(id):
 					return
 				audio.play("fit", -10.)
 		"case":
-			if page == "skins" and skins.owned != skins.ALL:
+			if page == "skins" and !skins.last_pull and skins.owned != skins.ALL:
 				skins.confirming = true
+				gallery.update(self, 0.)
 		"claim":
 			if page == "skins":
 				open_case()
@@ -678,15 +709,22 @@ func _process(dt):
 				choosing = "quick"
 				fade = .3
 		island.pose(cam, island.END if choosing else call_time, dt)
-	elif garage.visible:
-		if page == "skins" and skins.reveal > 0.:
+	elif page == "skins":
+		if skins.reveal > 0.:
 			redraw = true
+			var before = skins.SHOW - skins.reveal
 			skins.reveal = move_toward(skins.reveal, 0., dt)
-			hero.rotation.y = rotation_target - TAU * smoothstep(.13, 1.32, skins.reveal)
-		else:
-			hero.rotation.y = lerp_angle(hero.rotation.y, rotation_target, minf(1, dt * 11.))
+			var after = skins.SHOW - skins.reveal
+			if before < skins.OPEN and after >= skins.OPEN:
+				audio.play("fit", -10., .74)
+				audio.play("spray", -21., .79)
+			if before < 1.89 and after >= 1.89:
+				audio.play("reveal", -14., 1.1 - skins.RARITY[skins.selected] * .063)
+		gallery.update(self, dt)
+	elif garage.visible:
+		hero.rotation.y = lerp_angle(hero.rotation.y, rotation_target, minf(1, dt * 11.))
 		hero.pose({}, time)
-		var customizing = page in ["garage", "shop", "skins"]
+		var customizing = page in ["garage", "shop"]
 		var fit = garage_fit * (1.044 if customizing else 1.)
 		var scale_cam = lerpf(cam.position.z / 6.3, fit, minf(1., dt * 8.))
 		cam.position = Vector3(0, 1.87, 6.3 * scale_cam)
@@ -704,7 +742,7 @@ func _process(dt):
 			voice.stop()
 		if bout.completed:
 			finish()
-	if garage.visible:
+	if garage.visible or page == "skins":
 		lighting.redraw(cam, [hero], true, scale_3d < 1.)
 	elif ar and bout.visible:
 		lighting.redraw(cam, bout.bots, false, scale_3d < 1., null, ar.illumination, bout.stretch, bout.wear.debris)

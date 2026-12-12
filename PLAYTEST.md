@@ -1,5 +1,12 @@
 # Playtest record
 
+## 0.9.0 — Night Market
+
+- Moved Skins from Garage to Home. The new shop frames the actual equipped kit against a sunset harbor with passing trains, a luminous turntable and a rotating halo. Added eight designs and matching helmet accessories for all 20. The ornament follows detached head armor and shares the helmet finish. It leaves stats and combat collision unchanged. Included the extra height in camera and loose part bounds.
+- Replaced the case timer with a hinged 3D capsule, original synthesized sound, tier lighting and a skippable reveal. Early captures showed boots sinking through the turntable. The bot now unfolds from a crouch with its feet planted. Draws save before playback. Verified a full collection with no duplicates, insufficient funds, repeated taps, Back, restart, the legacy 12-bit ownership mask, odds, price, paint, Eco and 30/60/120 Hz animation timing.
+- Godot 4.7.2, disposable profiles. Mesa llvmpipe GLES at 1280×720 showed distinct changes for all 20 previews and a 6.10% pixel change in the equipped battle check. Tested all 34 patch notes at 1280×720 and 54 touch targets on the wide 1280×570 layout. Five matchups passed 17,253 camera checks including 2,970 replay frames. Damage and detached helmet, holiday, 4,096 kits, audio, career and simulated AR tests passed. No phone performance measurement or physical AR test.
+- Signed ARM64 Android 0.9.0 (34) with BattleAR. Verified package games.battlebots.pit, certificate continuity with 0.8.1, v2/v3/v4, 16 KB alignment and ZIP integrity. Both audio banks matched and the skin tests and shop rendering ran using assets extracted from the APK. APK SHA-256 0c38df5050e76ce2aea1c8edf92f5677dff16f71e4352126d1f3884f097e459b.
+
 ## 0.8.1 — Every hit counts
 
 - Compared ad52f8e and this build on Godot 4.7.2 at 60 simulation ticks/s. For i = 0…47, seed 45230 + i selects two random kits. Even i overrides them with factory sets floor(i/2) mod 4 and floor(i/8) mod 4. Fight seed 203 + i, no coaching. Median bout time increased from 23.29 to 47.24 simulated seconds. Mean contacts rose from 28.6 to 56.0 and recoverable knockdowns including throws went from 83 to 149. The old 48 KOs included 17 finishing arm or fist contacts. The new 45 KOs came from 31 head, 10 chest and 4 core strikes. Three bouts reached the bell. The fastest new finish was 10.97 seconds. Replays, walkouts and hit pauses add viewing time.

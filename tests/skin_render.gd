@@ -40,8 +40,8 @@ func test():
 	game.audio.enabled = false
 	game.fade = 0.
 	game.skins.owned = game.skins.ALL
-	game.action("garage")
 	game.action("skins")
+	game.action("swatch/0")
 	for n in 14:
 		game._process(.05)
 	var base = await shot("base")
@@ -54,7 +54,6 @@ func test():
 		previous = image
 	game.action("finish")
 	game.action("back")
-	game.action("back")
 	for n in 14:
 		game._process(.05)
 	await shot("equipped")
@@ -65,13 +64,13 @@ func test():
 		game._process(.04)
 	var player = game.bout.bots[0]
 	var rival = game.bout.bots[1]
-	assert(player.skin_id == 12 and player.finish_material != rival.finish_material)
+	assert(player.skin_id == 20 and player.finish_material != rival.finish_material)
 	var fight = await shot("fight")
 	player.apply_skin(0)
 	var plain = await shot("plain")
 	var delta = changed(fight, plain, .08)
 	assert(delta > .013)
-	print("PASS 12 distinct preview changes and equipped battle armor, changed fraction ", delta)
+	print("PASS 20 distinct preview changes and equipped battle armor, changed fraction ", delta)
 	game.queue_free()
 	await process_frame
 	quit()

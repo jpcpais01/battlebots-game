@@ -160,6 +160,9 @@ func crown(bot, box: AABB, n: Vector3) -> float:
 	var limit = head.origin.dot(n) + .14 * axis.length()
 	if bot.shields[0].visible:
 		limit = (head * box.get_center()).dot(n) + .5 * axis.abs().dot(box.size)
+		if bot.crest:
+			var ornament: AABB = bot.crest.get_aabb()
+			limit = maxf(limit, (head * ornament.get_center()).dot(n) + .5 * axis.abs().dot(ornament.size))
 		if bot.parts[0] == 3:
 			# The rotating aperture sweeps a disk, not a rotating square.
 			var center = bot.panels[3][0].global_position

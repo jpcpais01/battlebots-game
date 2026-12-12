@@ -62,14 +62,17 @@ func test():
 		"back",
 		"background",
 		"background",
-		"garage",
 		"skins",
+		"swatch/20",
 		"swatch/12",
 		"case",
 		"back",
 		"case",
 		"claim",
 		"back",
+		"back",
+		"back",
+		"garage",
 		"slot/4",
 		"paint/3",
 		"equip/1",
@@ -92,7 +95,7 @@ func test():
 					panels += 1
 			assert(panels > 0)
 	assert(game.page == "home" and game.paint == 3 and game.parts[4] == 1)
-	assert(game.skins.remaining() == 11 and game.skins.equipped == 0)
+	assert(game.skins.remaining() == 19 and game.skins.equipped == 0)
 	for id in ["settings", "commentary", "sound", "quality", "unlock", "voice", "back", "back", "world"]:
 		await tap(id)
 	assert(game.page == "world" and game.unlock and !game.commentary)

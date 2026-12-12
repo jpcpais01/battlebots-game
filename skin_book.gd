@@ -3,18 +3,23 @@ extends RefCounted
 # Keep these IDs append-only because the save stores one bit per wrap.
 const LABELS = [
 	"BASE PAINT", "OVERDRIVE", "TIDEPOOL", "WILDCAT", "RALLY", "SIGNAL", "VOLT",
-	"PETAL DRIFT", "FROSTBITE", "HEATWAVE", "AFTERSHOCK", "POLARIS", "IMPERIAL"
+	"PETAL DRIFT", "FROSTBITE", "HEATWAVE", "AFTERSHOCK", "POLARIS", "IMPERIAL",
+	"LUCKY CAT", "RIPTIDE", "FULL THROTTLE", "RED ONI", "GEODE", "SUN GOD", "PIXEL RUSH", "JADE WYRM"
 ]
 const INKS = [
 	"", "fd313e", "1ceacf", "ff922b", "8adaf1", "ffca26", "75f641", "f988b3",
-	"66beff", "fe5983", "ff6428", "a882ff", "ffd269"
+	"66beff", "fe5983", "ff6428", "a882ff", "ffd269",
+	"ff427b", "22ecff", "c0ff27", "ff3921", "85dfff", "ffce44", "ff39b1", "28ffaf"
 ]
-const RARITY = [-1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3]
+const RARITY = [-1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 0, 0, 0, 1, 1, 2, 2, 3]
 const TIERS = ["SPORT", "RARE", "EPIC", "LEGENDARY"]
 const HUES = [Color("76e5cb"), Color("6dc1ff"), Color("ce9aff"), Color("ffc959")]
-const WEIGHT = [12, 7, 5, 2]
+# Full collection odds stay at 60/28/10/2 across 8/6/4/2 designs.
+const WEIGHT = [45, 28, 15, 6]
+const SHOW = 3.35
+const OPEN = 1.46
 const PRICE = 250
-const COUNT = 12
+const COUNT = 20
 const ALL = (1 << COUNT) - 1
 const ATLAS = preload("res://skin_prints.png")
 var owned := 0

@@ -1,4 +1,4 @@
-"""Generate twelve original, repeating wraps for the armor and garage swatches."""
+"""Generate twenty original, repeating wraps for the armor and garage swatches."""
 import random
 from pathlib import Path
 
@@ -11,7 +11,7 @@ S = 3
 N = SIDE * S
 Y, X = np.mgrid[0:N, 0:N].astype(np.float32) / N
 TAU = np.pi * 2
-out = Image.new("RGB", (1024, 768))
+out = Image.new("RGB", (1024, 1280))
 
 
 def rgb(color):
@@ -168,4 +168,91 @@ for i in range(-2,7):
     t[rim] = gilt[rim]
     ink(t, sheet & (abs(x)*1.5 + abs(y+.37) < .097),'ffe277')
 tile(11, t)
+
+# Lucky cat • red festival tassels, little gold coins and pink paw prints
+t = gradient(np.cos(TAU*Y)*.5+.5, 'ffa0b2', 'fff3dc')
+for j in range(3):
+    dx = (X*3+j*.5) % 1 - .5
+    dy = (Y*3-j) % 3 - .5
+    if j == 1:
+        r = np.hypot(dx, dy)
+        ink(t, r < .34, 'ac1e4a')
+        ink(t, r < .29, 'ffb031')
+        ink(t, np.maximum(abs(dx),abs(dy)) < .105, 'fff3dc')
+    else:
+        ink(t, (dx/.245)**2 + ((dy-.1+.03*np.cos(dx*16))/.17)**2 < 1., 'cd2456')
+        for k in [-1,0,1]:
+            ink(t, np.hypot(dx-k*.209,dy+.195-.085*abs(k))<.099, 'e92e68')
+tile(12,t)
+
+# Riptide • alternating rows of white teeth and the red waterline
+q = (Y + .15*np.sin(X*TAU) + X) % 1
+t = gradient(q,'03132d','035caa','21e9fa')
+ink(t, q < .44, '050919')
+ink(t, (q < .28) & (q > .029), 'ec1c46')
+ink(t, q < abs((X*7)%1-.5)*.49, 'f2fcff')
+ink(t, q > .88, '028eff')
+tile(13,t)
+
+# Full throttle • violet and citrus race numbers on a carbon lattice
+q = (2*X + Y) % 1
+t = gradient(.5+.5*np.cos((X-Y)*TAU*15),'270f46','531973')
+ink(t, q<.55,'adfc15')
+ink(t, q<.41,'450bbb')
+ink(t, q<.18,'18112a')
+ink(t, (q>.66)&(q<.73),'ff7912')
+ink(t, (q>.8)&(q<.85),'fbeaff')
+tile(14,t)
+
+# Red Oni • vermilion and gold flame tongues
+d = (X*3 + .24*np.sin(TAU*Y) + .09*np.cos(2*TAU*Y))%1
+q = .5+.5*np.cos(TAU*d)+.32*np.sin(TAU*Y)
+t = gradient(q, '160a22','560913','eb1124','ff5e16')
+ink(t,(q>.32)&(q<.39),'fff6ac')
+ink(t,(q>.39)&(q<.49),'e3a342')
+ink(t,q>1.08,'1b0510')
+tile(15,t)
+
+# Geode • asymmetric crystal cells and a luminous fracture network
+dist = []
+for i in range(32):
+    dx,dy = (X+RNG.random())%1-.5,(Y+RNG.random())%1-.5
+    dist.append(dx*dx+dy*dy)
+a,b=np.sqrt(np.sort(dist,axis=0)[:2])
+t=gradient((np.argmin(dist,axis=0)%8+a*13)/9,'1e1159','854cff','3bafff','aaffff')
+ink(t,b-a<.014,'0654c4')
+ink(t,b-a<.006,'faffff')
+tile(16,t)
+
+# Sun god • engraved lapis sun wheels
+u,v = (X*2)%1-.5,(Y*2)%1-.5
+r=np.hypot(u,v)
+spoke = np.cos(np.arctan2(v,u)*12)
+t=gradient(.5+.5*np.sin(TAU*(X+Y)),'072147','114586')
+mask = (r < .18)|(abs(r-.24)<.018)|(abs(r-.46)<.018)|((spoke>.22)&(r>.295)&(r<.42))
+t[mask]=gradient((X+Y)%1,'cb611b','ffe075','fffac0','fd9c21')[mask]
+ink(t,r<.1,'0ecfbe')
+tile(17,t)
+
+# Pixel rush • broken neon bars and nested offset checks
+u,v = np.floor(X*16),np.floor(Y*16)
+q=(u+v+RNG.choice([3,5])*(v%3))%13
+t=gradient(q/13,'090622','351791')
+ink(t,(q<3),'ff1694')
+ink(t,(q==3)|(q==12),'ffb3fa')
+ink(t,(q==6)|(q==7),'05ffec')
+tile(18,t)
+
+# Jade wyrm • enamel scales with fluted, gilded edges
+t=gradient(X*0,'061919','061919')
+for j in range(-1,7):
+    dx=(X*4+.5*j)%1-.5
+    dy=(Y*6-j)*.55
+    r=np.hypot(dx,dy+.11)+.34*abs(dx)
+    mask=(r<.8)&(dy<0.)
+    gleam=np.cos(dx*22+dy*4)*.105+np.cos(dx*53-dy*12)*.08
+    t[mask]=gradient(r+gleam,'021134','00442c','04b473','72ffb2')[mask]
+    line=mask&((r>.69)|((r>.51)&(r<.55)))
+    t[line]=gradient(.5+dx,'e55f14','ffcf38','fff9b0','e27112')[line]
+tile(19,t)
 out.save(Path(__file__).resolve().parents[1] / 'skin_prints.png')

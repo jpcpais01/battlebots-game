@@ -170,6 +170,10 @@ func run():
 		for index in [0, 1, 2, 7, 9]:
 			var e = hit(index, 0., b.sim.clock + .01)
 			assert(e.broken and e.tear.is_visible_in_tree())
+			if index == 0 and bot.crest:
+				var helmet = b.wear.debris.back()
+				assert(helmet.bounds.size() == 2 and !bot.crest.is_visible_in_tree())
+				assert(helmet.node.get_child(0).get_node("Crest").mesh == bot.crest.mesh)
 		assert(b.impacts.hot <= 112 and b.impacts.cool <= 64)
 		b.impacts.render(b.wear, 25., game.cam, game.audio)
 		assert(b.impacts.hot == 0 and b.impacts.cool == 0)

@@ -4,6 +4,7 @@ render_mode unshaded, cull_disabled;
 // Square-root encoded radiance. An octahedral lookup replaces a live probe.
 uniform sampler2D pressings : filter_linear_mipmap,repeat_disable;
 uniform sampler2D wrap_map : filter_linear_mipmap,repeat_disable;
+uniform vec3 wrap_light;
 uniform vec4 wrap_tile = vec4(0.);
 uniform sampler2D finish_map : filter_linear_mipmap,repeat_enable;
 uniform sampler2D markings : filter_linear_mipmap,repeat_disable;
@@ -181,15 +182,17 @@ void fragment(){
 	// ceramics. Keep bearings, exposed wiring, labels and optics intact.
 	// Derivatives before the repeat avoid visible seams and mip shimmer.
 	vec2 print_pos=work*1.45+vec2(.416,.587);
-	vec2 footprint_uv=vec2(224./1024.,224./768.);
+	vec2 footprint_uv=vec2(224./1024.,224./1280.);
 	vec2 print_dx=dFdx(print_pos)*footprint_uv;
 	vec2 print_dy=dFdy(print_pos)*footprint_uv;
 	float gloss=0.;
 	if(wrap_tile.z>.5 && ((code>.05 && code<.55) || (code>.64 && code<.73))){
-		vec2 uv=(wrap_tile.xy*256.+16.+fract(print_pos)*224.)/vec2(1024.,768.);
+		vec2 uv=(wrap_tile.xy*256.+16.+fract(print_pos)*224.)/vec2(1024.,1280.);
 		vec3 coat=textureGrad(wrap_map,uv,print_dx,print_dy).rgb;
 		float trim=step(.49,code)+1.-step(.14,code);
-		pigment=mix(coat,pigment,.25*trim);
+		// Enamel on broad faces, lacquered metal piping on the trim.
+		pigment=mix(coat,wrap_light*.75+.06,.57*trim);
+		pigment=mix(pigment,wrap_light*.25,step(.405,code)*(1.-step(.49,code))*.62);
 		// Ceramic shells still chip like ceramic under the new enamel.
 		code=(code>.35 && code<.40) ? code : .21;
 		gloss=wrap_tile.w;
@@ -322,6 +325,10 @@ void fragment(){
 			+vec3(.91,.97,1.)*(1.-smoothstep(.0,.049,dot(glint,glint)));
 	}else if(COLOR.a>.83){
 		c=texture(markings,UV).rgb*(.69+.41*key+.18*soft)+spec*.044;
+	}
+	if(wrap_tile.z>.5 && COLOR.a>.87){
+		float light=max(c.r,max(c.g,c.b));
+		c=mix(c,wrap_light*light+vec3(.11)*light*light,.82);
 	}
 	if(dent.w>0.){
 		float brittle=max(ceramic,glass);

@@ -27,19 +27,21 @@ func test():
 	var book = game.skins
 	var stats = game.hero.stats
 	assert(game.paint == 3 and game.commentary and game.audio.commentary_enabled)
-	assert(book.remaining() == 12 and book.pool() == 100 and book.price() == 0)
+	assert(book.remaining() == 20 and book.pool() == 600 and book.price() == 0)
 	for tier in 4:
 		assert(book.odds(tier) == [60., 28., 10., 2.][tier])
 	game.action("settings")
 	game.action("commentary")
 	game.action("unlock")
 	game.action("back")
-	game.action("garage")
 	game.action("skins")
+	assert(game.page == "skins" and game.gallery.visible and !game.garage.visible)
 	assert(!game.audio.commentary_enabled and book.owned == 0)
 	for id in range(1, book.COUNT + 1):
 		game.action("swatch/" + str(id))
 		assert(game.hero.skin_id == id and game.hero.stats == stats)
+		assert(game.hero.crest.get_parent() == game.hero.shields[0])
+		assert(game.hero.crest.is_visible_in_tree())
 		game.action("finish")
 		assert(book.equipped == 0)
 	game.action("case")
@@ -47,6 +49,7 @@ func test():
 	game.action("claim")
 	assert(game.page == "skins" and book.owned == 0)
 	game.action("back")
+	assert(game.page == "home" and !game.gallery.visible and game.island.visible)
 	assert(game.hero.skin_id == 0 and game.hero.paint == game.hero.base_paint)
 	game.action("skins")
 	book.rng.seed = 1234
@@ -54,7 +57,7 @@ func test():
 	game.action("claim")
 	game.action("claim")
 	var prize = book.selected
-	assert(book.remaining() == 11 and book.price() == 250 and game.coins == 1200)
+	assert(book.remaining() == 19 and book.price() == 250 and game.coins == 1200)
 	assert(book.has(prize) and book.equipped == prize and book.reveal > 0.)
 	assert(cfg.load("user://career.cfg") == OK)
 	assert(cfg.get_value("skins", "owned") == book.owned)
@@ -69,16 +72,16 @@ func test():
 	assert(game.bout.bots[0].skin_id == prize and game.bout.bots[1].skin_id == 0)
 	assert(!game.bout.bots[0].fine and game.bout.bots[0].stats == stats)
 	game.action("home")
-	game.action("garage")
 	game.action("skins")
+	assert(game.page == "skins" and game.gallery.visible and !game.garage.visible)
 	game.coins = 249
 	game.action("case")
 	assert(book.confirming)
 	game.action("claim")
-	assert(game.coins == 249 and book.remaining() == 11)
-	game.coins = 2750
+	assert(game.coins == 249 and book.remaining() == 19)
+	game.coins = 4750
 	book.rng.seed = 2026
-	for left in range(11, 0, -1):
+	for left in range(19, 0, -1):
 		var sum = 0.
 		for tier in 4:
 			sum += book.remaining(tier) * book.odds(tier, true)
@@ -90,19 +93,44 @@ func test():
 		assert(game.coins == (left - 1) * 250 and book.remaining() == left - 1)
 		assert(book.equipped == prize)
 		assert((old ^ book.owned) == (1 << (book.selected - 1)))
+		var prize_id = book.selected
+		game.action("swatch/0")
+		game.action("case")
+		game.action("finish")
+		assert(!book.confirming and book.selected == prize_id and book.equipped == prize)
+		assert(!game.hero.visible and game.gallery.pod.visible)
+		if left >= 17:
+			var fps = [30, 60, 120][19 - left]
+			for i in 4 * fps:
+				game._process(1. / fps)
+				if book.reveal <= 0.:
+					assert(absf((i + 1.) / fps - book.SHOW) < 1.01 / fps)
+					break
+				assert(game.hero.position.y == 0.)
+		else:
+			game.back()
+		assert(book.reveal == 0. and game.hero.visible and !game.gallery.pod.visible)
+		assert(book.last_pull == prize_id and game.hero.skin_id == prize_id)
+		game.action("back")
+		assert(!book.last_pull and game.page == "skins")
 	assert(book.owned == book.ALL and book.pick() == 0)
 	game.action("case")
 	assert(!book.confirming)
 	game.action("finish")
 	game.action("back")
 	assert(game.hero.skin_id == book.equipped)
+	game.action("garage")
 	game.action("paint/2")
 	assert(book.equipped == 0 and game.hero.skin_id == 0 and book.owned == book.ALL)
+	cfg.set_value("skins", "owned", 4095)
+	cfg.set_value("skins", "equipped", 12)
+	book.restore(cfg)
+	assert(book.remaining() == 8 and book.equipped == 12 and book.price() == 250)
 	cfg.set_value("skins", "owned", -1)
 	cfg.set_value("skins", "equipped", 9)
 	book.restore(cfg)
 	assert(book.owned == 0 and book.equipped == 0)
-	print("PASS skin previews, legacy save, commentary, all 12 draws, odds, cost, Eco, paint reset")
+	print("PASS skin previews, legacy save, commentary, all 20 draws, odds, cost, Eco, paint reset")
 	game.queue_free()
 	await process_frame
 	quit()

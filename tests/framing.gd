@@ -35,6 +35,10 @@ func check_bot(bot, height):
 	var cam = game.cam
 	var helmet = bot.shields[0] if bot.shields[0].visible else bot.head.get_child(0)
 	var box = helmet.get_aabb()
+	if bot.crest and bot.shields[0].visible:
+		for corner in 8:
+			var tip = bot.crest.to_global(bot.crest.get_aabb().get_endpoint(corner))
+			highest = minf(highest, cam.unproject_position(tip).y / height)
 	for i in 8:
 		var corner = helmet.to_global(box.get_endpoint(i))
 		highest = minf(highest, cam.unproject_position(corner).y / height)
@@ -96,6 +100,7 @@ func check_drives(b):
 
 func follow(pair, hz):
 	seed(78)
+	game.skins.equipped = [20, 19, 16, 0, 17, 18][CASES.find(pair)]
 	game.parts = pair[0].duplicate()
 	game.cup = pair[1]
 	game.round_no = 2
