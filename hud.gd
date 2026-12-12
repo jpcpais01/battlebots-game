@@ -1,343 +1,61 @@
-extends Control
-const Spec = preload("res://spec.gd")
-const ORANGE = Color("ff682e")
-const WHITE = Color("f4f8fc")
-const SKY = Color("71ebff")
-const DIM = Color("a7bbcd")
-const LINE = Color("52677893")
-const DARK = Color("09111bf2")
-const GOLD = Color("ffbc50")
-const INK = Color("0a1018")
-var game
-var w = 1280.
-var h = 720.
-var mx = 54.
-var my = 0.
-var mid = 640.
-var regions = {}
-var pressed = ""
-var hover = ""
-var drag_at = Vector2.ZERO
-var dragged = false
-var normal = FontVariation.new()
-var heavy = FontVariation.new()
-var thick = FontVariation.new()
-
-
-func _ready():
-	for f in [normal, heavy, thick]:
-		f.base_font = ThemeDB.fallback_font
-	heavy.variation_embolden = .74
-	thick.variation_embolden = 1.46
-	normal.variation_embolden = .2
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-
-func txt(label, x, y, sz, col = WHITE, align = 0, weight = 1, italic = false, width = 1.):
-	var f = [normal, heavy, thick][weight]
-	var text = str(label)
-	var ext = f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz)
-	var a = Vector2(x - ext.x * width * align * .5, y + sz * .347)
-	var tr = Transform2D(Vector2(width, 0), Vector2(-.18 if italic else 0., 1), a)
-	draw_set_transform_matrix(tr)
-	draw_string(f, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
-	draw_set_transform_matrix(Transform2D.IDENTITY)
-
-
-func rect(x, y, dx, dy, col):
-	draw_rect(Rect2(x, y, dx, dy), col)
-
-
-func path(pts, col, width = 2.):
-	var v = PackedVector2Array()
-	for i in range(0, pts.size(), 2):
-		v.append(Vector2(pts[i], pts[i + 1]))
-	draw_polyline(v, col, width, true)
-
-
-func fade(x, y, dx, dy, c1, c2, vertical = false):
-	var v = PackedVector2Array(
-		[Vector2(x, y), Vector2(x + dx, y), Vector2(x + dx, y + dy), Vector2(x, y + dy)]
-	)
-	draw_polygon(v, PackedColorArray([c1, c1 if vertical else c2, c2, c2 if vertical else c1]))
-
-
-func gradient_sides():
-	var edge = Color("030911f8")
-	var clear = Color("03091100")
-	fade(0, 0, w * .352, h, edge, clear)
-	var knee = Color("030911ae")
-	fade(w, 0, -w * .16, h, edge, knee)
-	fade(w * .84, 0, -w * .192, h, knee, clear)
-	fade(0, 0, w, 118, Color("020814ed"), clear, true)
-	fade(0, h, w, -110, Color("040916a5"), clear, true)
-
-
-func region(id, x, y, dx, dy):
-	regions[id] = Rect2(x, y, dx, dy)
-
-
-func under(p):
-	var keys = regions.keys()
-	keys.reverse()
-	for id in keys:
-		if regions[id].has_point(p):
-			return id
-	return ""
-
-
-func _input(e):
-	if e is InputEventKey and e.pressed and !e.echo and e.keycode == KEY_ESCAPE:
-		game.back()
-	if e is InputEventMouseMotion:
-		var target = under(e.position)
-		if target != hover:
-			queue_redraw()
-		hover = target
-		if e.button_mask & MOUSE_BUTTON_MASK_LEFT:
-			if drag_at.distance_to(e.position) > 10.:
-				dragged = true
-			if dragged and pressed == "" and game.garage.visible and !game.choosing:
-				game.rotation_target += e.relative.x * .012
-	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
-		queue_redraw()
-		if e.pressed:
-			pressed = under(e.position)
-			drag_at = e.position
-			dragged = false
-		else:
-			if pressed != "" and pressed == under(e.position) and !dragged:
-				game.action(pressed)
-			pressed = ""
-
-
-func panel(x, y, dx, dy, color, border = LINE, cut = 11.):
-	var v = PackedVector2Array(
-		[
-			Vector2(x, y),
-			Vector2(x + dx - cut, y),
-			Vector2(x + dx, y + cut),
-			Vector2(x + dx, y + dy),
-			Vector2(x + cut, y + dy),
-			Vector2(x, y + dy - cut),
-			Vector2(x, y)
-		]
-	)
-	draw_colored_polygon(v, color)
-	if border.a > 0:
-		draw_polyline(v, border, 1.3, true)
-
-
-func icon(kind, x, y, size, color = WHITE):
-	draw_set_transform(Vector2(x, y), 0., Vector2.ONE * (size / 32.))
-	match kind:
-		"garage":
-			path(
-				[-14, -2, -14, -8, 0, -15, 14, -8, 14, 12, 9, 12, 9, -3, -9, -3, -9, 12, -14, 12, -14, -3],
-				color,
-				2.4
-			)
-			for i in 3:
-				rect(-6, i * 5, 12, 2.4, color)
-		"shop":
-			path([-15, -8, -7, -8, -4, -12, 5, -12, 8, -8, 15, -8, 14, 12, -14, 12, -15, -8], color, 2.3)
-			path([-14, -1, -3, 1, -3, 5, 3, 5, 3, 1, 14, -1], color, 2.3)
-		"world":
-			draw_arc(Vector2.ZERO, 14, 0, TAU, 40, color, 2, true)
-			path([-13, -5, 13, -5], color)
-			path([-13, 5, 13, 5], color)
-			for s in [-1, 1]:
-				path([0, -14, 5 * s, -8, 7 * s, 0, 5 * s, 8, 0, 14], color)
-		"gear":
-			draw_arc(Vector2.ZERO, 10, 0, TAU, 32, color, 3., true)
-			draw_arc(Vector2.ZERO, 4, 0, TAU, 24, color, 2., true)
-			for i in 8:
-				var p = Vector2.from_angle(i * PI / 4.)
-				draw_line(p * 10, p * 14, color, 4., true)
-		"credit":
-			path([-13, -7, 0, -14, 13, -7, 13, 7, 0, 14, -13, 7, -13, -7], color, 2.7)
-			path([5, -5, -3, -5, -6, 0, -3, 5, 5, 5], color, 3.3)
-		"next":
-			path([-4, -8, 4, 0, -4, 8], color, 3)
-		"back":
-			path([3, -9, -6, 0, 3, 9], color, 3)
-		"pause":
-			rect(-9, -11, 6, 22, color)
-			rect(3, -11, 6, 22, color)
-		"play":
-			draw_colored_polygon(
-				PackedVector2Array([Vector2(-9, -13), Vector2(12, 0), Vector2(-9, 13)]), color
-			)
-		"sound":
-			path([-13, -5, -7, -5, 0, -11, 0, 11, -7, 5, -13, 5, -13, -5], color, 2.4)
-			if game.quiet:
-				path([6, -4, 14, 4], color, 2.4)
-				path([6, 4, 14, -4], color, 2.4)
-			else:
-				for j in 2:
-					draw_arc(Vector2.ZERO, 7 + j * 6, -.84, .84, 20, color, 2.5, true)
-		"edit":
-			path([-10, 5, 6, -11, 11, -6, -5, 10, -11, 11, -10, 5], color, 2.5)
-			path([3, -8, 8, -3], color, 2.)
-		"power":
-			path([2, -13, -10, 2, -1, 2, -3, 13, 10, -3, 1, -3, 2, -13], color, 2.3)
-		"speed":
-			path([-12, 9, 0, -8, 12, 9], color, 2.6)
-			path([-6, 11, 0, 2, 6, 11], color, 2.6)
-		"armor":
-			path([-10, -8, 0, -12, 10, -8, 9, 4, 0, 12, -9, 4, -10, -8], color, 2.5)
-		"reach":
-			path([-7, -6, -13, 0, -7, 6], color, 2.3)
-			path([7, -6, 13, 0, 7, 6], color, 2.3)
-			path([-12, 0, 12, 0], color, 2.3)
-	draw_set_transform_matrix(Transform2D.IDENTITY)
-
-
-func button(id, label, x, y, dx, dy, primary = false, symbol = "", active = false):
-	region(id, x, y, dx, dy)
-	var hot = hover == id or active
-	var color = (
-		(Color("ff854e") if hot else ORANGE) if primary else (Color("1a3043f9") if hot else Color("0d1926ed"))
-	)
-	if pressed == id:
-		color = color.lightened(.19)
-	panel(x, y, dx, dy, color, Color.TRANSPARENT if primary else (SKY if hot else LINE))
-	var ink = INK if primary else WHITE
-	if !label:
-		icon(symbol, x + dx * .5, y + dy * .5, 28, ink)
-		return
-	if symbol:
-		icon(symbol, x + 37, y + dy * .5, 32, ink if primary else ORANGE)
-		txt(label, x + 71, y + dy * .5 - 1, 26 if primary else 23, ink, 0, 2, true, .96)
-		icon("next", x + dx - 26, y + dy * .5, 24, ink if primary else DIM)
-	else:
-		txt(label, x + dx * .5 - 2, y + dy * .5 - 1, 22 if primary else 19, ink, 1, 2, true, .95)
-
-
-func brand():
-	var x = mx
-	var y = my + 51
-	draw_set_transform(Vector2(x, y - 22), 0., Vector2(.75, .75))
-	draw_colored_polygon(
-		PackedVector2Array(
-			[
-				Vector2(12, 0),
-				Vector2(61, 0),
-				Vector2(72, 10),
-				Vector2(70, 23),
-				Vector2(61, 29),
-				Vector2(67, 36),
-				Vector2(63, 50),
-				Vector2(52, 58),
-				Vector2(0, 58),
-				Vector2(6, 31),
-				Vector2(22, 23),
-				Vector2(18, 43),
-				Vector2(46, 43),
-				Vector2(50, 36),
-				Vector2(26, 36),
-				Vector2(29, 22),
-				Vector2(53, 22),
-				Vector2(56, 15),
-				Vector2(9, 15)
-			]
-		),
-		ORANGE
-	)
-	draw_set_transform_matrix(Transform2D.IDENTITY)
-	txt("BATTLEBOTS", x + 67, y - 2, 34, WHITE, 0, 2, true, 1.025)
-
-
-func bar(title = ""):
-	if !title:
-		brand()
-	else:
-		button("back", "", mx, my + 22, 61, 58, false, "back")
-		txt(title, mx + 83, my + 49, 32, WHITE, 0, 2, true)
-	var end = w - mx
-	if !title:
-		button("settings", "", end - 56, my + 24, 56, 54, false, "gear")
-		button("sound", "", end - 123, my + 24, 56, 54, false, "sound")
-		end -= 146
-	icon("credit", end - 125, my + 51, 27, GOLD)
-	txt(comma(game.coins), end - 95, my + 50, 23, WHITE, 0, 1)
-
-
-func comma(amount):
-	if amount < 1000:
-		return str(amount)
-	return "%d,%03d" % [amount / 1000, amount % 1000]
-
-
-func stats(x, y, dx):
-	var s = game.hero.stats
-	for i in 4:
-		var cy = y + i * 57
-		icon(Spec.focus[i].to_lower(), x + 11, cy, 23, DIM)
-		txt(Spec.focus[i].to_upper(), x + 33, cy, 16, WHITE, 0, 1)
-		txt(mini(100, s[i]), x + dx, cy - 1, 19, WHITE, 2, 2, true)
-		var unit = dx / 20.
-		for j in 20:
-			rect(x + unit * j, cy + 18, unit - 2, 5, ORANGE if s[i] > 5 * j else Color("304153"))
-	txt("HEIGHT", x, y + 241, 16, DIM)
-	txt("WEIGHT", x + dx * .54, y + 241, 16, DIM)
-	txt("%.2f m" % (s[5] / 100.), x, y + 271, 23, WHITE, 0, 2, true)
-	txt("%d kg" % s[4], x + dx * .54, y + 271, 23, WHITE, 0, 2, true)
+extends "res://ui_skin.gd"
 
 
 func home():
 	gradient_sides()
 	bar()
-	var y = h * .5 - 114
-	var x = mx
-	var dx = clampf(w * .228, 288., 347.)
+	var left = mx
+	var cy = h * .5
+	var dx = clampf(w * .237, 296., 352.)
+	factory_label(game.parts, left + 2, cy - 206)
+	title(Spec.names[game.bot_name], left, cy - 150, 69, WHITE, 0, dx - 48, 1.)
+	region("name", left, cy - 187, dx, 78)
+	icon("edit", left + dx - 20, cy - 148, 25, SKY if hover == "name" else DIM)
+	txt("%d  WINS" % game.wins, left + 2, cy - 90, 17, WHITE, 0, 2)
+	txt("%d  FIGHTS" % game.fights, left + dx * .5, cy - 90, 17, DIM, 0, 2)
 	for j in 3:
 		var id = ["garage", "shop", "world"][j]
-		button(id, ["GARAGE", "PARTS SHOP", "WORLD TOUR"][j], x, y + j * 87, dx, 73, false, id)
-	button("fight", "QUICK FIGHT", x, h - my - 124, dx, 82, true, "play")
-	var rx = w - mx - 218
-	var top = h * .5 - 187
-	factory_label(game.parts, rx, top)
-	txt(Spec.names[game.bot_name], rx - 3, top + 47, 42, WHITE, 0, 2, true, .95)
-	region("name", rx - 5, top + 16, 231, 63)
-	icon("edit", rx + 208, top + 49, 24, DIM)
-	rect(rx, top + 88, 218, 1, LINE)
-	stats(rx, top + 122, 218)
+		var y = cy - 42 + j * 72
+		var hot = hover == id or pressed == id
+		region(id, left, y, dx, 68)
+		fade(left, y, dx, 67, Color("22435af9" if hot else "102335ea"), Color("142b4137"))
+		rect(left, y + 66, dx, 1, LINE)
+		if hot:
+			rect(left, y + 6, 3, 55, SKY)
+		icon(id, left + 29, y + 33, 31, SKY if hot else ORANGE)
+		title(["GARAGE", "PARTS SHOP", "WORLD TOUR"][j], left + 61, y + 34, 22, WHITE, 0, dx - 100)
+		icon("next", left + dx - 16, y + 34, 19, SKY if hot else DIM)
+	button("fight", "QUICK FIGHT", left, h - my - 121, dx, 82, true, "play")
+	var span = clampf(w * .191, 238., 292.)
+	var rx = w - mx - span
+	var top = cy - 205
+	overline("PERFORMANCE", rx, top)
+	for i in 4:
+		var y = top + 47 + 54 * i
+		var value = mini(100, game.hero.stats[i])
+		icon(Spec.focus[i].to_lower(), rx + 12, y, 23, DIM)
+		txt(Spec.focus[i].to_upper(), rx + 34, y, 17, WHITE, 0, 1)
+		txt(value, rx + span, y, 22, WHITE, 2, 2, true)
+		var unit = (span - 3) / 10.
+		for j in 10:
+			var ratio = clampf(value * .1 * reveal() - j, 0., 1.)
+			stripe(rx + j * unit, y + 18, unit - 3, 6, Color("2a4053"), 2)
+			if ratio > 0:
+				stripe(rx + j * unit, y + 18, (unit - 3) * ratio, 6, Color("2ab9cf").lerp(SKY, j / 9.), 2)
+	var s = game.hero.stats
+	for i in 2:
+		var x = rx + i * (span * .53)
+		txt(["HEIGHT", "MASS"][i], x, top + 278, 16, DIM)
+		txt(["%.2f m" % (s[5] / 100.), "%d kg" % s[4]][i], x, top + 307, 23, WHITE, 0, 2, true)
+	overline("SPECIAL ATTACKS", rx, top + 374)
 	for i in 2:
 		var j = game.parts[i + 4]
-		var y1 = top + 451 + i * 33
-		rect(rx, y1 - 9, 3, 18, Color(Spec.fx[j]))
-		txt(Spec.models[i + 4][j].to_upper(), rx + 13, y1, 17, WHITE, 0, 2, true)
-	var cy = h - my - 36
-	var cx = mid
-	draw_arc(Vector2(cx, cy), 11, .4, 5.3, 25, DIM, 2, true)
-	path([cx + 2, cy - 13, cx + 8, cy - 9, cx + 2, cy - 6], DIM)
-	path([cx - 26, cy, cx - 66, cy], LINE, 1.)
-	path([cx + 26, cy, cx + 66, cy], LINE, 1.)
-
-
-func factory_label(kit, x, y):
-	var maker = kit[1]
-	var model = Spec.lines[maker] if kit.count(maker) == 6 else "HYBRID"
-	marque(maker, x + 12, y)
-	txt(Spec.makers[maker] + "  /  " + model, x + 34, y, 17, Color(Spec.fx[maker]), 0, 1, false, .91)
-
-
-func marque(j, x, y):
-	var color = Color(Spec.fx[j])
-	draw_set_transform(Vector2(x, y))
-	match j:
-		0:
-			path([-10, 9, -7, -9, 10, -9, 6, -3, -1, -3, -2, 2, 4, 2], color, 3.8)
-		1:
-			path([-12, -8, 0, 0, 12, -8, 0, 10, -12, -8], color, 2.6)
-		2:
-			path([-10, -8, 10, -8, 8, 4, 0, 10, -8, 4, -10, -8], color, 2.6)
-			path([-5, -2, 5, -2], color, 3.)
-		3:
-			path([-11, -7, -3, 8, 10, -8], color, 3.4)
-			path([-2, -7, 1, -2, 5, -7], color, 2.3)
-	draw_set_transform(Vector2.ZERO)
+		var y = top + 420 + i * 53
+		chassis_icon(i + 4, rx + 16, y, 33, Color(Spec.fx[j]))
+		title(Spec.models[i + 4][j], rx + 45, y, 19, WHITE, 0, span - 45)
+	var y = h - my - 42
+	icon("rotate", mid - 82, y, 24, WHITE)
+	txt("DRAG TO ROTATE", mid - 60, y, 16, WHITE, 0, 2)
 
 
 func customize():
@@ -346,59 +64,67 @@ func customize():
 	var factory = game.factory
 	bar("PARTS SHOP" if shop else "GARAGE")
 	var x = mx
-	var top = h * .5 - 218
-	var dx = 267
+	var top = h * .5 - 230
+	var dx = 245.
+	overline("EQUIPPED", x, top)
 	for i in 6:
-		var y = top + i * 74
+		var y = top + 26 + i * 71
 		var sel = !factory and game.slot == i
-		region("slot/" + str(i), x, y, dx, 65)
-		panel(x, y, dx, 65, Color("1a2e3e") if sel else DARK, ORANGE if sel else LINE)
+		var id = "slot/" + str(i)
+		region(id, x, y, dx, 68)
+		fade(
+			x,
+			y,
+			dx,
+			68,
+			Color("88341b" if sel else "1a3448" if hover == id else "0e1e30ed"),
+			Color("6025148c" if sel else "0713239a")
+		)
+		rect(x, y + 67, dx, 1, ORANGE if sel else LINE)
 		if sel:
-			rect(x, y + 7, 4, 46, ORANGE)
-		txt(Spec.slots[i].to_upper(), x + 21, y + 21, 18, WHITE, 0, 2, true)
-		txt(Spec.makers[game.parts[i]], x + 22, y + 45, 16, DIM)
-		icon("next", x + dx - 26, y + 32, 23, ORANGE if sel else DIM)
-	if factory:
-		txt("EQUIPPED", x, top - 23, 17, DIM)
+			rect(x, y, 4, 68, ORANGE)
+		chassis_icon(i, x + 33, y + 34, 36, Color("ff9454") if sel else DIM)
+		title(Spec.slots[i], x + 68, y + 23, 18)
+		txt(Spec.makers[game.parts[i]], x + 68, y + 48, 16, WHITE if sel else DIM)
+		icon("next", x + dx - 19, y + 34, 21, ORANGE if sel else DIM)
 	if !shop:
-		button("sets", "FACTORY SETS", x, top + 447, dx, 65, false, "", factory)
-	var rx = w - mx - 273
-	txt("FACTORY SETS" if factory else Spec.slots[game.slot].to_upper(), rx, top + 10, 23, WHITE, 0, 2, true)
+		button("sets", "PARTS" if factory else "FACTORY SETS", x, top + 472, dx, 63, false, "", factory)
+	var width = 300.
+	var rx = w - mx - width
+	overline("FACTORY SETS" if factory else Spec.slots[game.slot].to_upper(), rx, top)
 	for j in 4:
-		var y = top + 43 + j * 87
+		var y = top + 26 + j * 91
 		var id = ("setpreview/" if factory else "preview/" if shop else "equip/") + str(j)
-		region(id, rx, y, 273, 76)
+		region(id, rx, y, width, 83)
 		var active = game.parts.count(j) == 6 if factory else game.parts[game.slot] == j
 		var sel = game.preview == j if shop or factory else active
-		panel(rx, y, 273, 76, Color("182a3bf4") if sel else DARK, SKY if sel else LINE)
-		marque(j, rx + 23, y + 37)
-		txt(Spec.makers[j], rx + 45, y + 19, 15, Color(Spec.fx[j]), 0, 1)
-		txt(
-			Spec.lines[j] if factory else Spec.models[game.slot][j].to_upper(),
-			rx + 44,
-			y + 46,
-			17,
-			WHITE,
-			0,
-			2,
-			true,
-			.83
+		var col = Color(Spec.fx[j])
+		var base = Color("192c3e") if hover == id else Color("101e2df5")
+		surface(rx, y, width, 83, base.lerp(col, .19) if sel else base, Color("071220f7"))
+		if sel:
+			rect(rx, y + 12, 4, 71, col)
+			rect(rx, y + 81, width - 10, 2, col)
+		marque(j, rx + 29, y + 25)
+		txt(Spec.makers[j], rx + 53, y + 24, 16, col, 0, 2)
+		title(
+			Spec.lines[j] if factory else Spec.models[game.slot][j], rx + 18, y + 57, 21, WHITE, 0, width - 36
 		)
-		if factory and !active:
-			var count = game.set_owned(j)
-			txt(
-				"OWNED" if count == 6 else "%d / 6" % count,
-				rx + 257,
-				y + 38,
-				16,
-				DIM if count == 6 else GOLD,
-				2
-			)
-		elif game.has_part(game.slot, j):
-			txt("EQUIPPED" if active else "OWNED", rx + 257, y + 38, 14, SKY if active else DIM, 2)
+		var owned = game.set_owned(j) if factory else int(game.has_part(game.slot, j))
+		if active:
+			icon("check", rx + width - 111, y + 24, 18, SKY)
+			txt("EQUIPPED", rx + width - 17, y + 24, 15, SKY, 2, 2)
+		elif owned == (6 if factory else 1):
+			txt("OWNED", rx + width - 17, y + 24, 15, DIM, 2, 2)
+		elif factory:
+			txt("%d / 6" % owned, rx + width - 17, y + 24, 17, GOLD, 2, 2)
 		else:
-			icon("credit", rx + 196, y + 38, 20, GOLD)
-			txt(Spec.price(game.slot, j), rx + 257, y + 38, 17, GOLD, 2)
+			icon("credit", rx + width - 72, y + 24, 20, GOLD)
+			txt(Spec.price(game.slot, j), rx + width - 17, y + 24, 18, GOLD, 2, 2)
+	var current = game.hero.parts[game.slot]
+	var label = Spec.technology[current] if factory else Spec.talents[game.slot][current]
+	fade(rx, top + 399, width, 49, Color("071425f5"), Color("071425a0"))
+	icon("power", rx + 24, top + 423, 21, Color(Spec.fx[current]))
+	txt(label, rx + 48, top + 423, 18, WHITE)
 	if factory:
 		var ready = game.set_owned(game.preview) == 6
 		var fitted = game.parts.count(game.preview) == 6
@@ -406,156 +132,286 @@ func customize():
 			"fitset" if ready else "findpart",
 			("EQUIPPED" if fitted else "FIT SET") if ready else "PARTS SHOP",
 			rx,
-			top + 403,
-			273,
-			66,
+			top + 469,
+			width,
+			68,
 			!fitted
 		)
 	elif shop:
 		var owned = game.has_part(game.slot, game.preview)
+		var active = game.preview == game.parts[game.slot]
 		button(
 			"buy",
-			("EQUIPPED" if game.preview == game.parts[game.slot] else "EQUIP") if owned else "BUY & EQUIP",
+			("EQUIPPED" if active else "EQUIP") if owned else "BUY & EQUIP",
 			rx,
-			top + 403,
-			273,
-			66,
-			true
+			top + 469,
+			width,
+			68,
+			!active
 		)
 	else:
-		button("shop", "PARTS SHOP", rx, top + 403, 273, 66, true, "shop")
+		button("shop", "PARTS SHOP", rx, top + 469, width, 68, true, "shop")
 	if shop or factory:
 		var old = Spec.stats(game.parts)
-		var fresh = game.hero.stats
 		var changes = []
 		for j in 6:
-			var diff = fresh[j] - old[j]
-			if diff != 0:
+			var diff = game.hero.stats[j] - old[j]
+			if diff:
 				changes.append([["PWR", "SPD", "ARM", "RCH", "kg", "cm"][j], diff])
 		if changes:
-			var width1 = changes.size() * 100.
-			panel(mid - width1 * .5 - 10, my + 26, width1 + 20, 50, DARK)
+			var step1 = minf(96., (w - 2 * mx - 530) / changes.size())
+			var start = mid + 45 - step1 * changes.size() * .5
+			surface(start - 8, my + 23, changes.size() * step1 + 16, 57, Color("132537"), DARK)
 			for j in changes.size():
 				var p = changes[j]
-				var x1 = mid - width1 * .5 + j * 100. + 50
-				txt(p[0] + "  %+d" % p[1], x1, my + 50, 16, SKY if p[1] > 0 else ORANGE, 1)
-	var current = game.hero.parts[game.slot]
-	var label = Spec.technology[current] if factory else Spec.talents[game.slot][current]
-	panel(rx, top + 481, 273, 40, DARK)
-	txt(label, rx + 136, top + 500, 17, Color(Spec.fx[current]), 1)
-	var py = h - my - 52
-	panel(mid - 207, py - 33, 414, 66, DARK)
+				var x1 = start + j * step1 + step1 * .5
+				txt(p[0] + "  %+d" % p[1], x1, my + 51, 17, SKY if p[1] > 0 else ORANGE, 1, 2, false, .94)
+	var py = h - my - 53
+	surface(mid - 244, py - 33, 470, 67, Color("192939"), DARK)
+	txt("PAINT", mid - 221, py, 16, DIM)
 	for i in Spec.paints.size():
-		var px = mid + (i - 3) * 56
-		region("paint/" + str(i), px - 27, py - 28, 54, 56)
-		draw_circle(Vector2(px, py), 17, Color(Spec.paints[i]), true, -1, true)
+		var px = mid + 25 + (i - 3) * 55
+		region("paint/" + str(i), px - 27, py - 30, 54, 60)
+		var tint = Color(Spec.paints[i])
+		stripe(px - 20, py - 17, 34, 34, tint, 7.)
+		stripe(px - 14, py - 16, 34, 9, tint.lightened(.23), 2.)
 		if i == game.paint:
-			draw_arc(Vector2(px, py), 22, 0, TAU, 40, WHITE, 2.4, true)
-	txt("PAINT", mid - 223, py, 17, DIM, 2)
+			path(
+				[px - 25, py + 21, px - 16, py - 21, px + 26, py - 21, px + 17, py + 21, px - 25, py + 21],
+				WHITE,
+				2.4
+			)
+			icon("check", px, py, 20, INK)
+
+
+# Five original venue marks at a common 44-unit scale.
+func landmark(index, x, y, col):
+	draw_set_transform(Vector2(x, y))
+	match index:
+		0:  # Lisbon suspension bridge
+			for i in [-1, 1]:
+				path([i * 13, 14, i * 13, -14], col, 3.)
+				path([i * 22, 3, i * 13, -11, i * 7, -5, 0, -3], col)
+				path([i * 6, -4, i * 6, 5], col, 1.5)
+			path([-22, 5, 22, 5], col, 2.7)
+		1:  # New York skyline
+			path(
+				[
+					-20,
+					15,
+					-20,
+					-3,
+					-12,
+					-3,
+					-12,
+					9,
+					-7,
+					9,
+					-7,
+					-9,
+					-3,
+					-9,
+					-3,
+					-15,
+					3,
+					-15,
+					3,
+					-9,
+					7,
+					-9,
+					7,
+					5,
+					11,
+					5,
+					11,
+					-4,
+					18,
+					-8,
+					18,
+					15,
+					-20,
+					15
+				],
+				col
+			)
+			path([0, -15, 0, -21], col)
+			for i in 4:
+				rect(-3, -6 + i * 5, 6, 2, col)
+		2:  # Tokyo tower
+			for i in [-1, 1]:
+				path([i * 15, 16, i * 8, 6, i * 5, -3, 0, -21], col, 2.3)
+			path([-15, 16, -6, 9, 6, 9, 15, 16], col)
+			path([-11, 4, 11, 4], col, 3.)
+			path([-6, -5, 6, -5], col, 2.5)
+		3:  # Table Mountain
+			path([-22, 10, -16, 1, -10, 4, -4, -10, 10, -10, 15, -2, 21, 6], col, 2.6)
+			path([-17, 10, -6, 10, 5, 0, 9, 3, 14, 0], col)
+			path([-14, 15, 16, 15], col, 2.6)
+		4:  # Sydney harbour
+			path([-22, 12, 22, 12], col, 2.7)
+			path([-14, 8, -20, -2, -12, 0, -7, 5, -11, -13, -1, -10, 5, -3], col)
+			path([-5, 8, 2, -4, 10, -12, 18, -15, 12, 3, 20, 1, 16, 8, -14, 8], col, 2.4)
+			path([1, 8, 9, 4, 13, 3], col)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
 func world():
+	fade(w, 0, -w * .46, h, Color("071526"), Color("08132300"))
 	bar("WORLD TOUR")
-	var x = w * .634
+	var x = w * .622
 	var dx = w - x - mx
-	var top = h * .5 - 229
+	var top = h * .5 - 231
+	overline("CHAMPIONSHIPS", x, top)
+	var labels = []
+	# Visible pins have separate regions from their corresponding event rows.
 	for i in 5:
 		var pos = game.globe.pin(i)
-		if (pos - game.globe.position).dot(game.cam.position - pos) > 0:
-			var p = game.cam.unproject_position(pos)
-			draw_circle(p, 7, ORANGE if i == game.cup else WHITE)
-			draw_arc(p, 11 + 3 * sin(game.time * 4.), 0., TAU, 40, ORANGE, 2., true)
-			panel(p.x - 64, p.y + 22, 128, 34, DARK)
-			txt(Spec.venues[i], p.x, p.y + 38, 16, WHITE, 1)
-			region("venue/" + str(i), p.x - 57, p.y - 22, 114, 80)
-		var y = top + i * 79
+		if (pos - game.globe.position).dot(game.cam.position - pos) <= 0:
+			continue
+		var point = game.cam.unproject_position(pos)
 		var active = i == game.cup
-		panel(x, y, dx, 69, Color("15293b") if active else DARK, ORANGE if active else LINE)
-		txt("%02d" % (i + 1), x + 29, y + 34, 20, ORANGE if active else DIM, 1, 2, true)
-		txt(Spec.cups[i].to_upper(), x + 63, y + 22, 20, WHITE, 0, 2, true)
-		txt(
-			(
-				Spec.venues[i]
-				+ "    /    "
-				+ str(game.cups[i])
-				+ " titles"
-				+ ("    /    %d of 3 wins" % game.runs[i] if game.runs[i] else "")
-			),
-			x + 63,
-			y + 48,
-			15,
-			DIM
+		var col = ORANGE if active else WHITE
+		draw_circle(point, 9, INK)
+		draw_circle(point, 6, col)
+		draw_arc(point, 13 + 2 * sin(game.time * 3.), 0., TAU, 32, col, 2., true)
+		var label_x = clampf(point.x, mx + 64, x - 80)
+		var label_y = clampf(point.y + 39, my + 115, h - my - 30)
+		var r = Rect2(label_x - 65, label_y - 18, 130, 36)
+		for other in labels:
+			if r.intersects(other):
+				r.position.y = other.position.y - 40
+		labels.append(r)
+		surface(
+			r.position.x,
+			r.position.y,
+			130,
+			36,
+			Color("ff883c") if active else Color("152839"),
+			ORANGE if active else DARK,
+			6.
 		)
-		icon("next", x + dx - 29, y + 35, 24)
-		region("venue/" + str(i), x, y, dx, 69)
-	button("cup", "RESUME CUP" if game.runs[game.cup] else "ENTER CUP", x, top + 422, dx, 73, true, "play")
-	txt("WIN 3 IN A ROW TO TAKE THE CUP", x + dx * .5, top + 406, 15, DIM, 1, 1)
+		txt(Spec.venues[i], label_x, r.get_center().y, 17, INK if active else WHITE, 1, 2)
+		region(
+			"pin/" + str(i),
+			r.position.x,
+			minf(point.y - 13, r.position.y),
+			130,
+			absf(r.position.y - point.y) + 58
+		)
+	for i in 5:
+		var y = top + 26 + i * 78
+		var active = i == game.cup
+		var id = "venue/" + str(i)
+		var col = ORANGE if active else DIM
+		surface(
+			x,
+			y,
+			dx,
+			72,
+			Color("283d50") if active or hover == id else Color("132437"),
+			Color("0f1b28") if active else Color("091320")
+		)
+		if active:
+			rect(x, y + 12, 4, 60, ORANGE)
+			rect(x, y + 70, dx - 10, 2, ORANGE)
+		landmark(i, x + 36, y + 36, col)
+		title(Spec.cups[i], x + 69, y + 24, 20, WHITE, 0, dx - 146)
+		txt(Spec.venues[i], x + 70, y + 51, 17, DIM)
+		for j in 3:
+			stripe(x + dx - 137 + j * 19, y + 48, 15, 7, SKY if game.runs[i] > j else Color("354d60"), 2)
+		icon("cup", x + dx - 51, y + 35, 24, GOLD if game.cups[i] else DIM)
+		txt(game.cups[i], x + dx - 15, y + 35, 17, WHITE, 2, 2)
+		region(id, x, y, dx, 72)
+	var wins = game.runs[game.cup]
+	txt("%d / 3 wins   •   Win three in a row" % wins, x + dx * .5, top + 441, 17, WHITE, 1)
+	button("cup", "RESUME CUP" if wins else "ENTER CUP", x, top + 469, dx, 71, true, "play")
 
 
 func settings():
-	rect(0, 0, w, h, Color("040a12d9"))
-	var x = mid - 265
-	var y = h * .5 - 249
-	panel(x, y, 530, 498, DARK)
-	txt("SETTINGS", x + 36, y + 54, 29, WHITE, 0, 2, true)
-	button("back", "", x + 439, y + 25, 59, 57, false, "back")
+	modal("SETTINGS", 740, 536)
+	var x = mid - 332
+	var y = h * .5 - 143
 	for i in 3:
-		var cy = y + 104 + i * 85
+		var cy = y + i * 93
 		var id = ["sound", "quality", "unlock"][i]
-		txt(["Sound", "Resolution", "Unlock all parts"][i], x + 35, cy + 32, 22)
-		button(
-			id,
+		var active = [!game.quiet, game.scale_3d == 1., game.unlock][i]
+		icon(["sound", "quality", "garage"][i], x + 22, cy + 35, 31, SKY if active else DIM)
+		title(["SOUND", "RESOLUTION", "UNLOCK ALL PARTS"][i], x + 65, cy + 20, 20)
+		txt(
 			[
-				"OFF" if game.quiet else "ON",
-				"NATIVE" if game.scale_3d == 1. else "ECO",
-				"ON" if game.unlock else "OFF"
+				"Interface and fight sounds",
+				"Native detail or lower power use",
+				"Unowned parts reset when disabled"
 			][i],
-			x + 326,
-			cy,
-			169,
-			61,
-			false,
-			"",
-			i == 2 and game.unlock
+			x + 65,
+			cy + 52,
+			17,
+			DIM
 		)
-	txt("Test parts return to stock when disabled.", mid, y + 365, 17, DIM, 1, 0)
-	rect(x + 34, y + 397, 462, 1, LINE)
-	button("voice", "VOICE COACH", x + 35, y + 417, 221, 58)
-	txt("WINS %d  /  FIGHTS %d" % [game.wins, game.fights], x + 376, y + 446, 16, SKY, 1, 2, true)
+		var sx = x + 475
+		region(id, sx, cy, 187, 69)
+		surface(sx, cy + 4, 187, 61, Color("1e3949") if active else Color("1a2939"), Color("101c2a"))
+		txt(
+			("NATIVE" if active else "ECO") if i == 1 else ("ON" if active else "OFF"),
+			sx + 18,
+			cy + 34,
+			18,
+			WHITE,
+			0,
+			2
+		)
+		stripe(sx + 109, cy + 23, 58, 23, Color("287f8f") if active else Color("374653"), 5)
+		stripe(sx + (137 if active else 109), cy + 20, 29, 29, SKY if active else DIM, 6)
+		rect(x, cy + 80, 661, 1, LINE)
+	button("voice", "VOICE COACH", x, y + 296, 287, 68, false, "mic")
+	txt("%d WINS    /    %d FIGHTS" % [game.wins, game.fights], x + 663, y + 331, 18, DIM, 2, 2)
 
 
 func voice_settings():
 	var mic = game.voice
-	rect(0, 0, w, h, Color("040a12d9"))
-	var x = mid - 330
-	var y = h * .5 - 296
-	panel(x, y, 660, 592, DARK)
-	txt("VOICE COACH", x + 36, y + 51, 28, WHITE, 0, 2, true)
-	button("back", "", x + 563, y + 23, 61, 57, false, "back")
-	txt("Train each call once in a quiet room. Use headphones in fights.", mid, y + 110, 18, WHITE, 1, 0)
-	txt("The mic runs during training and enabled bouts. Only sound", mid, y + 148, 17, DIM, 1, 0)
-	txt("patterns are saved, on this device. No recordings are kept.", mid, y + 171, 17, DIM, 1, 0)
+	modal("VOICE COACH", 804, 594)
+	var x = mid - 362
+	var y = h * .5 - 297
+	txt("Train each call in a quiet room. Use headphones during fights.", x, y + 134, 19, WHITE)
+	txt(
+		"The mic runs during training and enabled fights. Only patterns stay on this device.",
+		x,
+		y + 166,
+		17,
+		DIM,
+		0,
+		0
+	)
 	for i in 3:
-		var top = y + 200 + i * 76
-		txt(mic.PROMPTS[i], x + 44, top + 29, 22, WHITE, 0, 1)
-		var status = "TRAIN" if mic.templates[i].is_empty() else "RETRAIN"
+		var cy = y + 196 + i * 79
+		var saved = !mic.templates[i].is_empty()
+		var recording = mic.training == i
+		icon(["attack", "armor", "target"][i], x + 24, cy + 32, 32, SKY if saved else ORANGE)
+		title(mic.PROMPTS[i], x + 65, cy + 32, 22, WHITE, 0, 300)
+		if recording:
+			for k in 12:
+				var level = 6 + 19 * absf(sin(game.time * 6. + k * .72))
+				rect(x + 380 + 8 * k, cy + 32 - level * .5, 4, level, SKY)
+		elif saved:
+			icon("check", x + 463, cy + 32, 24, SKY)
 		button(
 			"train/" + str(i),
-			"LISTENING" if mic.training == i else status,
-			x + 423,
-			top,
-			190,
-			58,
+			"LISTENING" if recording else "RETRAIN" if saved else "TRAIN",
+			x + 501,
+			cy,
+			223,
+			63,
 			false,
 			"",
-			mic.training == i
+			recording
 		)
-	txt(mic.hint, mid, y + 455, 18, SKY, 1)
-	button("clear", "CLEAR SAMPLES", x + 44, y + 499, 241, 61)
+		rect(x, cy + 71, 724, 1, LINE)
+	txt(mic.hint if mic.hint else "Tap Train, then speak when prompted.", mid, y + 461, 18, SKY, 1)
+	button("clear", "CLEAR SAMPLES", x, y + 503, 294, 62)
 	if mic.complete():
-		button("listen", "VOICE ON" if mic.enabled else "VOICE OFF", x + 371, y + 499, 241, 61, mic.enabled)
+		button("listen", "VOICE ON" if mic.enabled else "VOICE OFF", x + 440, y + 503, 284, 62, mic.enabled)
 	else:
-		txt("Train all 3 to enable", x + 492, y + 529, 17, DIM, 1)
+		txt("Train all three calls to enable", x + 724, y + 534, 18, DIM, 2)
 
 
 # Atlas rectangles in 128 x 200 design units. The paired slots have two
@@ -639,6 +495,10 @@ func silhouette(center, scale1, ratios, broken, hit = null):
 		draw_line(pos - m, pos + m, Color("ff8470"), 2.6, true)
 
 
+const MARK_SIDE = [-1, 1, 1, -1, -1, 1]
+const MARK_Y = [22, 35, 81, 56, 100, 136]
+
+
 func body_status(i, top, col):
 	var b = game.bout
 	var values = b.display[i]
@@ -653,87 +513,126 @@ func body_status(i, top, col):
 			break
 	var cx = mx + 94 if i == 0 else w - mx - 94
 	var cy = top + 85
-	panel(cx - 94, top, 188, 170, Color("06101ccc"), Color("60788b80"), 10.)
-	rect(cx - 27, top, 54, 2, col)
+	fade(cx - 94, top, 188, 170, Color("05101ded"), Color("05101d80"), true)
+	rect(cx - 94, top, 188, 1, LINE)
+	stripe(cx - 25, top, 50, 3, col)
+	for s in [-1, 1]:
+		stripe(cx + s * 93, top + 153, 2, 15, LINE, 0.)
+		stripe(cx + s * 93, top + 167, -s * 15, 2, LINE, 0.)
 	silhouette(Vector2(cx, cy), .72, ratios, values[4], hit)
 	# Only damaged plates need a readout in the live view.
 	for j in 6:
 		var amount = ratios[j]
 		if amount >= 1.:
 			continue
-		var side = [-1, 1, 1, -1, -1, 1][j]
-		var y = top + [22, 35, 81, 56, 100, 136][j]
+		var side = MARK_SIDE[j]
+		var y = top + MARK_Y[j]
 		var stem = [14, 22, 18, 42, 46, 24][j]
 		var tint = condition_color(amount)
 		var dy = [0, 12, -5, 0, 0, 0][j]
-		path(
-			[cx + side * stem, y + dy, cx + side * (stem + abs(dy)), y, cx + side * 51, y],
-			Color(tint, .76),
-			1.6
-		)
+		var line = Color(tint, .76)
+		if dy:
+			stripe(cx + side * (stem + abs(dy)), y + dy, side * 2, -dy, line, -side * abs(dy))
+		stripe(cx + side * (stem + abs(dy)), y - 1, side * (51 - stem - abs(dy)), 2, line, 0.)
+	for j in 6:
+		var amount = ratios[j]
+		if amount >= 1.:
+			continue
+		var side = MARK_SIDE[j]
+		var y = top + MARK_Y[j]
+		var tint = condition_color(amount)
 		txt(condition_label(amount), cx + side * 71, y, 17, tint, 1, 2, false, .86)
+
+
+func fighter_name(i):
+	return Spec.names[game.bot_name if !i else game.foe]
+
+
+func fighter_color(i):
+	# A brighter readout preserves contrast for the red and violet paints.
+	return Color(game.bout.bots[i].paint).lightened(.22)
 
 
 func damage_report(i, cy):
 	var b = game.bout
-	var values = b.display[i]
-	var x = mx if !i else w - mx - 263
-	var col = Color(b.bots[i].paint).lightened(.15)
+	var dx = minf(341., mid - mx - 174)
+	var x = mx if !i else w - mx - dx
+	var col = fighter_color(i)
 	var ratios = part_ratios(i)
-	panel(x, cy - 147, 263, 294, DARK, LINE)
-	txt(Spec.names[game.bot_name if !i else game.foe], x + 19, cy - 117, 23, col, 0, 2, true)
-	rect(x + 17, cy - 94, 229, 1, LINE)
-	silhouette(Vector2(x + 65, cy + 18), .82, ratios, values[4])
+	surface(x, cy - 168, dx, 336, Color("142638"), DARK, 18.)
+	stripe(x + 21, cy - 168, dx - 42, 4, col)
+	title(fighter_name(i), x + 21, cy - 130, 27, col, 0, dx - 85)
+	marque(b.bots[i].parts[1], x + dx - 33, cy - 130)
+	rect(x + 19, cy - 99, dx - 38, 1, LINE)
+	silhouette(Vector2(x + 73, cy + 29), .9, ratios, b.display[i][4])
 	for j in 6:
-		var y = cy - 71 + j * 36
+		var y = cy - 73 + j * 40
 		var tint = condition_color(ratios[j])
-		txt(Spec.slots[j].to_upper(), x + 127, y, 16, WHITE, 0, 1, false, .91)
-		txt(condition_label(ratios[j]), x + 245, y, 17, tint, 2, 2)
-		rect(x + 127, y + 14, 118, 3, Color("2d3b49"))
-		rect(x + 127, y + 14, 118 * ratios[j], 3, tint)
+		txt(Spec.slots[j].to_upper(), x + 144, y, 16, WHITE)
+		txt(condition_label(ratios[j]), x + dx - 18, y, 17, tint, 2, 2)
+		rect(x + 144, y + 15, dx - 162, 4, Color("2d3b49"))
+		rect(x + 144, y + 15, (dx - 162) * ratios[j], 4, tint)
+
+
+func pause_screen():
+	regions.clear()
+	rect(0, 0, w, h, Color("030a15db"))
+	var cy = h * .5
+	title("PAUSED", mid, cy - 241, 46, WHITE, 1)
+	for i in 2:
+		damage_report(i, cy)
+	overline("COACHING", mid - 77, cy - 119)
+	txt("Calls guide your bot for 5 seconds.", mid, cy - 76, 18, WHITE, 1)
+	button("back", "RESUME", mid - 150, cy - 32, 300, 68, true, "play")
+	button("home", "LEAVE FIGHT", mid - 150, cy + 52, 300, 65)
+	if game.ar:
+		button("arena", "NORMAL VIEW", mid - 150, cy + 132, 300, 62)
+	txt("%   Integrity remaining", mid - 27, cy + 245, 18, DIM, 2)
+	txt("×   Broken part", mid + 27, cy + 245, 18, Color("ff8566"))
+
+
+const VIEWS = [preload("res://ringside.png"), preload("res://tabletop.png")]
 
 
 func view_picker():
 	regions.clear()
-	rect(0, 0, w, h, Color("020811cd"))
-	var cy = h * .5
-	panel(mid - 421, cy - 219, 842, 438, DARK, LINE, 21.)
-	button("back", "", mid - 396, cy - 197, 58, 55, false, "back")
-	txt("CHOOSE YOUR VIEW", mid, cy - 163, 34, WHITE, 1, 2, true)
+	modal("CHOOSE YOUR VIEW", 1012, 552)
+	var y = h * .5 - 150
 	for i in 2:
-		var x = mid - 191 + 382 * i
-		var id = "normal" if i == 0 else "augmented"
-		var col = ORANGE if i == 0 else SKY
-		var active = hover == id or pressed == id
-		region(id, x - 182, cy - 105, 364, 212)
-		panel(x - 182, cy - 105, 364, 212, Color("1b3142" if active else "102031"), col if active else LINE)
-		rect(x - 154, cy - 105, 83, 3, col)
-		draw_set_transform(Vector2(x, cy - 43))
-		if i == 0:
-			for z in [0, 15]:
-				path([-48,z-6,-23,z-19,23,z-19,48,z-6,48,z+6,23,z+19,-23,z+19,-48,z+6,-48,z-6], col, 3.)
-			for k in [-48,-23,23,48]:
-				var y = 6 if abs(k) == 48 else 19
-				path([k,y,k,y+15], col, 3.)
+		var x = mid - 472 + i * 481
+		var id = "normal" if !i else "augmented"
+		var col = ORANGE if !i else SKY
+		var hot = hover == id or pressed == id
+		region(id, x, y, 463, 306)
+		draw_texture_rect(VIEWS[i], Rect2(x, y, 463, 216), false)
+		fade(x, y + 124, 463, 92, Color("06111e00"), Color("081322"), true)
+		fade(x, y + 216, 463, 90, Color("081322"), Color("0e1e2d") if !hot else Color("20374b"), true)
+		if i:
+			for sx in [-1, 1]:
+				for sy in [-1, 1]:
+					var px = x + 231 + sx * 185
+					var py = y + 102 + sy * 76
+					path([px - sx * 22, py, px, py, px, py - sy * 22], col, 3.)
 		else:
-			for sx in [-1,1]:
-				for sy in [-1,1]:
-					path([sx*27,sy*30,sx*43,sy*30,sx*43,sy*15], col, 3.)
-			path([-22,-10,0,-21,22,-10,22,10,0,22,-22,10,-22,-10,0,1,22,-10], col, 3.)
-			path([0,1,0,22], col, 3.)
-		draw_set_transform_matrix(Transform2D.IDENTITY)
-		txt("NORMAL" if !i else "AUGMENTED REALITY", x, cy + 29, 26, col, 1, 2, true)
-		txt("Watch from the arena" if !i else "Place bots on a real surface", x, cy + 70, 18, WHITE, 1)
-	txt("AR uses your rear camera and Google Play Services for AR (ARCore).", mid, cy + 146, 17, DIM, 1)
-	txt("Google’s Privacy Policy applies. Choose a safe area away from traffic.", mid, cy + 174, 17, DIM, 1)
+			rect(x + 21, y + 20, 83, 29, DARK)
+			draw_circle(Vector2(x + 36, y + 35), 5, ORANGE)
+			txt("LIVE", x + 49, y + 34, 16, WHITE, 0, 2)
+		title("NORMAL" if !i else "AUGMENTED REALITY", x + 23, y + 227, 27, col, 0, 371)
+		txt("Watch from the arena" if !i else "Place bots on a real surface", x + 24, y + 269, 19, WHITE)
+		icon("next", x + 421, y + 249, 29, col)
+		rect(x, y + 303, 463, 3, col)
+		if hot:
+			draw_rect(Rect2(x, y, 463, 306), col, false, 2.)
+	txt("AR uses your rear camera and Google Play Services for AR (ARCore).", mid, y + 347, 17, WHITE, 1)
+	txt("Google’s Privacy Policy applies. Choose a safe area away from traffic.", mid, y + 376, 17, DIM, 1)
 
 
 func placement():
 	var ar = game.ar
 	var msg = ar.MESSAGE.get(ar.state, "Finding a surface…")
 	if ar.state < 0:
-		panel(mid - 357, h * .5 - 141, 714, 282, DARK, LINE)
-		txt("AR UNAVAILABLE", mid, h * .5 - 81, 31, WHITE, 1, 2, true)
+		surface(mid - 357, h * .5 - 141, 714, 282, Color("172e43"), DARK, 20.)
+		title("AR UNAVAILABLE", mid, h * .5 - 81, 32, ORANGE, 1)
 		txt(msg, mid, h * .5 - 19, 20, DIM, 1)
 		button("arena", "NORMAL VIEW", mid - 132, h * .5 + 41, 264, 65, true)
 		if !ar.started:
@@ -743,7 +642,7 @@ func placement():
 		return
 	fade(0, 0, w, 165, Color("020814fa"), Color("05091000"), true)
 	fade(0, h, w, -154, Color("020611d6"), Color("05091000"), true)
-	panel(mid - 293, my + 26, 586, 59, DARK)
+	surface(mid - 293, my + 26, 586, 59, Color("172e43"), DARK)
 	txt(msg, mid, my + 55, 19, WHITE, 1)
 	button("arena", "NORMAL VIEW", w - mx - 182, my + 26, 182, 59)
 	if ar.started:
@@ -752,17 +651,146 @@ func placement():
 	var ready = ar.state == ar.State.PREVIEW
 	var target = Vector2(mid, h * .62)
 	var color = SKY if ready else WHITE
+	draw_circle(target, 32, Color("0813217a"))
 	draw_circle(target, 4, color)
 	for k in 4:
 		draw_arc(target, 26, k * PI / 2. + .24, (k + 1) * PI / 2. - .24, 16, color, 3., true)
 	var y = h - my - 96
 	for i in 3:
-		button("size/" + str(i), ["45 CM", "90 CM", "3 M"][i], mid - 370 + i * 139, y, 128, 65, false, "", ar.size_index == i)
+		button(
+			"size/" + str(i),
+			["45 CM", "90 CM", "3 M"][i],
+			mid - 370 + i * 139,
+			y,
+			128,
+			65,
+			false,
+			"",
+			ar.size_index == i
+		)
 	if ready:
 		button("place", "PLACE & FIGHT", mid + 66, y, 304, 65, true)
 	else:
-		panel(mid + 66, y, 304, 65, DARK)
-		txt("FINDING SURFACE" if ar.state else "CONNECTING", mid + 218, y + 32, 18, DIM, 1, 2, true)
+		surface(mid + 66, y, 304, 65, Color("162b40"), DARK)
+		title("FINDING SURFACE" if ar.state else "CONNECTING", mid + 218, y + 32, 18, DIM, 1)
+
+
+func score_strip(i, top):
+	var b = game.bout
+	var s = b.display[i]
+	var col = fighter_color(i)
+	var dx = minf(495., mid - mx - 187.)
+	var x = mid - 101 - dx if !i else mid + 101
+	var edge = x if !i else x + dx
+	var inner = x + dx if !i else x
+	var sign1 = 1 if !i else -1
+	var align = i * 2
+	var hp = clampf(s[6] / 155., 0., 1.)
+	var charge = clampf(s[7] / 100., 0., 1.)
+	fade(x - 10, top - 5, dx + 20, 82, Color("03101ef2"), Color("0208148e"), true)
+	stripe(edge + (1 if !i else -10), top + 2, 7, 23, col, 5.)
+	title(fighter_name(i), edge + sign1 * 26, top + 14, 26, WHITE, align, dx - 137)
+	txt("%d%%" % ceili(hp * 100.), inner, top + 14, 22, col if hp > .25 else CRITICAL, 2 - align, 2, true)
+	txt("HP", inner - sign1 * 72, top + 14, 16, DIM, 2 - align, 1)
+	var bar_y = top + 35
+	rect(x, bar_y, dx, 14, Color("304052"))
+	# Sample the visible timeline. During replays, live health would
+	# show the outcome of an impact before the strike has landed.
+	var timeline = b.highlight if b.slow >= 0 else b.history
+	var cursor = int(b.slow) if b.slow >= 0 else timeline.size() - 1
+	if cursor > 0:
+		var old = timeline[maxi(0, cursor - 16)][0][i][6]
+		var loss = maxf(0., old / 155. - hp) * dx
+		if loss > 0:
+			rect(x + dx * hp if !i else x + dx * (1. - hp) - loss, bar_y, loss, 14, Color("ffb55b"))
+	var fill = dx * hp
+	var start = x if !i else x + dx - fill
+	if fill > 0:
+		fade(start, bar_y, fill, 14, col, col.darkened(.24), true)
+		rect(start, bar_y, fill, 2, col.lightened(.37))
+	for j in range(1, 10):
+		stripe(x + dx * j * .1 - 2, bar_y, 2, 14, Color("051122a0"), 4.)
+	var energy = dx - 88
+	var ex = x if !i else x + 88
+	txt("ENERGY", inner, top + 63, 15, DIM, 2 - align, 2)
+	rect(ex, top + 60, energy, 6, Color("2f4154"))
+	rect(
+		ex if !i else ex + energy * (1. - charge),
+		top + 60,
+		energy * charge,
+		6,
+		WHITE if charge > .2 else GOLD
+	)
+	body_status(i, top + 90, col)
+
+
+func clock_plate(top):
+	var b = game.bout
+	var sim = b.sim
+	surface(mid - 89, top - 7, 178, 88, Color("1a3045"), Color("060d16"), 14.)
+	var remain = ceili(90. - minf(b.render_time, sim.seconds))
+	txt(
+		"%d:%02d" % [remain / 60, remain % 60],
+		mid,
+		top + 19,
+		33,
+		WHITE if remain > 10 else ORANGE,
+		1,
+		2,
+		true
+	)
+	var info = "1 V 1" if game.match_type == "quick" else "BOUT " + str(game.round_no + 1)
+	var tint = DIM
+	if b.slow >= 0:
+		info = "REPLAY"
+		tint = ORANGE
+	elif b.delay <= 0 and sim.result == -1:
+		if b.special_clock > 0:
+			info = b.special
+			tint = DIM.lerp(b.accent, smoothstep(0., .16, b.special_clock))
+		elif b.banner > 0 and b.caption:
+			info = b.caption
+			tint = DIM.lerp(GOLD, smoothstep(0., .16, b.banner))
+	var length = heavy.get_string_size(info, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+	txt(info, mid, top + 55, 17, tint, 1, 1, false, minf(1., 154. / maxf(length, 1.)))
+	stripe(mid - 32, top + 78, 64, 3, tint, 2.)
+
+
+func coaching():
+	var sim = game.bout.sim
+	var active = sim.seconds < sim.until
+	var y = h - my - 88
+	if sim.fighters[0].down > .18 or sim.fighters[0].rest > .1:
+		surface(mid - 172, y, 344, 62, Color("17293a"), DARK)
+		title("RECOVERING", mid, y + 28, 21, ORANGE, 1)
+		rect(mid - 164, y + 56, 322 * clampf(1. - sim.fighters[0].rest / 1.49, 0., 1.), 4, ORANGE)
+		return
+	var prompt = "MIC ON" if game.voice.listening else "COACH"
+	var remaining = clampf(sim.until - sim.seconds, 0., 5.)
+	txt(
+		"%ds" % ceili(remaining) if active else prompt,
+		mid - 358,
+		y + 32,
+		18,
+		SKY if active else WHITE,
+		2,
+		2,
+		true
+	)
+	for i in 3:
+		var x = mid - 337 + i * 228
+		var sel = active and sim.advice == ["Attack", "Defend", "Head"][i]
+		var id = "coach/" + str(i)
+		var hot = hover == id or pressed == id
+		var col = SKY if sel else WHITE
+		region(id, x, y, 218, 65)
+		surface(
+			x, y, 218, 65, Color("175368") if sel else Color("20394c") if hot else Color("15283bec"), DARK
+		)
+		icon(["attack", "armor", "target"][i], x + 29, y + 32, 27, SKY if sel else ORANGE)
+		title(["ATTACK", "DEFEND", "TARGET HEAD"][i], x + 54, y + 33, 19, col, 0, 149)
+		if sel:
+			stripe(x + 5, y + 59, 202 * remaining / 5., 4, SKY, 1.)
 
 
 func live():
@@ -770,170 +798,102 @@ func live():
 		placement()
 		return
 	var b = game.bout
-	var sim = b.sim
-	if b.exiting > 0 and !game.paused:
+	if game.paused:
+		pause_screen()
 		return
-	var top = my + 23
-	fade(0, 0, w, 176, Color("020814fa"), Color("05091000"), true)
-	fade(0, h, w, -128, Color("020611d6"), Color("05091000"), true)
+	if b.exiting > 0:
+		return
+	var top = my + 20
+	fade(0, 0, w, 159, Color("030913f9"), Color("03091300"), true)
+	fade(0, h, w, -128, Color("020611df"), Color("05091000"), true)
 	for i in 2:
-		var s = b.display[i]
-		var col = Color(b.bots[i].paint).lightened(.1)
-		var dx = minf(w * .32, mid - mx - 163.)
-		var x = mid - 94 - dx if i == 0 else mid + 94
-		var label = Spec.names[game.bot_name if !i else game.foe]
-		txt(label, x if !i else x + dx, top + 14, 24, WHITE, i * 2, 2, true)
-		var stamina_x = x + dx if i == 0 else x
-		txt("HP  %d%%" % ceili(s[6] / 1.55), stamina_x, top + 16, 18, col, 2 - i * 2)
-		var hp = dx * maxf(0, s[6] / 155.)
-		rect(x, top + 38, dx, 12, Color("233042"))
-		rect(x if !i else x + dx - hp, top + 38, hp, 12, col)
-		var energy = (dx - 87) * minf(1, s[7] / 100.)
-		txt("ENERGY", stamina_x, top + 64, 16, DIM, 2 - i * 2)
-		rect(x if !i else x + 87, top + 62, dx - 87, 5, Color("263544"))
-		rect(x if !i else x + dx - energy, top + 62, energy, 5, WHITE)
-		if !game.paused:
-			body_status(i, top + 93, col)
-	panel(mid - 74, top, 148, 69, DARK)
-	var remain = ceili(90. - minf(b.render_time, sim.seconds))
-	txt("%d:%02d" % [remain / 60, remain % 60], mid, top + 23, 26, WHITE, 1, 2, true)
-	# Keep move names in the clock panel, clear of visors and high kicks.
-	var info = "1 V 1" if game.match_type == "quick" else "BOUT " + str(game.round_no + 1)
-	var tint = DIM
-	if b.slow < 0 and b.delay <= 0 and sim.result == -1 and !game.paused:
-		if b.special_clock > 0:
-			info = b.special
-			tint = DIM.lerp(b.accent, smoothstep(0., .16, b.special_clock))
-		elif b.banner > 0 and b.caption:
-			info = b.caption
-			tint = DIM.lerp(GOLD, smoothstep(0., .16, b.banner))
-	var width = 1.
-	if info.length() > 10:
-		width = minf(1., 132. / heavy.get_string_size(info, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x)
-	txt(info, mid, top + 52, 17, tint, 1, 1, false, width)
-	button("back", "", w - mx - 43, top, 55, 55, false, "pause")
+		score_strip(i, top)
+	clock_plate(top)
+	button("back", "", w - mx - 58, top, 58, 58, false, "pause")
 	if b.slow >= 0:
-		panel(mid - 104, h - my - 87, 208, 54, DARK)
-		draw_circle(Vector2(mid - 81, h - my - 60), 5, ORANGE)
-		txt("REPLAY   ×0.4", mid + 7, h - my - 61, 19, WHITE, 1, 2, true)
-		button("skip", "SKIP", w - mx - 124, h - my - 91, 125, 62)
+		surface(mid - 143, h - my - 85, 286, 59, Color("1c3044"), DARK)
+		ticks(mid - 118, h - my - 55, ORANGE, 3, 20)
+		title("REPLAY", mid - 78, h - my - 55, 21, WHITE)
+		txt("×0.4", mid + 92, h - my - 55, 20, ORANGE, 1, 2, true)
+		var track = clampf(b.slow / maxi(1, b.highlight.size()), 0., 1.)
+		rect(mid - 135, h - my - 30, 262, 3, LINE)
+		rect(mid - 135, h - my - 30, 262 * track, 3, ORANGE)
+		button("skip", "SKIP", w - mx - 140, h - my - 88, 140, 64)
 	elif b.delay > 0:
+		var bottom = h - my - 61
 		for i in 2:
-			var x = mx if i == 0 else w - mx - 246
-			panel(x, h - my - 85, 246, 52, DARK)
-			factory_label(b.bots[i].parts, x + 15, h - my - 59)
-		txt(
-			"QUICK FIGHT" if game.match_type == "quick" else Spec.cups[game.cup].to_upper(),
+			var x = mx if !i else w - mx - 247
+			surface(x, bottom - 30, 247, 60, Color("132539"), DARK)
+			factory_label(b.bots[i].parts, x + 15, bottom)
+		title(
+			"QUICK FIGHT" if game.match_type == "quick" else Spec.cups[game.cup],
 			mid,
-			h - my - 75,
-			29,
+			bottom - 14,
+			31,
 			WHITE,
 			1,
-			2,
-			true
+			448
 		)
-		txt("Tap a call to guide your bot for 5 seconds.", mid, h - my - 36, 18, WHITE, 1)
-	elif b.exiting <= 0 and sim.result == -1:
-		var active = sim.seconds < sim.until
-		var recovering = sim.fighters[0].down > .18 or sim.fighters[0].rest > .1
-		if recovering:
-			panel(mid - 174, h - my - 83, 348, 58, DARK)
-			txt("RECOVERING", mid, h - my - 57, 21, ORANGE, 1, 2, true)
-			rect(mid - 146, h - my - 33, 292 * (1. - sim.fighters[0].rest / 1.49), 3, ORANGE)
-		for i in 0 if recovering else 3:
-			var x = mid - 310 + i * 211
-			var sel = active and sim.advice == ["Attack", "Defend", "Head"][i]
-			button(
-				"coach/" + str(i),
-				["ATTACK", "DEFEND", "TARGET HEAD"][i],
-				x,
-				h - my - 86,
-				198,
-				62,
-				false,
-				"",
-				sel
-			)
-			if sel:
-				rect(x + 11, h - my - 28, 176 * (sim.until - sim.seconds) / 5., 4, SKY)
-		if !recovering:
-			var title = (
-				("MIC ON" if game.voice.listening else "COACH")
-				if !active
-				else "%ds" % ceili(sim.until - sim.seconds)
-			)
-			txt(title, mid - 330, h - my - 55, 17, SKY if active else WHITE, 2, 2, true)
-	if game.paused:
-		regions.clear()
-		rect(0, 0, w, h, Color("020711d7"))
-		txt("PAUSED", mid, h * .5 - 184, 39, WHITE, 1, 2, true)
-		txt("Coach calls guide your bot for 5 seconds.", mid, h * .5 - 111, 19, WHITE, 1, 0)
-		for i in 2:
-			damage_report(i, h * .5)
-		txt("%   Integrity left", mid - 112, h * .5 - 70, 17, GOLD, 1)
-		txt("×   Broken part", mid + 112, h * .5 - 70, 17, Color("ff704a"), 1)
-		button("back", "RESUME", mid - 146, h * .5 - 42, 292, 69, true)
-		button("home", "LEAVE FIGHT", mid - 146, h * .5 + 46, 292, 69)
-		if game.ar:
-			button("arena", "NORMAL VIEW", mid - 146, h * .5 + 134, 292, 60)
+		txt("Tap a call to guide your bot for 5 seconds.", mid, bottom + 23, 18, WHITE, 1)
+	elif b.sim.result == -1:
+		coaching()
 
 
 func results():
-	rect(0, 0, w, h, Color("040916ba"))
-	var b = game.bout
-	var won = b.sim.result == 0
+	rect(0, 0, w, h, Color("020915bc"))
+	var sim = game.bout.sim
+	var won = sim.result == 0
 	var cup = game.match_type == "cup"
 	var next = cup and won and game.round_no < 3
-	var top = h * .5 - 212
-	panel(mid - 293, top, 586, 424, DARK)
-	txt(
-		(
-			(
-				Spec.cups[game.cup].to_upper()
-				+ ("    /    %d OF 3 WINS" % game.round_no if won else "    /    RUN OVER")
-			)
-			if cup
-			else "QUICK FIGHT"
-		),
-		mid,
-		top + 42,
-		19,
-		DIM,
-		1,
-		2,
-		true
-	)
-	txt(
-		("CUP WON" if cup and game.round_no == 3 else "VICTORY") if won else "DEFEAT",
-		mid - 5,
+	var top = h * .5 - 275
+	var accent = SKY if won else ORANGE
+	surface(mid - 406, top, 812, 550, Color("14283bf9"), Color("06101bf9"), 23.)
+	stripe(mid - 125, top, 250, 5, accent)
+	var event = "QUICK FIGHT"
+	if cup:
+		event = (
+			Spec.cups[game.cup].to_upper()
+			+ ("    /    %d OF 3 WINS" % game.round_no if won else "    /    RUN OVER")
+		)
+	txt(event, mid, top + 45, 18, WHITE, 1, 2)
+	title(
+		"CUP WON" if cup and won and !next else "VICTORY" if won else "DEFEAT",
+		mid - 4,
 		top + 105,
-		58,
-		SKY if won else ORANGE,
+		69,
+		accent,
 		1,
-		2,
-		true
+		634,
+		1.
 	)
-	txt(b.sim.cause + "    /    %.1f s" % b.sim.seconds, mid, top + 164, 20, WHITE, 1)
-	var s = b.sim.fighters[0]
-	txt(
-		"%d HITS     %d STRIKES     %d KNOCKDOWNS" % [s.hits, s.strikes, b.sim.fighters[1].knocks],
-		mid,
-		top + 219,
-		17,
-		DIM,
-		1
-	)
-	icon("credit", mid - 58, top + 278, 31, GOLD)
-	txt("+" + str(game.payout), mid + 22, top + 277, 28, GOLD, 1, 2, true)
-	button("back", "WORLD TOUR" if cup else "HOME", mid - 254, top + 330, 223, 63)
+	txt(sim.cause + "     /     %.1f s" % sim.seconds, mid, top + 163, 19, WHITE, 1, 1)
+	for i in 2:
+		title(fighter_name(i), mid - 351 + 702 * i, top + 225, 24, fighter_color(i), i * 2, 216)
+	for j in 3:
+		var y = top + 272 + j * 39
+		var a = sim.fighters[0]
+		var b = sim.fighters[1]
+		var values = [[a.hits, b.hits], [a.strikes, b.strikes], [b.knocks, a.knocks]][j]
+		txt(["HITS", "STRIKES", "KNOCKDOWNS"][j], mid, y, 16, DIM, 1, 2)
+		for i in 2:
+			var dx = 190. * reveal() * values[i] / maxf(1., values[0] + values[1])
+			var x = mid - 280 + i * 370
+			txt(values[i], mid - 350 + 700 * i, y, 21, WHITE, i * 2, 2, true)
+			rect(x, y - 4, 190, 8, Color("243649"))
+			rect(x + 190 - dx if !i else x, y - 4, dx, 8, fighter_color(i))
+	rect(mid - 350, top + 386, 700, 1, LINE)
+	icon("credit", mid - 54, top + 423, 32, GOLD)
+	txt("+" + str(game.payout), mid + 22, top + 423, 29, GOLD, 1, 2, true)
+	button("back", "WORLD TOUR" if cup else "HOME", mid - 354, top + 463, 329, 65)
 	button(
 		"again" if next or !cup else "cup",
 		"NEXT BOUT" if next else "NEW CUP" if cup else "FIGHT AGAIN",
-		mid - 12,
-		top + 330,
-		265,
-		63,
-		true
+		mid - 8,
+		top + 463,
+		362,
+		65,
+		true,
+		"play"
 	)
 
 
@@ -968,7 +928,9 @@ func _draw():
 	if game.choosing:
 		view_picker()
 	elif game.bubble > 0:
-		panel(mid - 153, my + 24, 306, 52, DARK, SKY)
-		txt(game.notice, mid, my + 50, 17, WHITE, 1)
+		var y = my + 95 + 12 * smoothstep(0., .18, game.bubble)
+		surface(mid - 172, y, 344, 52, Color("1a3b4e"), DARK)
+		stripe(mid - 165, y + 48, 330 * clampf(game.bubble / 2.15, 0., 1.), 3, SKY)
+		txt(game.notice, mid, y + 26, 18, WHITE, 1)
 	if game.fade > 0:
 		rect(0, 0, w, h, Color(.018, .034, .057, game.fade))

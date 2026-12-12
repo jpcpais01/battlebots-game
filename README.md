@@ -2,9 +2,15 @@
 
 [Download BattleBots 0.5.0 for Android](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.5.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.5.0)
 
-The local 0.6.0 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+The local 0.6.1 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
+
+## Local 0.6.1 update — Menus and broadcast
+
+The home screen shows your record, build, performance and both special attacks. In the garage, select a slot to see its manufacturer and available replacements. In the shop the colored accent marks the part on preview, while a check marks the installed part. World Tour pins and championship rows both select a venue. Each lit segment beside a cup marks one win in the current run.
+
+Before a bout, the view picker shows the same exchange from two angles. The tabletop illustration explains AR placement. During a fight, the orange section on each health bar shows recent damage. The body maps show damage by part. The highlighted coaching button counts down its remaining influence. Replays use recorded health and show playback progress. The results screen compares both bots and shows credits earned.
 
 ## Local 0.6.0 update — Augmented reality on Android
 
@@ -48,7 +54,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The local 0.6.0 package uses Android version code 16 and the same signing certificate as 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The local 0.6.1 package uses Android version code 17 and the same signing certificate as 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -121,10 +127,12 @@ The Android preset targets ARM64 with OpenGL ES 3, SDK 36 and a minimum API leve
 - `metal.gdshader` shades the four factory coatings, curved armor normals, dents and impact light with a prefiltered studio reflection map. Rebuild the map with `godot --headless -s tests/bake_studio.gd` followed by an import. `ground.gd` sends the visible poses to the armor shader for soft occlusion and batches limb shadows, heel and toe contact and partial floor reflections. `hall.gd` batches and culls audience sections and near cage panels.
 - `damage.gd` projects a contact onto the struck mesh, records it in local coordinates and restores material and debris state on replay. Each mesh retains the last two marks, its deepest older impression and up to two open seams. The shader deforms existing vertices and adds curvature between them. The torn lips and wire harness are generated geometry. Debris uses a gravity arc with a rotating bound for deck contact and one damped bounce. `damage_fx.gd` batches spark trails, arcs, flakes, pressure jets and fluid, with lower emission in Eco. Rebuild the procedural mask with `godot --headless -s tests/bake_wear.gd` followed by an import.
 - `broadcast.gd` controls the camera, interpolated replay history, effects, detached pieces and evacuation. `audio.gd` loads 32 kHz PCM at launch and limits playback to 16 simultaneous effects and two ambience players. `ring_audio.gd` records selected takes and positions in the replay history. `voice.gd` uses short spectral windows and dynamic time warping against enrolled sounds.
-- `hud.gd` draws a scalable touch interface. Godot scales the 3D view at native resolution by default. Eco mode uses 77% on each axis, disables 2× MSAA and skips armor occlusion, arm shadows and reflected joints. `globe.gd`, `earth.gdshader` and `map.svg` use a hand-drawn approximate coastline and procedural terrain and clouds.
+- `hud.gd` draws the screens, score and damage displays. `ui_skin.gd` handles common touch targets, type, icons, bevels and gauges. Godot scales the 3D view at native resolution by default. Eco mode uses 77% on each axis, disables 2× MSAA and skips armor occlusion, arm shadows and reflected joints. `globe.gd`, `earth.gdshader` and `map.svg` use a hand-drawn approximate coastline and procedural terrain and clouds.
 - All game models, animations, effects, sounds, icons and map art were authored for this project. The Godot runtime, its bundled UI font and platform libraries have their own licenses. See [engine notices](ENGINE-NOTICES.txt).
 
 ## Rebuilding the graphics
+
+The original Pitlane display face is built from polygon outlines in `tools/make_display.py`. Run with Python and fontTools to regenerate `pitlane.ttf`. Regenerate the two picker illustrations with `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 960x448 --fixed-fps 30 --rendering-driver opengl3_es -s tests/bake_views.gd` on a graphical display. Run `godot --headless --import` after regenerating assets.
 
 The checked-in assets are ready for export. In Godot 4.7.2, rebuild the maps after editing their generators. Bake the assembly shading again after changing workshop geometry, emission order or indexing. The lookup key combines the manufacturer, part slot and assembly number in that slot. Each assembly uses 32 hemisphere samples per vertex at two distance scales and stores the result in UV2. The runtime keeps the data on a single surface per assembly. If the vertex count changes, a stale entry is skipped until the next bake.
 
@@ -160,6 +168,8 @@ godot --headless -s tests/voice_test.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/audio_test.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/career.gd
 ```
+
+Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/interface.gd` with a graphical renderer. It checks display glyphs, touch bounds, modal input and 33 presses through a full fight. Repeat with a new disposable save at each resolution.
 
 The AR test uses simulated poses. To check the GLES background orientation, run it without `--headless` at `--resolution 1280x720` with `AR_SHOTS` pointing to an existing temporary directory. On Android check permission denial and retry, initial ARCore installation, plane boundaries, tracking while circling the anchor, focus loss and camera release, replay, Eco, thermal behavior and update installation over the previous version.
 

@@ -369,6 +369,7 @@ func action(id):
 			preview = parts[slot]
 			go("shop")
 		"fight", "again", "cup":
+			fade = .32
 			choosing = "quick" if id == "fight" else match_type if id == "again" else "cup"
 		"normal", "augmented":
 			if choosing:
@@ -392,7 +393,7 @@ func action(id):
 				ar = AR.new()
 				add_child(ar)
 				ar.open()
-		"venue":
+		"venue", "pin":
 			cup = idx
 			save()
 		"sets":

@@ -1,0 +1,120 @@
+extends SceneTree
+# Needs actual CanvasItem draws. Use an empty disposable save directory.
+var game
+var hud
+var clicks = 0
+
+
+func _initialize():
+	if (
+		DisplayServer.get_name() == "headless"
+		or !OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/bb-test-")
+	):
+		quit(2)
+		return
+	test.call_deferred()
+
+
+func paint():
+	game.fade = 0.
+	hud.queue_redraw()
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var view = root.get_visible_rect()
+	for id in hud.regions:
+		var area = hud.regions[id]
+		assert(view.encloses(area), str(id, " clipped ", area, " at ", view))
+		assert(area.size.x >= 52 and area.size.y >= 52, id)
+		if !id.begins_with("pin/"):
+			assert(hud.under(area.get_center()) == id, id + " obscured")
+
+
+func tap(id):
+	assert(hud.regions.has(id), str(id, " missing from ", hud.regions.keys()))
+	var center = hud.regions[id].get_center()
+	assert(hud.under(center) == id)
+	for down in [true, false]:
+		var click = InputEventMouseButton.new()
+		click.position = center
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = down
+		hud._input(click)
+	clicks += 1
+	await paint()
+
+
+func test():
+	game = preload("res://main.tscn").instantiate()
+	root.add_child(game)
+	game.set_process(false)
+	game.audio.enabled = false
+	hud = game.hud
+	for codepoint in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 &".to_utf32_buffer().to_int32_array():
+		assert(hud.DISPLAY.has_char(codepoint), "Missing interface glyph")
+	game.coins = 123456
+	game.bot_name = 7
+	game.rebuild()
+	game._process(.05)
+	await paint()
+	for id in [
+		"name",
+		"garage",
+		"slot/4",
+		"paint/3",
+		"equip/1",
+		"buy",
+		"back",
+		"sets",
+		"setpreview/3",
+		"findpart",
+		"back",
+		"back"
+	]:
+		await tap(id)
+	assert(game.page == "home" and game.paint == 3 and game.parts[4] == 1)
+	for id in ["settings", "sound", "quality", "unlock", "voice", "back", "back", "world"]:
+		await tap(id)
+	assert(game.page == "world" and game.unlock)
+	for i in 35:
+		game._process(.05)
+	await paint()
+	assert(hud.regions.has("pin/0"))
+	await tap("venue/2")
+	await tap("pin/0")
+	assert(game.cup == 0)
+	await tap("cup")
+	assert(hud.regions.size() == 3 and !hud.regions.has("venue/0"))
+	await tap("back")
+	await tap("back")
+	seed(78)
+	await tap("fight")
+	await tap("normal")
+	for i in 110:
+		game._process(1. / 30.)
+	await paint()
+	await tap("coach/1")
+	assert(game.bout.sim.advice == "Defend")
+	await tap("back")
+	assert(game.paused and !hud.regions.has("coach/1"))
+	await tap("back")
+	assert(!game.paused)
+	for i in 2600:
+		game._process(.05)
+		if game.page == "result":
+			break
+	await paint()
+	assert(game.page == "result")
+	await tap("again")
+	await tap("back")
+	await tap("back")
+	assert(game.page == "home")
+	print(
+		"PASS ",
+		clicks,
+		" touch targets at ",
+		root.size,
+		" including shop, world pins, coaching, pause and rematch"
+	)
+	game.queue_free()
+	await process_frame
+	quit()
