@@ -61,6 +61,7 @@ const SAVE = "user://career.cfg"
 
 func _ready():
 	get_tree().auto_accept_quit = false
+	get_tree().quit_on_go_back = false
 	audio = Sound.new()
 	add_child(audio)
 	add_child(voice)
@@ -329,6 +330,9 @@ func finish():
 
 func back():
 	hud.queue_redraw()
+	if hud.notes:
+		hud.close_notes()
+		return
 	if choosing:
 		choosing = ""
 		return
@@ -399,6 +403,9 @@ func action(id):
 	match id.get_slice("/", 0):
 		"back", "inspect":
 			back()
+		"notes":
+			if page == "home" and !choosing:
+				hud.open_notes()
 		"home", "world", "garage", "settings", "voice":
 			go(id)
 		"skins":

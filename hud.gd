@@ -1,6 +1,38 @@
 extends "res://skin_studio.gd"
 
 
+const PatchNotes = preload("res://patch_notes.gd")
+
+
+func open_notes():
+	if notes:
+		return
+	regions.clear()
+	notes = PatchNotes.new()
+	add_child(notes)
+	queue_redraw()
+
+
+func close_notes():
+	notes.hide()
+	notes.queue_free()
+	notes = null
+	pressed = ""
+	hover = ""
+	regions.clear()
+	queue_redraw()
+
+
+func history():
+	regions.clear()
+	var width = minf(976., w - 2 * mx)
+	var height = minf(810., h - 2 * my - 68.)
+	modal("PATCH NOTES", width, height)
+	txt("%d  RELEASES" % PatchNotes.RELEASES.size(), mid + width * .5 - 42, (h - height) * .5 + 54, 16, SKY, 2, 2)
+	notes.position = Vector2(mid - width * .5 + 34, (h - height) * .5 + 103)
+	notes.size = Vector2(width - 54, height - 130)
+
+
 func home():
 	gradient_sides()
 	bar()
@@ -47,15 +79,25 @@ func home():
 		var x = rx + i * (span * .53)
 		txt(["HEIGHT", "MASS"][i], x, top + 278, 16, DIM)
 		txt(["%.2f m" % (s[5] / 100.), "%d kg" % s[4]][i], x, top + 307, 23, WHITE, 0, 2, true)
-	overline("SPECIAL ATTACKS", rx, top + 374)
+	# On phones with a bottom gesture inset keep the last move above the version.
+	var specials_y = minf(top + 374, h - my - 191)
+	overline("SPECIAL ATTACKS", rx, specials_y)
 	for i in 2:
 		var j = game.parts[i + 4]
-		var y = top + 420 + i * 53
+		var y = specials_y + 46 + i * 53
 		chassis_icon(i + 4, rx + 16, y, 33, Color(Spec.fx[j]))
 		title(Spec.models[i + 4][j], rx + 45, y, 19, WHITE, 0, span - 45)
 	var y = h - my - 42
 	icon("rotate", mid - 82, y, 24, WHITE)
 	txt("DRAG TO ROTATE", mid - 60, y, 16, WHITE, 0, 2)
+	# The version and compact label share one generous touch target.
+	var edge = w - mx
+	var hot = hover == "notes" or pressed == "notes"
+	region("notes", edge - 207, y - 28, 211, 56)
+	txt("v" + PatchNotes.RELEASES[0][0], edge - 143, y, 15, WHITE if hot else DIM, 2)
+	surface(edge - 130, y - 16, 130, 32, Color("235067") if hot else Color("152f42"), DARK, 6.)
+	txt("PATCH NOTES", edge - 119, y, 14, WHITE if hot else SKY, 0, 2)
+	icon("next", edge - 14, y, 16, SKY)
 
 
 func customize():
@@ -1052,7 +1094,9 @@ func _draw():
 			live()
 		"result":
 			results()
-	if game.choosing:
+	if notes:
+		history()
+	elif game.choosing:
 		view_picker()
 	elif game.bubble > 0:
 		var y = my + 95 + 12 * smoothstep(0., .18, game.bubble)

@@ -16,6 +16,7 @@ var mx = 54.
 var my = 0.
 var mid = 640.
 var regions = {}
+var notes
 var pressed = ""
 var hover = ""
 var drag_at = Vector2.ZERO
@@ -88,6 +89,8 @@ func under(p):
 
 
 func _input(e):
+	if notes:
+		notes.handle(e)
 	if e is InputEventKey and e.pressed and !e.echo and e.keycode == KEY_ESCAPE:
 		game.back()
 	if e is InputEventMouseMotion:
@@ -98,7 +101,7 @@ func _input(e):
 		if e.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			if drag_at.distance_to(e.position) > 10.:
 				dragged = true
-			if dragged and pressed == "" and game.page in ["garage", "home", "shop", "skins"] and !game.choosing and !game.skins.confirming:
+			if dragged and !notes and pressed == "" and game.page in ["garage", "home", "shop", "skins"] and !game.choosing and !game.skins.confirming:
 				game.rotation_target += e.relative.x * .012
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		queue_redraw()

@@ -1,0 +1,155 @@
+extends Control
+# Newest first. Keep the whole history available on phones without a connection.
+const RELEASES = [
+	["0.7.2", "Release history", "Tap the version on the home screen to see what changed in each build. Swipe through the full history, even offline."],
+	["0.7.1", "Longer reach in local AR", "Scan nearby ground and tilt up to place a fight up to about 10 metres away. An amber outline marks unverified ground. Check the estimated distance and make sure the ground stays level. Tracking now holds promising surface points longer."],
+	["0.7.0", "Ringside commentary and skins", "Three commentators call strikes, explain tactics and report stats over 102 sound effects and loops. Turn commentary off in Settings. All eight specials have new movement and effects. Find 12 finishes in Garage under Skins. The first case is free, then 250 credits each with no duplicates."],
+	["0.6.10", "Loose parts on the mat", "A boot can nudge a fallen part across the floor or send it spinning. Heavier parts resist the push. Replays show the same movement and shadows."],
+	["0.6.9", "Weight and balance", "Hit height and direction change the way a bot falls. Hands, boots and shoulders catch the floor at different times. Heavier bots take longer to change direction. Replays wait for the landing."],
+	["0.6.8", "A wave goodbye", "The losing bot waves from the elbow on the way out. A dizzy face, a sparkle and a heart float above its helmet, even if a fist came off."],
+	["0.6.7", "From knockout to stretcher", "Bots brace and plant a foot to get back up. Turns, armor highlights and heel shadows follow their weight. The camera holds through powered strikes. Trails and shock waves follow replay speed, and the final replay leads straight to the stretcher."],
+	["0.6.6", "More room for the fight", "Health, energy and six damage zones now sit in the top corners. Tap either body map to inspect both bots. Coaching, pause and replay controls moved to the edges."],
+	["0.6.5", "Room lighting in AR", "Full graphics now use the light around you to shade armor, tint reflections and aim soft shadows. Bots can move between bright and shaded patches of the floor."],
+	["0.6.4", "Far view", "Place a distant fight from a window or overlook. Adjust the estimated distance and bot height separately. FAR works best when you stay near your starting point."],
+	["0.6.3", "Earlier surface previews", "Preview a full-size fight on a partly mapped table or floor. Cyan shows mapped edges. Amber marks space to check yourself. New prompts help with dim rooms and camera movement."],
+	["0.6.2", "Armor and arena", "Added more surface detail to factory armor, sharper reflections and richer lighting on the mat. Spectators and the octagon gained more detail."],
+	["0.6.1", "A new look for the menus", "Redesigned the home screen, garage, shop and fight display. Preview arena and AR views before a match. See recent damage and how long each coaching call lasts."],
+	["0.6.0", "Augmented reality", "Watch a fight on a real table or floor on supported Android phones. Choose a 45 cm, 90 cm or 3 m area. Walk around the action, watch replays or switch back to the arena during the same match."],
+	["0.5.6", "Factory finishes", "Brushed surfaces, worn edges and shaded recesses give the four factories different finishes. New lighting brings out the details in the garage and during fights."],
+	["0.5.5", "More detailed models", "Rounded out curved armor and added detail to joints and mechanical assemblies. Eco keeps lighter versions of the fighters."],
+	["0.5.4", "Damage at the impact point", "Hits leave dents, torn edges and exposed wiring where they land. Detached assemblies break away from the damaged joint. Replays preserve the damage."],
+	["0.5.3", "Wrist alignment", "Fists now sit in line with their forearms across mixed builds, in shop previews, during strikes and in slow motion."],
+	["0.5.2", "Committed strikes", "Foot pressure, momentum and limb weight carry a strike through its path. Bots have less freedom to redirect a punch after committing to it."],
+	["0.5.1", "Broadcast framing", "The camera leaves more room for boots, tall helmets and moving armor so the fight display covers less of the action."],
+	["0.5.0", "A livelier octagon", "Added more detail to the ring and crowd, clearer spectator reactions and smoother broadcast shots. Improved the light on the fighters and their contact shadows."],
+	["0.4.2-preview", "Movement and armor preview", "Bots plant and pivot their feet, load up strikes and recover into combinations. Guards and counters respond to contact. Clinches, throws and landings link both fighters together. New surface finishes and shadows bring out each factory’s armor."],
+	["0.4.1", "Meet Pip", "A flying referee patrols the octagon, reacts to hits and knockdowns, and escorts the loser out. Pip follows the action in replays too."],
+	["0.4.0", "Arena sound", "Added 78 original sounds for the garage, motors, footsteps, impacts and crowd. Contacts play from the direction of the action and repeat in slow motion."],
+	["0.3.0", "Four factories", "Forge, Kite, Bastion and Vector gained distinct frames and finishes. Preview complete factory sets, fit a matching kit or mix parts. Rivals now fight with more recognizable builds."],
+	["0.2.2", "Body damage displays", "Both fighters gained damage diagrams. Pause to check each part. During replays, the diagrams show the damage at that moment in the fight."],
+	["0.2.1", "Armor wear", "Struck parts show torn plates, exposed joints, sparks and pressure leaks. Damage follows the affected side of the bot into replay."],
+	["0.2.0", "Manufacturer specials", "Each factory added a powered fist move and leg move. New contact checks follow limbs between frames. The crowd reacts to impacts and reflections move across the armor."],
+	["0.1.0", "First Android playtest", "Build a bot from six modular parts, shop with fight earnings and watch it compete in quick fights or world cups. Coach from the sidelines and watch big moments in slow motion."]
+]
+
+var offsets = PackedFloat32Array()
+var scroll := 0.
+var limit := 0.
+var velocity := 0.
+var grabbing := false
+var scrubbing := false
+var last_motion := 0
+var grip := 0.
+var content_width := 0.
+var thumb := 0.
+const TEXT_SIZE = 20
+const COLUMN = 164.
+
+
+func _ready():
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	clip_contents = true
+	set_process(false)
+	resized.connect(layout)
+	layout()
+
+
+func layout():
+	if size.x <= COLUMN + 60 or size.y <= 0:
+		return
+	content_width = size.x - COLUMN - 52.
+	offsets.clear()
+	var y = 0.
+	for release in RELEASES:
+		offsets.append(y)
+		var height = get_parent().normal.get_multiline_string_size(
+			release[2], HORIZONTAL_ALIGNMENT_LEFT, content_width, TEXT_SIZE).y
+		y += 78. + height
+	limit = maxf(0., y - size.y)
+	thumb = clampf(size.y * size.y / y, 44., size.y)
+	move_to(scroll)
+	queue_redraw()
+
+
+func move_to(value):
+	var next = clampf(value, 0., limit)
+	if scroll != next:
+		scroll = next
+		queue_redraw()
+
+
+func _process(dt):
+	var decay = exp(-7. * dt)
+	move_to(scroll + velocity * (1. - decay) / 7.)
+	velocity *= decay
+	if absf(velocity) < 20. or scroll <= 0. or scroll >= limit:
+		set_process(false)
+
+
+func handle(e):
+	if e is InputEventKey and e.pressed:
+		match e.keycode:
+			KEY_HOME: move_to(0.)
+			KEY_END: move_to(limit)
+			KEY_PAGEUP: move_to(scroll - size.y * .85)
+			KEY_PAGEDOWN: move_to(scroll + size.y * .85)
+			KEY_UP: move_to(scroll - 52.)
+			KEY_DOWN: move_to(scroll + 52.)
+			_: return
+		set_process(false)
+	elif e is InputEventMouseButton:
+		var p = e.position - position
+		if e.pressed and Rect2(Vector2.ZERO, size).has_point(p):
+			set_process(false)
+			if e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+				move_to(scroll + (-88 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 88) * e.factor)
+			elif e.button_index == MOUSE_BUTTON_LEFT:
+				grabbing = true
+				scrubbing = p.x >= size.x - 42.
+				velocity = 0.
+				last_motion = Time.get_ticks_msec()
+				grip = p.y
+				if scrubbing:
+					var top = (size.y - thumb) * scroll / maxf(limit, 1.)
+					grip = p.y - top if top <= p.y and p.y <= top + thumb else thumb * .5
+					move_to((p.y - grip) * limit / maxf(size.y - thumb, 1.))
+		elif !e.pressed and e.button_index == MOUSE_BUTTON_LEFT and grabbing:
+			grabbing = false
+			if !scrubbing and !e.canceled and Time.get_ticks_msec() - last_motion < 90 and absf(velocity) > 20.:
+				set_process(true)
+	elif e is InputEventMouseMotion and grabbing:
+		var y = e.position.y - position.y
+		if scrubbing:
+			move_to((y - grip) * limit / maxf(size.y - thumb, 1.))
+		else:
+			var now = Time.get_ticks_msec()
+			var delta = grip - y
+			velocity = clampf(delta * 1000. / maxf(8., now - last_motion), -2800., 2800.)
+			move_to(scroll + delta)
+			grip = y
+			last_motion = now
+
+
+func _draw():
+	var hud = get_parent()
+	for i in offsets.size():
+		var y = roundf(offsets[i] - scroll)
+		if y >= size.y:
+			break
+		if i + 1 < offsets.size() and offsets[i+1] <= scroll:
+			continue
+		var row = RELEASES[i]
+		var accent = hud.SKY if i == 0 else hud.DIM
+		draw_line(Vector2(0, y), Vector2(size.x - 36, y), hud.LINE)
+		draw_string(hud.thick, Vector2(6, y + 42), "v" + row[0].get_slice("-",0),
+				HORIZONTAL_ALIGNMENT_LEFT, -1, 21, accent)
+		if i == 0 or row[0].ends_with("-preview"):
+			draw_string(hud.heavy, Vector2(6, y + 68), "CURRENT" if i == 0 else "PREVIEW",
+					HORIZONTAL_ALIGNMENT_LEFT, -1, 15, hud.ORANGE if i == 0 else hud.DIM)
+		draw_string(hud.thick, Vector2(COLUMN, y + 42), row[1],
+				HORIZONTAL_ALIGNMENT_LEFT, -1, 23, hud.WHITE)
+		draw_multiline_string(hud.normal, Vector2(COLUMN, y + 75), row[2],
+				HORIZONTAL_ALIGNMENT_LEFT, content_width, TEXT_SIZE, -1, Color("c2d3e2"))
+	if limit > 0.:
+		draw_rect(Rect2(size.x - 12, 0, 4, size.y), hud.LINE)
+		draw_rect(Rect2(size.x - 14, (size.y - thumb) * scroll / limit, 8, thumb), hud.SKY)

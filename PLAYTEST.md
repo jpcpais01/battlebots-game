@@ -1,5 +1,11 @@
 # Playtest record
 
+## 0.7.2 — Patch notes on the home screen
+
+- The version and compact Patch Notes button share a 211 × 56 touch area at the bottom right. The offline history opens at the latest entry and only draws visible rows. Swiping the notes leaves the home robot alone. The header stays fixed and both Back controls dismiss the popup.
+- Compared the 29 entries with the Android export history, including 0.4.2-preview. Tested at 1280×720 and 1280×570 using desktop GLES software rendering with disposable profiles. Checked both launcher targets, simulated drags, mouse wheel, scrollbar limits, keyboard navigation, Back and reopening at the top. The existing 47-target interface test also passed.
+- Repeated the patch notes test with game assets extracted from the signed APK. Verified games.battlebots.pit code 29, BattleAR, 16 KiB alignment, v2/v3 and v4 with signature file and the same certificate as 0.7.1. No physical phone test. APK SHA-256 is `764ffbc265414e1e51e7ed6c02a531ee3f44b4f337ff3ee7986878a62de89c0b`.
+
 ## 0.7.1 — Local AR floor placement
 
 - The old search already allowed partial footprints. It still rejected a reticle outside the mapped polygon unless a nearby ray or a repeated oriented feature hit. Recreated this with no center or neighboring hit and a small rotated floor patch in front of the observer.
