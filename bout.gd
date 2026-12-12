@@ -616,7 +616,7 @@ func impact(i, hit):
 			else "KNOCKDOWN" if knocked else "COUNTER" if a.is_counter else a.state.to_upper()
 		)
 	)
-	events.append(["hit", i, label, zone, damage, knocked, p, a.effect, impulse, a.state])
+	events.append(["hit", i, label, zone, damage, knocked, p, a.effect, impulse, a.state, hit[4], -n])
 	if b.hp <= 0:
 		result = i
 		cause = "KNOCKOUT"
@@ -659,5 +659,5 @@ func tick(dt):
 func frame():
 	var out = []
 	for a in fighters:
-		out.append([a.pos + Y * a.air, a.yaw, a.pose, a.parts.duplicate(), a.broken.duplicate()])
+		out.append([a.pos + Y * a.air, a.yaw, a.pose, a.parts.duplicate(), a.broken.duplicate(), clock])
 	return out

@@ -13,7 +13,6 @@ var core
 var actuator
 var limbs = []
 var shields = []
-var fractures = []
 var knuckles = []
 var shafts = []
 
@@ -51,17 +50,6 @@ func build(spec, ink):
 		for q in [-1, 1]:
 			piston.rod(Vector3(.052 * q, 0, 0), Vector3(.052 * q, 0, 1), .03, "a4b7c8", 8)
 		shafts.append(piston.finish(pieces[2]))
-	for i in 6:
-		var f = Forge.new()
-		var z = [.159, .218, .153, .104, .121, .111][i]
-		for k in 6:
-			var start = Vector3(-.081, -.027 * k, z)
-			var end = Vector3(.069, -.029 * k + .035, z)
-			var bend = (start + end) * .5 + Vector3(.025 * sin(k * 2), -.031, .043)
-			f.rod(start, bend, .009, "090d15", 5)
-			f.rod(bend, end, .007, "ec5725" if k % 2 else "9cc7dc", 5)
-		fractures.append(f.finish([head, chest, core, limbs[0][0], limbs[0][2], limbs[0][4]][i]))
-		fractures.back().visible = false
 	pose({}, 0.)
 	return self
 
@@ -110,16 +98,6 @@ func pose(state, time):
 
 
 func damage(values, broken):
-	for i in 6:
-		fractures[i].visible = values[i] < 17.
-		if i >= 3 and broken[i] >= 0:
-			var side = broken[i]
-			var anchor = [chest, limbs[side][1], limbs[side][3]][i - 3]
-			if fractures[i].get_parent() != anchor:
-				fractures[i].reparent(anchor, false)
-				fractures[i].position = (
-					Vector3(.41 * (2 * side - 1), .43, 0) if i == 3 else Vector3(0, -.418, 0)
-				)
 	for i in 2:
 		shields[i].visible = values[i] > 0.
 	for j in 2:

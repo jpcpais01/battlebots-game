@@ -1,5 +1,12 @@
 # Playtest record
 
+## Version 0.2.1
+
+- The damage test injects hits into each manufacturer's six slots and checks the side, material, visible cable ends, debris and the state before and after a replay seek. It also checks the fixed batch limits of 112 luminous particles and 64 vapor or fluid instances. Eco emits fewer sparks and keeps at most 10 drifting steam puffs.
+- The close-up is a controlled sequence of hits against a posed bot. Run `godot --write-movie /tmp/wear.avi --fixed-fps 30 -s tests/damage_closeup.gd` to reproduce it. This sequence tests visual transitions, independently of the AI's choice of attacks.
+- The 960 × 540 software-renderer benchmark recorded 109.9 ms median in the garage and 129.1 ms in the opening of a bout. The 0.2.0 figures were 111.1 ms and 127.0 ms respectively. The opening fight averaged 115 draws in both builds. A late fight with multiple torn panels, leaks and loose pieces can cost more. Hardware performance remains unmeasured.
+- The visual damage model uses local vertex displacement, procedural materials, separate torn geometry and approximate ballistic debris. Damage does not reshape the collision volumes. Detached assemblies lose their strike volumes. No career repair cost is added.
+
 ## Version 0.2.0
 
 - In 200 seeded matchups each of the 16 moves landed, including all eight equipment specials. Side wins were 106 and 94. Fights lasted 13.27 to 31.13 simulated seconds with a mean of 20.61. Every bout ended in a knockout. This batch gives no evidence about the decision branch or player preferences.

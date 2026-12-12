@@ -13,6 +13,7 @@ func _init():
 	if !alloy:
 		alloy = ShaderMaterial.new()
 		alloy.shader = shader
+		alloy.set_shader_parameter("wear_map", preload("res://wear.png"))
 		alloy.set_shader_parameter("studio", preload("res://studio.png"))
 
 

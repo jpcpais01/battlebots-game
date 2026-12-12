@@ -5,13 +5,19 @@ render_mode unshaded, cull_disabled;
 uniform sampler2D studio : filter_linear_mipmap,repeat_disable;
 uniform vec4 flash; // world position and intensity
 uniform vec3 flash_color;
+#include "res://wear.gdshaderinc"
 varying vec3 wp;
 varying vec3 lp;
 varying vec3 wn;
 
 void vertex(){
-	wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 	lp=VERTEX;
+	if(dent.w>0.){
+		vec3 rel=VERTEX-dent.xyz;
+		float t=max(0.,1.-dot(rel,rel)/(dent.w*dent.w));
+		VERTEX-=axis_grade.xyz*t*t*axis_grade.w*.042;
+	}
+	wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 	wn=MODEL_NORMAL_MATRIX*NORMAL;
 }
 
@@ -52,10 +58,15 @@ void fragment(){
 	c+=vec3(.98,.31,.069)*amber*amber*amber*amber*.89;
 	c*=.54+.46*smoothstep(-.05,.48,wp.y);
 	c*=(.89+.14*smoothstep(-.21,.2,lp.y))*(.972+grain*.049);
+	c=mix(c,COLOR.rgb*1.42,step(.92,COLOR.a));
+	if(dent.w>0.){
+		if(prior_dent.w>0.) c=scuff(c,lp,prior_dent,prior_axis,spec,key,0.);
+		c=scuff(c,lp,dent,axis_grade,spec,key,residual_heat);
+	}
 	vec3 delta=flash.xyz-wp;
 	c+=flash_color*(flash.w/(.21+dot(delta,delta)))*(.23+.77*max(dot(delta,n),0.));
 	// Soft rolloff preserves contour highlights in the mobile LDR framebuffer.
 	vec3 shoulder=max(c-.79,vec3(0));
 	c=min(c,vec3(.79))+shoulder/(1.+shoulder*4.74);
-	ALBEDO=mix(c,COLOR.rgb*1.42,step(.92,COLOR.a));
+	ALBEDO=c;
 }

@@ -31,18 +31,15 @@ var slow = -1.
 var replay_cooldown = 5.
 var replay_delay = -1.
 var stretch
-var focus
 var angle = 0.
 var cut = 0.
 var style = 0
-var motes = []
-var pools = []
-var drip = 0.
-var scrap = []
 var completed = false
 var loss = []
-var sparks
-var splash = []
+var wear = preload("res://damage.gd").new()
+var impacts = preload("res://damage_fx.gd").new()
+var render_time = 0.
+var flash_rgb = Vector3.ZERO
 
 
 func _init(camera, audio, stage, pair, inks, match_seed):
@@ -59,100 +56,7 @@ func _init(camera, audio, stage, pair, inks, match_seed):
 		fx.append(drive)
 		poses.append({})
 		loss.append([false, false, false, false, false, false])
-	sparks = MultiMeshInstance3D.new()
-	var multi = MultiMesh.new()
-	multi.transform_format = MultiMesh.TRANSFORM_3D
-	multi.use_colors = true
-	var cube = BoxMesh.new()
-	cube.material = venue.mat
-	multi.mesh = cube
-	multi.instance_count = 96
-	multi.visible_instance_count = 0
-	sparks.multimesh = multi
-	add_child(sparks)
-	for j in 10:
-		var m = Hall.mist(self, Vector3.ZERO, "bdedff58", .73, .91)
-		m.visible = false
-		splash.append(m)
-
-
-func burst(p, power, oil = false):
-	for j in int(10 + power * 1.2):
-		var velocity = (
-			Vector3(randf_range(-1., 1.), randf_range(-.4, 1.2), randf_range(-1., 1.)) * randf_range(1.7, 5.)
-		)
-		var color = Color(["ff6718", "fff188", "fffcea"].pick_random())
-		if oil and j % 2 == 0:
-			color = Color("120e0d")
-		motes.append([p, velocity, randf_range(.15, .55), color])
-		if motes.size() > 96:
-			motes.pop_front()
-	var puff = splash.pop_front()
-	puff.position = p
-	puff.visible = true
-	puff.modulate.a = .43
-	splash.append(puff)
-
-
-func effects(dt):
-	drip -= dt
-	if drip <= 0 and exiting == 0 and slow < 0:
-		drip = randf_range(.26, .55)
-		for i in 2:
-			var bot = bots[i]
-			if loss[i][3] or loss[i][4] or loss[i][5] or loss[i][1]:
-				var p = bot.chest.global_position
-				if loss[i][5]:
-					p = bot.limbs[sim.fighters[i].broken[5]][4].global_position
-				elif loss[i][3]:
-					p = bot.limbs[sim.fighters[i].broken[3]][0].global_position
-				elif loss[i][4]:
-					p = bot.limbs[sim.fighters[i].broken[4]][2].global_position
-				var puff = splash.pop_front()
-				puff.position = p
-				puff.visible = true
-				puff.modulate.a = .43
-				splash.append(puff)
-				for k in 4:
-					motes.append(
-						[
-							p,
-							Vector3(randf_range(-.7, .7), .09, randf_range(-.7, .7)),
-							.5,
-							Color("141016") if k else Color("ffa231")
-						]
-					)
-				while motes.size() > 96:
-					motes.pop_front()
-	var count = 0
-	for j in range(motes.size() - 1, -1, -1):
-		var p = motes[j]
-		p[2] -= dt
-		p[1].y -= dt * 10.
-		p[0] += p[1] * dt
-		if p[0].y < 0 or p[2] <= 0:
-			motes.remove_at(j)
-			continue
-		var basis = Basis(Quaternion(Vector3.UP, p[1].normalized())).scaled_local(
-			Vector3(.017, .029 + p[1].length() * .019, .017)
-		)
-		sparks.multimesh.set_instance_transform(count, Transform3D(basis, p[0]))
-		sparks.multimesh.set_instance_color(count, p[3])
-		count += 1
-	sparks.multimesh.visible_instance_count = count
-	for puff in splash:
-		if puff.visible:
-			puff.modulate.a = maxf(0, puff.modulate.a - dt * .72)
-			puff.position.y += dt
-			puff.visible = puff.modulate.a > .01
-	for item in scrap:
-		item[0].visible = slow < 0 or slow >= highlight.size() - 23
-		if item[0].position.y < .168:
-			continue
-		item[1].y -= dt * 9.8
-		item[0].position += item[1] * dt
-		item[0].rotate_x(dt * 6.4)
-		item[0].position.y = maxf(.16, item[0].position.y)
+	add_child(impacts)
 
 
 func react(event):
@@ -178,7 +82,8 @@ func react(event):
 		)
 	var damage = event[4]
 	var light = Color(Spec.fx[event[7] % 4]) if event[7] >= 0 else Color("ff9f4e")
-	Forge.alloy.set_shader_parameter("flash_color", Vector3(light.r, light.g, light.b))
+	flash_rgb = Vector3(light.r, light.g, light.b)
+	Forge.alloy.set_shader_parameter("flash_color", flash_rgb)
 	flash = Vector4(p.x, p.y, p.z, minf(.41, .12 + damage * .015))
 	var large = event[5] or damage > 17
 	sound.play("crash" if large else "clang", -2, randf_range(.8, 1.2))
@@ -191,34 +96,24 @@ func react(event):
 	banner = .69
 	caption = event[2]
 	Forge.alloy.set_shader_parameter("flash", flash)
-	burst(p, damage, a.parts[zone] < 17)
-	if a.parts[zone] < 16 and pools.size() < 25:
-		var puddle = Hall.mist(
-			self,
-			a.pos + Vector3.UP * .021,
-			"03020af4",
-			randf_range(.41, 1.1),
-			randf_range(.35, .8),
-			false,
-			false
-		)
-		pools.append(puddle)
-	if a.parts[zone] <= 0 and !loss[i][zone]:
+	var broken = a.parts[zone] <= 0 and !loss[i][zone]
+	if broken:
 		loss[i][zone] = true
-		var bot = bots[i]
-		var m = bot.limbs[maxi(0, a.broken[zone])]
-		var piece = [bot.shields[0], bot.shields[1], null, m[1], m[2], m[4]][zone]
-		if piece:
-			var clone = piece.duplicate()
-			add_child(clone)
-			clone.global_transform = piece.global_transform
-			scrap.append([clone, Vector3(randf_range(-2., 2.), 2.7, randf_range(-2., 2.))])
+	# Trace the struck assembly in this simulation tick's pose, even if
+	# several fixed steps occur between two displayed frames.
+	var bot = bots[i]
+	bot.position = a.pos + Vector3.UP * a.air
+	bot.rotation.y = a.yaw
+	bot.pose(a.pose, elapsed)
+	wear.record(bot, event, a.parts[zone], broken, sim.clock, self)
+	wear.illuminate(flash, flash_rgb)
 	if (large and replay_cooldown <= 0 or sim.result != -1) and replay_delay < 0:
 		replay_delay = .35
-		focus = p
 
 
 func apply(frame, t):
+	render_time = frame[0][5]
+	wear.seek(render_time)
 	for i in 2:
 		var bot = bots[i]
 		var data = frame[i]
@@ -306,6 +201,7 @@ func interpolate(key, next, fraction):
 		var data = key[i].duplicate()
 		data[0] = data[0].lerp(next[i][0], fraction)
 		data[1] = lerp_angle(data[1], next[i][1], fraction)
+		data[5] = lerpf(data[5], next[i][5], fraction)
 		data[2] = data[2].duplicate()
 		Bout.Rig.mix_pose(data[2], next[i][2], fraction)
 		frame.append(data)
@@ -316,6 +212,7 @@ func update(dt):
 	elapsed += dt
 	if flash.w > 0:
 		flash.w = move_toward(flash.w, 0., dt * 2.08)
+		wear.illuminate(flash, flash_rgb)
 		Forge.alloy.set_shader_parameter("flash", flash)
 	special_clock -= dt
 	cheer = move_toward(cheer, 0, dt * .63)
@@ -340,7 +237,6 @@ func update(dt):
 			var frame = interpolate(key[0], next[0], fraction)
 			apply(frame, lerpf(key[1], next[1], fraction))
 			if old < highlight.size() - 23 and slow >= highlight.size() - 23:
-				burst(focus, 18.)
 				sound.play("crash", -4, .58)
 	elif sim.result != -1 and replay_delay < 0:
 		stretcher(dt)
@@ -363,7 +259,6 @@ func update(dt):
 				if replay_delay < 0:
 					highlight = history.duplicate()
 					slow = 0.
-					motes.clear()
 					break
 		if history.size() > 1 and slow < 0:
 			apply(interpolate(history[-2][0], history[-1][0], accumulator * 60.), elapsed)
@@ -373,5 +268,7 @@ func update(dt):
 		fx[i].visible = exiting <= 0
 		if exiting <= 0:
 			fx[i].render(bots[i], poses[i], dt * (.4 if slow >= 0 else 1.))
-	effects(dt * (.4 if slow >= 0 else 1.))
 	camera(dt)
+	if exiting > 0.:
+		render_time = sim.clock + exiting
+	impacts.render(wear, render_time, cam, sound)

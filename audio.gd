@@ -26,7 +26,9 @@ func _ready():
 		"ram",
 		"coil",
 		"jet",
-		"slam"
+		"slam",
+		"vent",
+		"snap"
 	]:
 		clips[name1] = synthesize(name1)
 	audience = AudioStreamPlayer.new()
@@ -50,7 +52,9 @@ func synthesize(kind):
 		"ram": .374,
 		"coil": .492,
 		"jet": .538,
-		"slam": .47
+		"slam": .47,
+		"vent": .56,
+		"snap": .228
 	}[kind]
 	var data = PackedByteArray()
 	var samples = int(length * rate)
@@ -65,6 +69,12 @@ func synthesize(kind):
 		sm = lerpf(sm, prev, .09)
 		var y = 0.
 		match kind:
+			"vent":
+				var pressure = smoothstep(0., .019, t) * exp(-4.3 * t) * (1. - r)
+				y = ((n - prev) * .42 + sm * .59 + .053 * sin(t * 4910. - 3100. * t * t)) * pressure
+			"snap":
+				var arc = pow(maxf(0., sin(237. * t + sin(773. * t))), 4.)
+				y = (n * .81 + .25 * sin(4660. * t)) * arc * exp(-9. * t)
 			"ram":
 				y = (sin(931 * t + 575 * t * t) * .46 + prev * .85) * sin(PI * r)
 				if t > .236:
