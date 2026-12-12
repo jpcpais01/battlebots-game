@@ -148,43 +148,52 @@ func profile(a: Vector3, b: Vector3, r: float, col, r2: float):
 		u = m
 		v = l
 
+
 # Loft a shell through elliptical cross sections [height, half width, depth, forward offset].
-func shell(rows,col,count=12,rot=0.):
+func shell(rows, col, count = 12, rot = 0.):
 	paint(col)
-	var last=[]
+	var last = []
 	for j in rows.size():
-		var row=rows[j]
-		var band=[]
+		var row = rows[j]
+		var band = []
 		for i in count:
-			var a=(i+.5)*TAU/count+rot
-			band.append(trans*Vector3(row[1]*sin(a),row[0],row[3]+row[2]*cos(a)))
+			var a = (i + .5) * TAU / count + rot
+			band.append(trans * Vector3(row[1] * sin(a), row[0], row[3] + row[2] * cos(a)))
 		for i in count:
-			var k=(i+1)%count
-			if j: quad(last[i],last[k],band[k],band[i])
-			if j==0: tri(trans*Vector3(0,row[0],row[3]),band[k],band[i])
-			if j==rows.size()-1: tri(trans*Vector3(0,row[0],row[3]),band[i],band[k])
-		last=band
+			var k = (i + 1) % count
+			if j:
+				quad(last[i], last[k], band[k], band[i])
+			if j == 0:
+				tri(trans * Vector3(0, row[0], row[3]), band[k], band[i])
+			if j == rows.size() - 1:
+				tri(trans * Vector3(0, row[0], row[3]), band[i], band[k])
+		last = band
+
 
 # Armor panel from a convex front outline, with a bright edge chamfer.
-func plate(outline,z,depth,col,bevel=.012):
-	var center=Vector2.ZERO
-	var pts=[]
-	for i in range(0,outline.size(),2):
-		var p=Vector2(outline[i],outline[i+1])
+func plate(outline, z, depth, col, bevel = .012):
+	var center = Vector2.ZERO
+	var pts = []
+	for i in range(0, outline.size(), 2):
+		var p = Vector2(outline[i], outline[i + 1])
 		pts.append(p)
-		center+=p
-	center/=pts.size()
-	if Geometry2D.is_polygon_clockwise(PackedVector2Array(pts)): pts.reverse()
+		center += p
+	center /= pts.size()
+	if Geometry2D.is_polygon_clockwise(PackedVector2Array(pts)):
+		pts.reverse()
 	paint(col)
-	var last=[]
+	var last = []
 	for j in 3:
-		var band=[]
+		var band = []
 		for p in pts:
-			var q=p.move_toward(center,bevel) if j==2 else p
-			band.append(trans*Vector3(q.x,q.y,z+[0.,depth-bevel*.7,depth][j]))
+			var q = p.move_toward(center, bevel) if j == 2 else p
+			band.append(trans * Vector3(q.x, q.y, z + [0., depth - bevel * .7, depth][j]))
 		for i in pts.size():
-			var k=(i+1)%pts.size()
-			if j: quad(last[i],last[k],band[k],band[i])
-			if j==2: tri(trans*Vector3(center.x,center.y,z+depth),band[i],band[k])
-			if j==0: tri(trans*Vector3(center.x,center.y,z),band[k],band[i])
-		last=band
+			var k = (i + 1) % pts.size()
+			if j:
+				quad(last[i], last[k], band[k], band[i])
+			if j == 2:
+				tri(trans * Vector3(center.x, center.y, z + depth), band[i], band[k])
+			if j == 0:
+				tri(trans * Vector3(center.x, center.y, z), band[k], band[i])
+		last = band

@@ -13,7 +13,21 @@ func _ready():
 		var player = AudioStreamPlayer.new()
 		add_child(player)
 		players.append(player)
-	for name1 in ["tap", "swish", "clang", "crash", "bell", "cheer", "crowd", "win", "call"]:
+	for name1 in [
+		"tap",
+		"swish",
+		"clang",
+		"crash",
+		"bell",
+		"cheer",
+		"crowd",
+		"win",
+		"call",
+		"ram",
+		"coil",
+		"jet",
+		"slam"
+	]:
 		clips[name1] = synthesize(name1)
 	audience = AudioStreamPlayer.new()
 	add_child(audience)
@@ -32,7 +46,11 @@ func synthesize(kind):
 		"swish": .245,
 		"crowd": 2.,
 		"win": 1.44,
-		"call": .23
+		"call": .23,
+		"ram": .374,
+		"coil": .492,
+		"jet": .538,
+		"slam": .47
 	}[kind]
 	var data = PackedByteArray()
 	var samples = int(length * rate)
@@ -47,6 +65,16 @@ func synthesize(kind):
 		sm = lerpf(sm, prev, .09)
 		var y = 0.
 		match kind:
+			"ram":
+				y = (sin(931 * t + 575 * t * t) * .46 + prev * .85) * sin(PI * r)
+				if t > .236:
+					y += .49 * sin(424 * t) * exp(-23. * (t - .236))
+			"coil":
+				y = (sin(TAU * (190 * t + 922 * t * t)) * .37 + sin(t * 5011) * n * .39) * sin(PI * r)
+			"jet":
+				y = (prev * 1.52 + .27 * sin(t * 467) + .13 * sin(t * 765)) * sin(PI * sqrt(r))
+			"slam":
+				y = (sin(481 * t - 315 * t * t) * .52 + prev * .74) * sin(PI * r)
 			"tap":
 				y = (sin(t * 3720.) + .38 * sin(t * 6550.) + .22 * n) * exp(-t * 51.)
 			"call":

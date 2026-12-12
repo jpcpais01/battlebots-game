@@ -303,12 +303,34 @@ func home():
 	icon("edit", rx + 208, top + 49, 24, DIM)
 	rect(rx, top + 88, 218, 1, LINE)
 	stats(rx, top + 122, 218)
+	for i in 2:
+		var j = game.parts[i + 4]
+		var y1 = top + 451 + i * 33
+		rect(rx, y1 - 9, 3, 18, Color(Spec.fx[j]))
+		txt(Spec.models[i + 4][j].to_upper(), rx + 13, y1, 17, WHITE, 0, 2, true)
 	var cy = h - my - 36
 	var cx = mid
 	draw_arc(Vector2(cx, cy), 11, .4, 5.3, 25, DIM, 2, true)
 	path([cx + 2, cy - 13, cx + 8, cy - 9, cx + 2, cy - 6], DIM)
 	path([cx - 26, cy, cx - 66, cy], LINE, 1.)
 	path([cx + 26, cy, cx + 66, cy], LINE, 1.)
+
+
+func marque(j, x, y):
+	var color = Color(Spec.fx[j])
+	draw_set_transform(Vector2(x, y))
+	match j:
+		0:
+			path([-10, 9, -7, -9, 10, -9, 6, -3, -1, -3, -2, 2, 4, 2], color, 3.8)
+		1:
+			path([-12, -8, 0, 0, 12, -8, 0, 10, -12, -8], color, 2.6)
+		2:
+			path([-10, -8, 10, -8, 8, 4, 0, 10, -8, 4, -10, -8], color, 2.6)
+			path([-5, -2, 5, -2], color, 3.)
+		3:
+			path([-11, -7, -3, 8, 10, -8], color, 3.4)
+			path([-2, -7, 1, -2, 5, -7], color, 2.3)
+	draw_set_transform(Vector2.ZERO)
 
 
 func customize():
@@ -337,9 +359,9 @@ func customize():
 		var active = game.parts[game.slot] == j
 		var sel = game.preview == j if shop else active
 		panel(rx, y, 273, 76, Color("182a3bf4") if sel else DARK, SKY if sel else LINE)
-		rect(rx + 13, y + 15, 4, 46, Color(Spec.colors[j]))
-		txt(Spec.makers[j], rx + 29, y + 24, 18, WHITE, 0, 2, true)
-		txt(Spec.focus[j], rx + 29, y + 51, 16, DIM)
+		marque(j, rx + 23, y + 37)
+		txt(Spec.makers[j], rx + 45, y + 19, 15, Color(Spec.fx[j]), 0, 1)
+		txt(Spec.models[game.slot][j].to_upper(), rx + 44, y + 46, 17, WHITE, 0, 2, true, .83)
 		if game.has_part(game.slot, j):
 			txt("EQUIPPED" if active else "OWNED", rx + 257, y + 38, 14, SKY if active else DIM, 2)
 		else:
@@ -373,6 +395,10 @@ func customize():
 				var p = changes[j]
 				var x1 = mid - width1 * .5 + j * 100. + 50
 				txt(p[0] + "  %+d" % p[1], x1, my + 50, 16, SKY if p[1] > 0 else ORANGE, 1)
+	var current = game.hero.parts[game.slot]
+	var label = Spec.talents[game.slot][current]
+	panel(rx, top + 481, 273, 40, DARK)
+	txt(label, rx + 136, top + 500, 17, Color(Spec.fx[current]), 1)
 	var py = h - my - 52
 	panel(mid - 207, py - 33, 414, 66, DARK)
 	for i in Spec.paints.size():
@@ -556,7 +582,10 @@ func live():
 		)
 		txt("Watch your bot fight. Tap a call to guide it.", mid, h - my - 36, 18, WHITE, 1)
 	elif b.exiting <= 0 and sim.result == -1:
-		if b.banner > 0 and b.caption:
+		if b.special_clock > 0:
+			panel(mid - 112, top + 84, 224, 38, DARK, Color(b.accent, .8))
+			txt(b.special, mid - 2, top + 102, 20, b.accent, 1, 2, true)
+		elif b.banner > 0 and b.caption:
 			txt(b.caption, mid, top + 99, 21, GOLD, 1, 2, true)
 		var active = sim.seconds < sim.until
 		var recovering = sim.fighters[0].down > .18 or sim.fighters[0].rest > .1

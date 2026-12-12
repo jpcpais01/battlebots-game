@@ -2,9 +2,11 @@ extends Node3D
 const Forge = preload("res://forge.gd")
 var fence = []
 var banners = []
+var sponsor = []
 var surface
 var mat
 var people
+var terraces = []
 var seed_rng = RandomNumberGenerator.new()
 static var haze
 
@@ -69,6 +71,38 @@ func hangar():
 	deck(false)
 	var f = Forge.new()
 	var p = Vector3(0, 1.61, -2.36)
+	for s in [-1, 1]:
+		for i in 4:
+			var x = s * (2.5 + .34 * i)
+			for k in 6:
+				f.box(Vector3(x, .26 + .504 * k, -2.14), Vector3(.228, .422, .096), "141d2a", .024)
+				f.box(
+					Vector3(x, .28 + .504 * k, -2.083),
+					Vector3(.148, .287, .024),
+					"0b141f",
+					0,
+					Vector3.ZERO,
+					1,
+					true
+				)
+				f.box(
+					Vector3(x, .137 + .504 * k, -2.064),
+					Vector3(.132, .015, .023),
+					"7fa4b8" if k % 3 else "ff551d",
+					0,
+					Vector3.ZERO,
+					1,
+					true
+				)
+		for y in [.062, .128]:
+			f.rod(Vector3(s * 1.54, y, -2.12), Vector3(s * 4.97, y, -2.12), .027, "253346")
+		for i in 4:
+			f.rod(
+				Vector3(s * (1.63 + i * .075), .14, -2.22),
+				Vector3(s * (2.44 + i * .075), 1.01, -2.26),
+				.035,
+				"1c2b36"
+			)
 	f.box(Vector3(0, 2, -6), Vector3(35, 12, .1), "0c1520", 0, Vector3.ZERO, 1, true)
 	f.ring(p, 2.1, .29, "101c29", true, true)
 	f.ring(p, 2.13, .025, "55849f", true, true)
@@ -153,7 +187,26 @@ func arena():
 		var dir = Vector3(sin(a), 0, cos(a))
 		var b = Forge.new()
 		b.trans = Transform3D(Basis(Vector3.UP, a), dir * 4.85)
-		b.box(Vector3(-2, 1, 0), Vector3(.21, 2.1, .21), "121a25", .041)
+		b.box(Vector3(-2, 1, 0), Vector3(.244, 2.16, .238), "121a25", .041)
+		for y in [.15, .51, 1.52, 1.86, 2.035]:
+			b.box(Vector3(-2, y, 0), Vector3(.278, .067, .267), "242e3a", .02)
+		for x in [-1.76, -1.47, -1.18, -.89, -.6, -.31, 0, .31, .6, .89, 1.18, 1.47, 1.76]:
+			b.box(Vector3(x, 1.96, 0), Vector3(.042, .122, .128), "344053", .009)
+			b.rod(Vector3(x, .09, 0), Vector3(x, .21, 0), .015, "27384a", 6)
+		b.box(Vector3(0, 2.017, -.024), Vector3(3.91, .013, .046), "71b6d5", 0, Vector3.ZERO, 1, true)
+		b.box(Vector3(0, .39, .066), Vector3(3.92, .025, .049), "37425a")
+		for x in [-1.49, 1.49]:
+			for q in 7:
+				f.trans = b.trans
+				f.box(
+					Vector3(x + (q - 3) * .074, .005, -.79),
+					Vector3(.034, .003, .149),
+					"afbac5",
+					0,
+					Vector3(0, -.483, 0),
+					1,
+					true
+				)
 		b.box(
 			Vector3(-2, 1.04, -.11),
 			Vector3(.136, 1.76, .042),
@@ -183,6 +236,30 @@ func arena():
 			for s in [-1, 1]:
 				b.ribbon(Vector3(2 * s, j * .1, 0), Vector3((2 - 1.92 + j * .1) * s, 1.92, 0), .005, "243240")
 		fence.append(b.finish(self))
+		var beam = Forge.new()
+		beam.trans = b.trans
+		for x in [-1.43, 1.43]:
+			var loc = Vector3(x, 4.57, 2.11)
+			var bottom = Vector3(x * .6, .07, -.76)
+			beam.paint("87caff", true)
+			for idx in [0, 1, 2, 2, 1, 3]:
+				var vertex = [
+					loc - Vector3.RIGHT * .136,
+					loc + Vector3.RIGHT * .136,
+					bottom - Vector3.RIGHT * 1.18,
+					bottom + Vector3.RIGHT * 1.18
+				][idx]
+				beam.st.set_uv(Vector2(idx % 2, idx / 2))
+				beam.st.set_normal(Vector3.UP)
+				beam.st.add_vertex(beam.trans * vertex)
+			f.box(loc, Vector3(.391, .214, .421), "223449", .053)
+			f.box(
+				loc + Vector3(0, -.11, -.108), Vector3(.314, .125, .274), "a1e5ff", 0, Vector3.ZERO, 1, true
+			)
+			mist(self, b.trans * loc, "60c3ffa1", 2.4, 1.49)
+		var haze_mat = ShaderMaterial.new()
+		haze_mat.shader = preload("res://beam.gdshader")
+		beam.finish(fence[-1], haze_mat)
 		var barrier = Forge.new()
 		barrier.trans = b.trans
 		f.trans = b.trans
@@ -209,6 +286,43 @@ func arena():
 				1,
 				true
 			)
+		for y in [2.26, 3.83]:
+			barrier.box(Vector3(0, y, 5.37), Vector3(8.67, .29, .15), "0a111d", 0, Vector3.ZERO, 1, true)
+			for s in [-1, 1]:
+				barrier.box(
+					Vector3(0, y + s * .139, 5.29),
+					Vector3(8.6, .02, .036),
+					"2e7799",
+					0,
+					Vector3.ZERO,
+					1,
+					true
+				)
+			for q in 22:
+				var x1 = (q - 10.5) * .381
+				if abs(x1) > 1.67:
+					barrier.box(
+						Vector3(x1, y, 5.262),
+						Vector3(.133, .168, .026),
+						"d95431" if i % 2 else "52b7dc",
+						0,
+						Vector3(0, 0, -.413),
+						1,
+						true
+					)
+			var led = Label3D.new()
+			led.pixel_size = .0047
+			led.position = b.trans * Vector3(0, y, 5.26)
+			led.rotation.y = a + PI
+			led.font_size = 42
+			led.outline_size = 0
+			fence[-1].add_child(led)
+			sponsor.append(led)
+		for y in [4.53, 4.83]:
+			barrier.rod(Vector3(-2.99, y, 2.11), Vector3(2.99, y, 2.11), .043, "30435a", 6, true)
+		for q in 24:
+			var x1 = (q - 12) * .243
+			barrier.rod(Vector3(x1, 4.53, 2.11), Vector3(x1 + .18, 4.83, 2.11), .026, "385674", 5, true)
 		barrier.finish(fence[-1], mat)
 		var sign = Label3D.new()
 		sign.position = dir * 4.86 + Vector3.UP * .085
@@ -234,56 +348,122 @@ func arena():
 	f.trans = Transform3D.IDENTITY
 	f.ring(Vector3.ZERO, 1.46, .033, "425165")
 	f.ring(Vector3.ZERO, 1.55, .013, "495968")
-	for i in 3:
-		f.box(
-			Vector3((i - 1) * .41, .006, 0),
-			Vector3(.26, .003, 1.45),
-			"415166",
-			0,
-			Vector3(0, -.39, 0),
-			1,
-			true
-		)
 	f.finish(self, mat)
-	var crowd = Forge.new()
-	for row in 7:
-		for i in 110:
-			var a = (i + seed_rng.randf() * .46) * TAU / 110.
+	var badge = Forge.new()
+	badge.trans = Transform3D(Basis(Vector3.RIGHT, -PI / 2), Vector3(0, .014, 0))
+	badge.plate(
+		[
+			-.445,
+			.523,
+			.48,
+			.523,
+			.658,
+			.337,
+			.582,
+			.104,
+			.431,
+			0,
+			.002,
+			0,
+			.032,
+			.17,
+			.326,
+			.17,
+			.354,
+			.267,
+			-.512,
+			.267
+		],
+		0,
+		.003,
+		"26384a",
+		.001
+	)
+	badge.plate(
+		[
+			-.54,
+			.069,
+			-.287,
+			.218,
+			-.389,
+			-.231,
+			.235,
+			-.231,
+			.27,
+			-.132,
+			-.023,
+			-.132,
+			.014,
+			.028,
+			.469,
+			.028,
+			.534,
+			-.122,
+			.481,
+			-.342,
+			.337,
+			-.479,
+			-.67,
+			-.479
+		],
+		0,
+		.003,
+		"26384a",
+		.001
+	)
+	badge.finish(self, mat)
+	var sections = []
+	for i in 16:
+		sections.append(Forge.new())
+	for row in 10:
+		for i in 109 + row * 4:
+			var a = (i + seed_rng.randf() * .46) * TAU / (109 + row * 4)
 			var p = Vector3(
-				sin(a) * (6 + row * .65), .74 + row * .41 + seed_rng.randf() * .19, cos(a) * (6 + row * .65)
+				sin(a) * (6 + row * .65), .53 + row * .358 + seed_rng.randf() * .19, cos(a) * (6 + row * .65)
 			)
-			crowd.trans = Transform3D(Basis(Vector3.UP, a), p)
-			crowd.profile(
-				Vector3(0, -.36, 0),
-				Vector3(0, .206, 0),
-				.148,
-				["162b46", "342333", "285272", "111d33", "354362"].pick_random(),
-				.21
-			)
-			crowd.profile(
-				Vector3.UP * .21,
-				Vector3.UP * .451,
-				.108,
-				["666173", "584551", "8b7674", "595a65"].pick_random(),
-				.116
-			)
+			var crowd = sections[int(a * 16. / TAU)]
+			var phase = seed_rng.randf() * TAU
+			var shirt = ["162b46", "512333", "285272", "111d33", "354362", "715347", "557475"].pick_random()
+			var skin = ["666173", "584551", "8b7674", "595a65", "73544b"].pick_random()
+			crowd.st.set_uv(Vector2(phase, 0.))
+			var lean = seed_rng.randf_range(-.154, .154)
+			crowd.trans = Transform3D(Basis.from_euler(Vector3(lean, a, lean)), p)
+			crowd.profile(Vector3(0, -.36, 0), Vector3(0, .206, 0), .148, shirt, .21)
+			crowd.profile(Vector3.UP * .21, Vector3.UP * .451, .108, skin, .116)
 			crowd.profile(Vector3.UP * .405, Vector3.UP * .49, .122, "151b25", .088)
+			if seed_rng.randf() < .33:
+				crowd.profile(Vector3(0, .332, -.113), Vector3(0, .382, -.113), .072, "161829", .084)
 			for s in [-1, 1]:
-				var elbow = Vector3(s * .31, seed_rng.randf_range(-.06, .39), -.103)
-				crowd.ribbon(Vector3(.15 * s, .125, 0), elbow, .072, "344358")
-				crowd.ribbon(elbow, elbow + Vector3(-.052 * s, .255, -.156), .051, "725558")
-			if seed_rng.randf() < .1:
-				crowd.box(
-					Vector3(.19, .62, -.13), Vector3(.05, .074, .025), "cbf6ff", 0, Vector3.ZERO, 1, true
-				)
+				crowd.st.set_uv(Vector2(phase, 0.))
+				var lift = seed_rng.randf()
+				var elbow = Vector3(s * (.21 + .089 * lift), -.122 + .478 * lift, -.103)
+				crowd.ribbon(Vector3(.15 * s, .125, 0), elbow, .072, shirt)
+				crowd.st.set_uv(Vector2(phase, .56))
+				var hand = elbow + Vector3(-.097 * s, .014 + .25 * lift, -.21 + .095 * lift)
+				crowd.ribbon(elbow, hand, .047, skin)
+				crowd.profile(hand - Vector3.UP * .038, hand + Vector3.UP * .062, .048, skin, .043)
+				if s == 1 and seed_rng.randf() < .17:
+					crowd.box(
+						hand + Vector3(0, .067, 0),
+						Vector3(.059, .097, .025),
+						"cbf6ff",
+						0,
+						Vector3.ZERO,
+						1,
+						true
+					)
 	people = ShaderMaterial.new()
 	people.shader = preload("res://crowd.gdshader")
-	crowd.finish(self, people)
+	for section in sections:
+		terraces.append(section.finish(self, people))
 	return self
 
 
 func set_event(label, color):
 	surface.set_shader_parameter("accent", Color(color))
+	for panel in sponsor:
+		panel.text = "•   " + label.to_upper() + "    /    LIVE   •"
+		panel.modulate = Color(color).lightened(.51)
 	for sign in banners:
 		sign.text = label.to_upper() + "    /    BATTLEBOTS"
 		sign.modulate = Color(color).lightened(.28)
@@ -293,4 +473,19 @@ func sight(cam, cheer):
 	for i in 8:
 		var a = TAU * i / 8.
 		fence[i].visible = cam.position.dot(Vector3(sin(a), 0, cos(a))) < 3.96
+	# Cull entire seating blocks behind the camera and leave intact
+	# silhouettes along the edges of the remaining blocks.
+	for i in terraces.size():
+		var a = (i + .5) * TAU / terraces.size()
+		terraces[i].visible = cam.global_basis.z.dot(Vector3(sin(a), 0, cos(a))) < .43
 	people.set_shader_parameter("cheer", cheer)
+
+
+func shadows(bots):
+	for i in 2:
+		var b = bots[i]
+		var offset = b.chest.global_position - b.position
+		surface.set_shader_parameter(
+			"shadow_a" if !i else "shadow_b",
+			Vector4(b.position.x, b.position.z, offset.x, offset.z) if b.visible else Vector4(50, 50, 0, 0)
+		)

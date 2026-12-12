@@ -2,13 +2,22 @@ shader_type spatial;
 render_mode unshaded,cull_disabled;
 uniform float cheer;
 varying float light;
+varying float phone;
 void vertex(){
-	if(dot(VERTEX.xz,INV_VIEW_MATRIX[2].xz)>2.0){ VERTEX.y-=24.; }
-	float phase=VERTEX.x*3.+VERTEX.z*4.;
-	float surge=sin(TIME*9.+phase);
-	VERTEX.y+=sin(TIME*3.+phase)*.034+cheer*(.21+.22*surge);
-	light=(.33+.087*surge+.24*cheer)*(.54+.46*max(0.,NORMAL.y));
+	float phase=UV.x;
+	float arm=UV.y;
+	float noise=sin(phase*13.);
+	float surge=sin(TIME*(7.+noise*1.7)+phase);
+	float wave=smoothstep(.2,1.,sin(TIME*2.+VERTEX.x*.59+VERTEX.z*.4));
+	float response=clamp(cheer*(.67+.33*noise)+.18*wave,0.,1.);
+	VERTEX.y+=sin(TIME*3.+phase)*.023+response*(.105+.12*surge);
+	VERTEX.y+=arm*(response*(.21+.18*surge)+.038*sin(phase+TIME*4.45));
+	VERTEX.x+=arm*(.043+.109*response)*cos(phase+TIME*6.4);
+	float follow=pow(max(0.,cos(VERTEX.x*.52+VERTEX.z*.4+TIME*.76)),10.);
+	light=(.31+.087*surge+.238*cheer+follow*.44)*(.61+.39*max(0.,NORMAL.y));
+	phone=COLOR.b>.91 ? (smoothstep(.82,.985,sin(TIME*3.47+phase*37.))+.16) : 0.;
+
 }
 void fragment(){
-	ALBEDO=COLOR.rgb*(COLOR.b>.9?max(.08,sin(TIME*7.+VERTEX.x*63.)):light);
+	ALBEDO=COLOR.rgb*(COLOR.b>.91?phone:light)+vec3(.008,.015,.035);
 }

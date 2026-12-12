@@ -25,6 +25,7 @@ func _init():
 			for event in sim.events:
 				if event[0] == "hit":
 					var label = event[2]
+					assert(event[6].is_finite() and event[8] > 0. and event[4] > 0.)
 					landed[label] = landed.get(label, 0) + 1
 			if frames % 20 == 1:
 				for a in sim.frame():
