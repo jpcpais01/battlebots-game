@@ -118,7 +118,8 @@ func react(event):
 		hit_pause = .063 if large else .039
 	banner = .69
 	caption = event[2]
-	var broken = a.parts[zone] <= 0 and !loss[i][zone]
+	var remaining = event[14] if event.size() > 14 else a.parts[zone]
+	var broken = remaining <= 0 and !loss[i][zone]
 	foley.impact(event, a, broken)
 	if broken:
 		loss[i][zone] = true
@@ -128,10 +129,11 @@ func react(event):
 	bot.position = a.pos + Vector3.UP * a.air
 	bot.rotation.y = a.yaw
 	bot.pose(a.pose, WALKOUT + sim.clock)
-	wear.record(bot, event, a.parts[zone], broken, sim.clock, self)
+	wear.record(bot, event, remaining, broken, sim.clock, self)
 	# A second hit can finish the bout while an earlier replay is pending.
 	# Never cut that final fall short, even on a fast combination.
-	if sim.result != -1 or (large and replay_cooldown <= 0 and replay_delay < 0):
+	var highlight_hit = event[5] or broken or (damage > 17. and zone < 3)
+	if sim.result != -1 or (highlight_hit and replay_cooldown <= 0 and replay_delay < 0):
 		replay_delay = maxf(replay_delay, a.fall_span + Bout.Knockdown.SETTLE if event[5] else .35)
 
 

@@ -51,14 +51,15 @@ func check_arc(kit, lift, hz):
 	return heights
 
 
-func check_bout():
+func check_bout(glove_clash = false):
 	# Reproduce the interrupted jab directly. Footwork changes can
 	# change which attack the AI chooses in a complete seeded bout.
 	var sim = Bout.new([KITS[0], KITS[1]], 8)
 	for j in 2:
 		var fighter = sim.fighters[j]
-		# Stay inside the glove-clash boundary during the jab.
-		fighter.pos.x = (j - .5) * 2.15
+		# At the longer range the gloves meet first. A slightly earlier
+		# jab at close range exposes the arm to the full piston stroke.
+		fighter.pos.x = (j - .5) * (2.15 if glove_clash else 2.06)
 		fighter.feet.clear()
 		sim.transition(fighter, "Block", 1.)
 	sim.tick(DT)
@@ -69,11 +70,14 @@ func check_bout():
 	var landed = false
 	var ticks = 0
 	for i in 150:
-		if i == 10:
+		if i == (10 if glove_clash else 9):
 			sim.attack(1, "Jab")
 		var striking = a.state == "Jab" and a.clock >= a.entry
 		sim.tick(DT)
 		for e in sim.events:
+			if glove_clash and e[0] == "hit":
+				assert(striking and e[2] == "CLASH" and !e[5] and a.knocks == 0)
+				return
 			if e[0] == "hit" and e[5]:
 				interrupted = striking and e[9] == "Piston Punch" and e[1] == 0
 		if a.down == 0.:
@@ -96,7 +100,7 @@ func check_bout():
 					length = .595 * Bout.Spec.leg_scale[a.kit[5]]
 				var span = a.pose[offset + link].distance_to(a.pose[offset + link + 1])
 				assert(absf(span - length) < .003)
-	assert(interrupted and landed and ticks > 30 and max_head < .18 and max_knee < .16)
+	assert(!glove_clash and interrupted and landed and ticks > 30 and max_head < .18 and max_knee < .16)
 
 
 func minimum_y(node):
@@ -300,6 +304,7 @@ func run():
 	# legs under the full wing assembly both need additional clearance.
 	check_deck([1, 3, 0, 3, 0, 1])
 	check_deck([3, 1, 3, 2, 3, 3])
+	check_bout(true)
 	check_bout()
 	print("Peak head ", max_head, " knee ", max_knee, " lowest resting vertex ", low)
 	print("PASS gravity, independent heel contact, interrupted strike, articulated reach, planted recovery and deck clearance")

@@ -9,6 +9,8 @@ func _init():
 	var wins = [0, 0]
 	var seconds = 0.
 	var decisions = 0
+	var recoverable = 0
+	var finishes = [0, 0, 0]
 	var breaks = 0
 	var longest = 0.
 	var shortest = 90.
@@ -27,10 +29,17 @@ func _init():
 					var label = event[2]
 					assert(event[6].is_finite() and event[8] > 0. and event[4] > 0.)
 					landed[label] = landed.get(label, 0) + 1
+					if label == "KNOCKOUT":
+						assert(sim.result == event[1] and event[5] and event[3] < 3)
+						assert(sim.finish_move == event[9] and sim.finish_zone == event[3])
+						finishes[event[3]] += 1
+					elif event[5]:
+						recoverable += 1
 			if frames % 20 == 1:
 				for a in sim.frame():
 					assert(a[0].is_finite() and a[0].length() < 3.8)
 		for a in sim.fighters:
+			assert(a.hp > 0. and a.hp <= Bout.Integrity.CAPACITY)
 			for value in a.parts:
 				breaks += int(value <= 0)
 		wins[sim.result] += 1
@@ -56,5 +65,8 @@ func _init():
 		" broken parts ",
 		breaks
 	)
+	var kos = finishes[0] + finishes[1] + finishes[2]
+	assert(kos + decisions == 200 and recoverable > kos)
+	print("Head, chest, core KOs ", finishes, " recoverable knockdowns ", recoverable)
 	print(landed)
 	quit()

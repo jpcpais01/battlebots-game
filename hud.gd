@@ -521,14 +521,15 @@ func part_ratios(i):
 	return ratios
 
 
-func silhouette(center, scale1, ratios, broken, hit = null):
+func silhouette(center, scale1, ratios, frame, hit = null):
+	var broken = frame[4]
 	var origin = center - Vector2(64, 100) * scale1
 	var crosses = []
 	for j in 6:
 		for side in SEGMENTS[j].size():
 			var source = SEGMENTS[j][side]
 			var box = Rect2(origin + source.position * scale1, source.size * scale1)
-			var value = ratios[j]
+			var value = ratios[j] if j < 3 else frame[8][(j - 3) * 2 + side]
 			var failed = broken[j] == side
 			var missing = failed or (j == 4 and broken[3] == side)
 			var tint = condition_color(value)
@@ -596,14 +597,17 @@ func body_status(i, edge, top, col):
 		rect(x, top + 98, 1.5, 10, col)
 		for j in 3:
 			rect(x, top + 52 + 8*j, 1.5, 2, LINE)
-	silhouette(Vector2(cx, top + 60), .51, ratios, b.display[i][4], hit)
+	silhouette(Vector2(cx, top + 60), .51, ratios, b.display[i], hit)
 	var weak = ratios.find(ratios.min())
 	var zone = hit.zone if hit else weak
 	if !hit and ratios[weak] > .65:
 		return
-	var tint = condition_color(ratios[zone])
+	var integrity = ratios[zone]
+	if hit and zone >= 3:
+		integrity = b.display[i][8][(zone - 3) * 2 + hit.side]
+	var tint = condition_color(integrity)
 	var label = Spec.slots[zone].to_upper()
-	var value = condition_label(ratios[zone])
+	var value = condition_label(integrity)
 	var left = cx + 44 if !i else cx - 168
 	var y = top + 79
 	var alpha = 1.
@@ -637,14 +641,30 @@ func damage_report(i, cy):
 	title(fighter_name(i), x + 21, cy - 130, 27, col, 0, dx - 85)
 	marque(b.bots[i].parts[1], x + dx - 33, cy - 130)
 	rect(x + 19, cy - 99, dx - 38, 1, LINE)
-	silhouette(Vector2(x + 73, cy + 29), .9, ratios, b.display[i][4])
+	silhouette(Vector2(x + 73, cy + 29), .9, ratios, b.display[i])
 	for j in 6:
 		var y = cy - 73 + j * 40
 		var tint = condition_color(ratios[j])
 		txt(Spec.slots[j].to_upper(), x + 144, y, 16, WHITE)
-		txt(condition_label(ratios[j]), x + dx - 18, y, 17, tint, 2, 2)
-		rect(x + 144, y + 15, dx - 162, 4, Color("2d3b49"))
-		rect(x + 144, y + 15, (dx - 162) * ratios[j], 4, tint)
+		var width = dx - 162
+		if j < 3:
+			txt(condition_label(ratios[j]), x + dx - 18, y, 17, tint, 2, 2)
+			rect(x + 144, y + 15, width, 4, Color("2d3b49"))
+			rect(x + 144, y + 15, width * ratios[j], 4, tint)
+		else:
+			# Match the order of the two links on the silhouette.
+			var half = (width - 6.) * .5
+			for side in 2:
+				var ratio = b.display[i][8][(j - 3) * 2 + side]
+				var absent = j == 4 and b.display[i][4][3] == side
+				var left = x + 144 + side * (half + 6.)
+				var end = x + dx - 18 - (1 - side) * 49
+				var value = "×" if absent or ratio == 0. else condition_label(ratio)
+				var color = CRITICAL if absent else condition_color(ratio)
+				txt(value, end, y, 15, color, 2, 2)
+				rect(left, y + 15, half, 4, Color("2d3b49"))
+				if !absent:
+					rect(left, y + 15, half * ratio, 4, color)
 
 
 func pause_screen():
@@ -845,7 +865,14 @@ func clock_plate(top):
 	elif b.delay > 0.:
 		info = "QUICK FIGHT" if game.match_type == "quick" else Spec.cups[game.cup].to_upper()
 		opacity = smoothstep(0., .18, b.delay)
-	elif sim.result == -1:
+	elif sim.result >= 0:
+		info = sim.cause
+		tint = GOLD
+	elif b.banner > 0 and b.caption == "KNOCKDOWN":
+		info = b.caption
+		tint = GOLD
+		opacity = smoothstep(0., .16, b.banner)
+	else:
 		if b.special_clock > 0:
 			info = b.special
 			opacity = smoothstep(0., .16, b.special_clock)
@@ -1028,7 +1055,12 @@ func results():
 		634,
 		1.
 	)
-	txt(sim.cause + "     /     %.1f s" % sim.seconds, mid, top + 163, 19, WHITE, 1, 1)
+	var finish = sim.cause
+	if sim.finish_zone >= 0:
+		finish += "    /    %s TO %s" % [sim.finish_move.to_upper(), Spec.slots[sim.finish_zone].to_upper()]
+	elif sim.cause == "DECISION":
+		finish += "    /    %.1f  –  %.1f PTS" % [sim.fighters[0].score, sim.fighters[1].score]
+	txt(finish + "    /    %.1f s" % sim.seconds, mid, top + 163, 19, WHITE, 1, 1)
 	for i in 2:
 		title(fighter_name(i), mid - 351 + 702 * i, top + 225, 24, fighter_color(i), i * 2, 216)
 	for j in 3:

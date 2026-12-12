@@ -285,7 +285,8 @@ func contact(sim, e, enabled):
 		offer(["stomp"], ANALYST, 7)
 	if move == "Rocket Knee":
 		offer(["kick2", "kick3"], LEAD, 8, .83)
-	if target.parts[zone] > 0. and target.parts[zone] < target.durability[zone] * .33:
+	var remaining = e[14] if e.size() > 14 else target.parts[zone]
+	if remaining > 0. and remaining < target.durability[zone] * .33:
 		offer(["split", "split1"], ANALYST, 5, .88)
 	if hits == 1 and move not in sim.GRABS:
 		offer(["first0", "first1", "first2"], LEAD, 5, .56)

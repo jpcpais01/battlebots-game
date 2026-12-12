@@ -133,6 +133,15 @@ func throw_replay(game):
 	game.start("cup")
 	var bout = game.bout
 	bout.sim = bout.Bout.new([game.parts, bout.bots[1].parts], 16)
+	# Isolate this throw from the AI's choice of opening and from other
+	# replay-worthy impacts. Resolve the real grip, flight and touchdown.
+	for i in 2:
+		var actor = bout.sim.fighters[i]
+		actor.pos.x = .72 * (2 * i - 1)
+		actor.feet.clear()
+		bout.sim.transition(actor, "Block", 3.)
+	bout.sim.tick(1. / 60.)
+	bout.sim.attack(0, "Throw")
 	bout.replay_cooldown = 0.
 	for i in 200:
 		game._process(1. / 30.)

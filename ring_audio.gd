@@ -160,7 +160,8 @@ func impact(hit, defender, broken):
 		# A cracked panel rings less brightly. A lost panel exposes a
 		# shorter, higher frame resonance and no longer sustains a note.
 		var resonator = "shell" + str(defender.kit[zone])
-		var intact = clampf(defender.parts[zone] / defender.durability[zone], 0., 1.)
+		var remaining = hit[14] if hit.size() > 14 else defender.parts[zone]
+		var intact = clampf(remaining / defender.durability[zone], 0., 1.)
 		var ring = pitch * [1.23, .87, .79, 1.04, 1.18, .97][zone]
 		if intact <= 0. and !broken:
 			emit(mix.variant("clash"), point, gain - 7., ring * 1.12, 1)

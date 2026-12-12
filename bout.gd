@@ -1,5 +1,6 @@
 extends RefCounted
 const Spec = preload("res://spec.gd")
+const Integrity = preload("res://integrity.gd")
 const Knockdown = preload("res://knockdown.gd")
 const Rig = preload("res://rig.gd")
 const Y = Vector3.UP
@@ -30,6 +31,9 @@ var fighters = []
 var seconds = 0.
 var result = -1
 var cause = ""
+var finish_move = ""
+var finish_zone = -1
+var outcomes = RandomNumberGenerator.new()
 var events = []
 var advice = ""
 var until = 0.
@@ -45,6 +49,7 @@ var steps = RandomNumberGenerator.new()
 
 func _init(pair, game_seed):
 	rand.seed = game_seed
+	outcomes.seed = game_seed ^ 0x7d6a53
 	steps.seed = game_seed ^ 0x37a6
 	for i in 2:
 		var kit = pair[i]
@@ -83,7 +88,10 @@ func _init(pair, game_seed):
 			"air": 0.,
 			"vy": 0.,
 			"balance": 1.,
-			"hp": 155.,
+			"hp": Integrity.CAPACITY,
+			"strain": 0.,
+			"score": 0.,
+			"mounts": PackedFloat32Array([1., 1., 1., 1., 1., 1.]),
 			"energy": 100.,
 			"parts": hp,
 			"durability": hp.duplicate(),
@@ -241,9 +249,14 @@ func choose(i, d):
 	var defense = 1.28 if active and advice == "Defend" else 1.
 	var threat = MOVES.has(b.state) and !b.connected and b.clock < b.entry + b.exit
 	var danger = .114 + (.38 if threat else 0.) + (.115 if a.hp < 42 else 0.) + .19 * (1. - a.balance)
+	danger += .21 * a.strain
 	var answer = a.counter > 0
 	var follow = a.chain in [1, 2] and a.energy > 16
-	var pressure = aggression + a.momentum * .132 + (.118 if b.energy < 20 else 0.)
+	var pressure = aggression + .16 * b.strain + a.momentum * .132 + (.118 if b.energy < 20 else 0.)
+	# Late urgency comes from the actual score gap, never a hidden
+	# damage bonus. Chasing a deficit can leave an opening.
+	var urgency = smoothstep(65., 89., seconds) * smoothstep(0., 25., b.score - a.score)
+	pressure += .29 * urgency
 	var option = "Step"
 	var length = rand.randf_range(.19, .41)
 	var range1 = arm_range(a, 1.96)
@@ -328,6 +341,14 @@ func choose(i, d):
 		if b.guard > .32:
 			pool["Low kick"] *= 1.83
 			pool["Throw"] *= 1.54
+		# When the opponent is rocked, exploit an exposed high line.
+		# An intact guard still invites a change of level or tie-up.
+		var opening = maxf(b.strain, 1. - smoothstep(12., 65., b.hp)) * (1. - b.guard)
+		pool["Hook"] *= 1. + opening
+		pool["Uppercut"] *= 1. + opening
+		pool["High kick"] *= 1. + .65 * opening
+		pool["Throw"] *= .8 - .47 * opening
+		pool["Low kick"] *= 1. - .48 * opening
 		if b.last == 0:
 			pool["Low kick"] *= 1.24
 		if b.balance < .5:
@@ -543,6 +564,10 @@ func sample(a, dt = 0.):
 			a.flow = false
 		else:
 			var free_leg = int(a.side > 0) if a.blend_kick else -1
+			# A kick can be interrupted before lift or after the boot has
+			# landed. Blending that boot in hip space drags it on recoil.
+			if free_leg >= 0 and a.blend_from[6 + free_leg * 8].y <= .12501:
+				free_leg = -1
 			var blend = 1. - smoothstep(0., a.blend_time, age)
 			if a.flow:
 				# Start with a moving hand, then reach the new pose with
@@ -637,6 +662,7 @@ func motion(i, dt):
 	a.twist = clampf(a.twist + a.spin_vel * dt, -.65, .65)
 	for j in 2:
 		a.cool[j] -= dt
+	a.strain = move_toward(a.strain, 0., dt * .34)
 	if a.state == "Down":
 		a.fall.advance(a, dt, result < 0)
 	var busy = a.stun > 0 or a.held or a.down > 0 or result != -1 or i == grip
@@ -1061,7 +1087,9 @@ func impact(i, hit, dt, clash = false):
 		b.guard_vel += (n + push * .58).normalized() * minf(7.8, impulse * .045)
 	if zone in [3, 4] and !block:
 		damage *= .775
-	if b.parts[zone] <= 0:
+	var side = maxi(0, b.vol[3][hit[4]])
+	var wear = 1. - Integrity.condition(b, zone, side)
+	if wear >= 1.:
 		damage *= 1.22
 	damage *= absorb * .84
 	if b.kit[2] == 2:
@@ -1094,13 +1122,34 @@ func impact(i, hit, dt, clash = false):
 			var contact = a.entry + a.exit * a.strike_stop
 			var fraction = .73 - .13 * a.balance + .08 * (1. - a.energy / 100.)
 			a.link_at = lerpf(contact, Rig.reset_time(a), fraction)
-	b.parts[zone] -= damage * (1.32 if zone in [3, 4] else 1.61)
-	if b.parts[zone] <= 0 and b.broken[zone] < 0:
-		b.broken[zone] = maxi(0, b.vol[3][hit[4]])
+	# Resolve a single graded reaction using the actual swept contact. A
+	# successful grip, intercepted blow or clash cannot score a knockout.
+	var clean = !block and !clash and !grab
+	var force = Integrity.power(damage, recoil)
+	var ko = Integrity.knockout(zone, b.hp, wear, force, b.strain) if clean else 0.
+	var drop = Integrity.topple(zone, b.balance, force, b.strain, b.hp) if clean else 0.
+	var roll = outcomes.randf()
+	var knockout = roll < ko
+	var knocked = a.state == "Throw" or roll < ko + (1. - ko) * drop
+	# A joint can fail independently of a fall. Preserve one working
+	# limb per pair so an injured fighter can still move or strike.
+	var fails = (
+		clean and b.broken[zone] < 0 and outcomes.randf() < Integrity.rupture(wear, force)
+	)
+	var left = Integrity.wear_part(b, zone, side, damage, fails)
+	if fails and zone >= 3:
 		# A second sweep this tick must see the exposed wrist or missing limb.
-		if zone >= 3:
-			b.vol = Rig.shapes(b)
-	b.hp = maxf(0., b.hp - damage * (1.21 if zone == 0 else .964))
+		b.vol = Rig.shapes(b)
+	var load = damage * Integrity.TRANSFER[zone]
+	if block or clash:
+		load *= .22
+	elif grab:
+		load = damage * (.18 if a.state == "Clinch" else .62)
+	if clean:
+		b.strain = minf(1., b.strain + force * Integrity.TRANSFER[zone] * .88)
+	b.hp = Integrity.remaining(b.hp, load, Integrity.CAPACITY)
+	if !block and !clash:
+		a.score = snappedf(a.score + load + (8. if knocked else 0.), .1)
 	if clash:
 		a.impact_vel -= n * minf(4., impulse / a.mass * 3.)
 	elif block:
@@ -1123,7 +1172,6 @@ func impact(i, hit, dt, clash = false):
 		var instability = smoothstep(.76, 2.85, recoil * lateral)
 		b.unsteady = maxf(b.unsteady, instability)
 		b.sink_speed = minf(4.8, b.sink_speed + crush * recoil * flex / b.height)
-	var knocked = a.state == "Throw" or b.hp <= 0 or (b.balance < .11 and !block and damage > 5.5)
 	if knocked:
 		b.knocks += 1
 		b.rest = 1.47
@@ -1136,12 +1184,15 @@ func impact(i, hit, dt, clash = false):
 		b.stun = 1.746
 		transition(b, "Down", 1.77)
 		b.energy = minf(100., b.energy + 21.)
-	elif !block and (grab or damage > 12.):
-		b.stun = .16
-		transition(b, "Stagger", .233)
+	elif !block and !clash and (grab or damage > 12. or (force > .2 and b.strain > .57)):
+		var stagger = .135 + .095 * force + .083 * b.strain
+		b.stun = stagger * .7
+		transition(b, "Stagger", stagger)
 	var label = a.state.to_upper()
 	if block:
 		label = "BLOCK"
+	elif knockout:
+		label = "KNOCKOUT"
 	elif knocked and a.state != "Throw":
 		label = "KNOCKDOWN"
 	elif clash:
@@ -1150,9 +1201,11 @@ func impact(i, hit, dt, clash = false):
 		label = "COUNTER"
 	events.append([
 		"hit", i, label, zone, damage, knocked, p, a.effect, impulse, a.state, hit[4], -hit[2],
-		travel, carried
+		travel, carried, left
 	])
-	if b.hp <= 0:
+	if knockout:
+		finish_move = a.state
+		finish_zone = zone
 		result = i
 		cause = "KNOCKOUT"
 
@@ -1178,8 +1231,12 @@ func tick(dt):
 		resolve_grip(dt)
 	else:
 		resolve_strikes(dt)
-	if seconds >= 90 and result == -1:
-		result = 0 if fighters[0].hp > fighters[1].hp else 1
+	if seconds >= 90. - .000001 and result == -1:
+		seconds = 90.
+		var margin = fighters[0].score - fighters[1].score
+		if is_zero_approx(margin):
+			margin = fighters[0].hp - fighters[1].hp
+		result = outcomes.randi_range(0, 1) if is_zero_approx(margin) else int(margin < 0.)
 		cause = "DECISION"
 
 
@@ -1238,7 +1295,8 @@ func frame():
 				a.broken.duplicate(),
 				clock,
 				a.hp,
-				a.energy
+				a.energy,
+				a.mounts.duplicate()
 			]
 		)
 	return out

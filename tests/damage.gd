@@ -18,6 +18,8 @@ func hit(volume, hp, t, velocity = Vector3(-6, 0, 0), power = 19.):
 	var zone = fighter.vol[2][volume]
 	var side = fighter.vol[3][volume]
 	fighter.parts[zone] = hp
+	if zone >= 3:
+		fighter.mounts[(zone - 3) * 2 + side] = maxf(hp, 0.) / fighter.durability[zone]
 	if hp <= 0.:
 		fighter.broken[zone] = maxi(side, 0)
 	var normal = Vector3.RIGHT
@@ -131,14 +133,17 @@ func run():
 		assert(b.wear.debris.size() == 1 and b.wear.debris[0].node.visible)
 		b.apply(clean, 0.)
 		assert(game.hud.part_ratios(0)[3] == 1. and b.display[0][4][3] == -1)
+		assert(b.display[0][8][0] == 1. and b.display[0][8][1] == 1.)
 		assert(b.display[0][6] == 155. and b.display[0][7] == 100.)
 		assert(b.wear.cursor == 0 and b.wear.active.is_empty() and !broken.tear.visible)
 		assert(!b.wear.debris[0].node.visible and first.node.material_override == bot.finish_material)
 		assert(bot.limbs[1][0].visible)
 		b.apply(early, .1)
 		assert(first.node.material_override == first.material and !second.tear.visible)
+		assert(is_equal_approx(b.display[0][8][1], 46. / fighter.durability[3]))
 		b.apply(late, .51)
 		assert(game.hud.part_ratios(0)[3] == 0. and b.display[0][4][3] == 1)
+		assert(b.display[0][8][0] == 1. and b.display[0][8][1] == 0.)
 		assert(b.display[0][6] == 93. and b.display[0][7] == 44.)
 		assert(b.wear.cursor == 4 and broken.tear.visible and b.wear.debris[0].node.visible)
 		assert(!bot.limbs[1][0].visible)

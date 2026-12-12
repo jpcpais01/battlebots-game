@@ -6,6 +6,12 @@ The Android build targets ARM64 phones running Android 7.0 or later with OpenGL 
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
 
+## 0.8.1 update — Every hit counts
+
+A clean blow to the head, chest or core can end a fight while the bot still has integrity left. Risk depends on what the strike actually hit, how hard it landed, wear at the contact point, overall condition and recent impacts. A hard follow-up is most dangerous before the bot can recover. Strikes to limbs can stagger or floor an opponent. A completed throw always puts the opponent down.
+
+Watch for a hurt bot covering up and its rival trying to find a way around the guard. If both bots make it to 90 seconds, the judges count clean damage and award eight extra points per knockdown. A tied score goes to the bot with more integrity left. The result shows the scores or the finishing move and where it landed.
+
 ## 0.8.0 update — Beach break
 
 Your equipped bot kicks back on a tropical beach. Tap **Play** to get the call for battle. Tap the scene to skip straight to the view choice, or use Android Back to cancel. The landscape button beside Sound switches between the beach and the hangar. The hangar keeps the rotating preview and opens the view choice immediately.
@@ -141,7 +147,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.8.0 package uses Android version code 32 and the same signing certificate as 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.8.1 package uses Android version code 33 and the same signing certificate as 0.8.0 (code 32), 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -151,7 +157,7 @@ For each new build, increment Android `version/code` beyond the last distributed
 - **Factory Sets** — In the garage, preview a complete set in your current paint. The left column lists your equipped parts. **Fit Set** equips all six at once when available. Otherwise **Parts Shop** previews the first missing part. Selecting a slot or leaving the garage cancels a preview.
 - **Parts Shop** — Preview the model and rating differences before buying. Forge emphasizes power, Kite speed, Bastion armor and Vector reach. Parts also change height and mass. In Settings, **Unlock all parts** lets you experiment for free. Turning it off replaces unowned components with stock components.
 - **Skin Studio** — Each remaining Sport skin has weight 12, Rare 7, Epic 5 and Legendary 2. At the start the four tiers have 60%, 28%, 10% and 2% chances respectively. Odds adjust after each draw. Collect all 12 with the free draw and 2,750 credits. All draws use a separate random generator. Equipped finishes carry through battles, replay and AR.
-- **Quick Fight** — Most rivals match four or more parts to their chest manufacturer. Some quick fights draw all six parts independently. The introduction labels mixed builds by chest manufacturer. The colored bar is health. The white bar is energy. The robot diagram on each side shows that fighter’s remaining part integrity. The opponent can lose armor without losing the underlying frame.
+- **Quick Fight** — Most rivals match four or more parts to their chest manufacturer. Some quick fights draw all six parts independently. The introduction labels mixed builds by chest manufacturer. The colored bar tracks overall integrity. The white bar is energy. The robot diagram on each side shows that fighter’s remaining part integrity. The opponent can lose armor without losing the underlying frame.
 - **Coaching** — Tap Attack, Defend or Target Head. Each call biases decisions for five simulation seconds. A new call replaces the previous one. Calls cannot force an animation, guarantee a hit or interrupt a knockdown. Pause explains the damage key.
 - **World Tour** — Select a cup from the globe or list. Win three consecutive fights in that cup to earn its title and a bonus. Each round features a different manufacturer. The finalist wears a complete set. A loss ends that run. Other cities retain their own progress. Wins, purchases, paint, options and cup records are stored in the local career file.
 - **Voice Coach** — Optional and off by default. From Settings, train one example of each phrase and grant microphone access if prompted. Wait for the prompt before speaking. Use headphones and a quiet room. It compares patterns locally and may miss or confuse similar calls. Retrain a cue or clear all samples in the same menu. Stored features are in `user://calls.cfg`. Raw microphone audio stays in memory during processing. No cloud recognition or account is involved.
@@ -184,7 +190,7 @@ To rebuild `voice.bank` with new recordings, record a WAV or MP3 per key in `too
 
 Each side of the broadcast has a body diagram. Healthy parts start pale blue. A hit briefly lights the affected region. Its fill then drops as it wears, shifting through teal, yellow and orange to red at 25% integrity. Damaged parts display their remaining percentage. A cross marks a broken or missing component.
 
-Pause for a named breakdown of all six slots on both bots. Arms, fists and legs each have a shared durability pool for the pair. The diagram marks the actual side that detached. During a replay, the diagram, health, energy and clock follow the recorded action.
+Pause for a named breakdown of all six slots on both bots. Arms, fists and legs have independent wear on each side. The two percentages follow the order shown on the diagram. A hard strike is more likely to tear away a damaged part. Only one side per pair can break, so the bot can keep moving and striking. A missing arm takes its fist with it. During a replay, the diagram, health, energy and clock follow the recorded action.
 
 Small hits take the finish off the armor. Greater damage leaves dents, scorched splits and peeled-back edges with exposed cables. Struck hands, cores and heads can short out. Damaged arms, legs and chest plates can vent pressure and throw off hydraulic fluid. A broken assembly leaves an exposed socket. These effects last for the fight and follow the moving part through the replay. A new match starts with intact equipment.
 
@@ -272,6 +278,7 @@ XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/knockdo
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/combinations.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/damage.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/lighting.gd
+godot --headless -s tests/integrity.gd
 godot --headless -s tests/simulation.gd
 godot --headless -s tests/factory_bouts.gd
 godot --headless -s tests/voice_test.gd
