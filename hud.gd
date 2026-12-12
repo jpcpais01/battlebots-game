@@ -701,7 +701,7 @@ func area_guide(ar):
 		var next = Vector2.ZERO if cam.is_position_behind(point) else cam.unproject_position(point)
 		if last != Vector2.ZERO and next != Vector2.ZERO:
 			var verified = ar.coverage & (1 << (k >> 1))
-			var edge = SKY if verified else GOLD
+			var edge = SKY if verified else Color(SKY, .68)
 			var end = next if verified else last.lerp(next, .69)
 			draw_line(last, end, Color("02111e8f"), 5., true)
 			draw_line(last, end, edge, 2.4, true)
@@ -735,22 +735,17 @@ func placement():
 	var distant = ar.size_index == ar.FAR
 	if ready and !distant:
 		area_guide(ar)
-	fade(0, 0, w, 165, Color("020814fa"), Color("05091000"), true)
+	if msg:
+		fade(0, 0, w, 165, Color("020814fa"), Color("05091000"), true)
+		surface(mid - 293, my + 26, 586, 59, Color("172e43"), DARK)
+		txt(msg, mid, my + 55, 19, WHITE, 1)
 	fade(0, h, w, -154, Color("020611d6"), Color("05091000"), true)
-	surface(mid - 293, my + 26, 586, 59, Color("172e43"), DARK)
-	txt(msg, mid, my + 55, 19, WHITE, 1)
-	if ar.needs_distance(game.cam, game.bout.bots):
-		var notice = "Aim farther ahead to see both bots." if ar.size_index == 2 else "Raise the phone to see both bots."
-		if distant:
-			notice = "Increase distance or reduce bot height."
-		surface(mid - 229, my + 92, 458, 47, Color("152839"), DARK)
-		txt(notice, mid, my + 115, 18, GOLD, 1)
 	button("arena", "NORMAL VIEW", w - mx - 182, my + 26, 182, 59)
 	if ar.started:
 		return
 	button("back", "", mx, my + 26, 62, 59, false, "back")
 	var target = game.cam.unproject_position(Vector3.ZERO) if ready else Vector2(mid, h * ar.AIM_Y)
-	var color = GOLD if ar.needs_confirmation() else SKY if ready else WHITE
+	var color = SKY if ready else WHITE
 	draw_circle(target, 32, Color("0813217a"))
 	draw_circle(target, 4, color)
 	for k in 4:

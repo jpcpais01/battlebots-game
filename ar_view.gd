@@ -8,7 +8,6 @@ const LABELS = ["45 CM", "90 CM", "3 M", "FAR"]
 const DISTANCES = [10, 15, 20, 25, 30, 35, 40, 50, 60, 75, 100]
 const HEIGHTS = [2, 3, 4, 5, 6, 7, 8]
 const AIM_Y = .62
-var ground_range = 0.
 var distance_index = 3
 var height_index = 2
 var far_target = Transform3D.IDENTITY
@@ -40,7 +39,6 @@ const MESSAGE = {
 	State.FEATURES: "Try a patterned placemat or textured ground.",
 	State.STEADY: "Hold still for a moment to check the surface.",
 	State.SMALL: "Aim farther inside the surface, away from edges.",
-	State.PREVIEW: "Surface found. Check the marked area is clear.",
 	State.LOST: "Fight paused. Point back at the original surface."
 }
 
@@ -53,32 +51,15 @@ func ready_to_place():
 	return state == State.PREVIEW or needs_confirmation() or state == State.FAR_PREVIEW
 
 
-func needs_distance(cam, bots):
-	if !ready_to_place():
-		return false
-	var view = cam.get_viewport().get_visible_rect()
-	var safe = view.grow_individual(-.035 * view.size.x, -.115 * view.size.y,
-			-.035 * view.size.x, -.135 * view.size.y)
-	for bot in bots:
-		var head = bot.head.global_position
-		if cam.is_position_behind(head) or !safe.has_point(cam.unproject_position(head)):
-			return true
-	return false
-
-
 func guidance():
+	if ready_to_place():
+		return ""
 	if size_index == FAR:
 		match state:
-			State.FAR_PREVIEW:
-				return "Aim at distant ground. Estimate distance and bot height."
 			State.SCAN, State.FEATURES:
 				return "Pan slowly near a well-lit edge to start tracking."
 			State.LOST:
 				return "Fight paused. Point back toward the original view."
-	if state == State.EXTENDED:
-		return "About %.1f m away. Check the ground stays level." % ground_range
-	if state == State.ASSISTED:
-		return "Check for %s of clear space. Amber is unverified." % LABELS[size_index].to_lower()
 	if state == State.SCAN and scanning >= 4.:
 		if size_index == 2:
 			return "Scan near your feet, then tilt up to aim."
@@ -175,8 +156,6 @@ func apply_frame(cam, data, size, dt):
 	var basis1 = Basis(Vector3(data[13], data[14], data[15]), Vector3(data[17], data[18], data[19]),
 			Vector3(data[21], data[22], data[23]))
 	var eye = Transform3D(basis1, Vector3(data[25], data[26], data[27]))
-	if state == State.EXTENDED:
-		ground_range = Vector2(eye.origin.x, eye.origin.z).length()
 	if distant:
 		if state == State.FAR_PREVIEW:
 			# Invert the off-centre frustum at the reticle. Only the preview

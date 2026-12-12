@@ -1,9 +1,10 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.7.4", "Cleaner AR previews", "Placement tips disappear when the bots appear. A single blue outline shows the fight area, with dashed edges where the phone estimates the surface."],
 	["0.7.3", "New voices at ringside", "Three new voices call the fight with 160 lines, instant reactions and more tactical analysis. Your first free skin now equips automatically. Wraps stand out more in the garage and in fights. Choose Skins to put a wrap back on after using base paint."],
 	["0.7.2", "Release history", "Tap the version on the home screen to see what changed in each build. Swipe through the full history, even offline."],
-	["0.7.1", "Longer reach in local AR", "Scan nearby ground and tilt up to place a fight up to about 10 metres away. An amber outline marks unverified ground. Check the estimated distance and make sure the ground stays level. Tracking now holds promising surface points longer."],
+	["0.7.1", "Longer reach in local AR", "Scan nearby ground and tilt up to place a fight up to about 10 metres away. Make sure the ground stays level. Tracking now holds promising surface points longer."],
 	["0.7.0", "Ringside commentary and skins", "Three commentators call strikes, explain tactics and report stats over 102 sound effects and loops. Turn commentary off in Settings. All eight specials have new movement and effects. Find 12 finishes in Garage under Skins. The first case is free, then 250 credits each with no duplicates."],
 	["0.6.10", "Loose parts on the mat", "A boot can nudge a fallen part across the floor or send it spinning. Heavier parts resist the push. Replays show the same movement and shadows."],
 	["0.6.9", "Weight and balance", "Hit height and direction change the way a bot falls. Hands, boots and shoulders catch the floor at different times. Heavier bots take longer to change direction. Replays wait for the landing."],
@@ -12,7 +13,7 @@ const RELEASES = [
 	["0.6.6", "More room for the fight", "Health, energy and six damage zones now sit in the top corners. Tap either body map to inspect both bots. Coaching, pause and replay controls moved to the edges."],
 	["0.6.5", "Room lighting in AR", "Full graphics now use the light around you to shade armor, tint reflections and aim soft shadows. Bots can move between bright and shaded patches of the floor."],
 	["0.6.4", "Far view", "Place a distant fight from a window or overlook. Adjust the estimated distance and bot height separately. FAR works best when you stay near your starting point."],
-	["0.6.3", "Earlier surface previews", "Preview a full-size fight on a partly mapped table or floor. Cyan shows mapped edges. Amber marks space to check yourself. New prompts help with dim rooms and camera movement."],
+	["0.6.3", "Earlier surface previews", "Preview a full-size fight on a partly mapped table or floor. New prompts help with dim rooms and camera movement."],
 	["0.6.2", "Armor and arena", "Added more surface detail to factory armor, sharper reflections and richer lighting on the mat. Spectators and the octagon gained more detail."],
 	["0.6.1", "A new look for the menus", "Redesigned the home screen, garage, shop and fight display. Preview arena and AR views before a match. See recent damage and how long each coaching call lasts."],
 	["0.6.0", "Augmented reality", "Watch a fight on a real table or floor on supported Android phones. Choose a 45 cm, 90 cm or 3 m area. Walk around the action, watch replays or switch back to the arena during the same match."],

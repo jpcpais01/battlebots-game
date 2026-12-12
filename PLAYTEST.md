@@ -1,5 +1,11 @@
 # Playtest record
 
+## 0.7.4 — Cleaner AR placement
+
+- Removed ready-state banners and secondary framing prompts for local and FAR placement. The reticle stays cyan when ready. The boundary uses solid and dashed segments to distinguish measured and estimated areas. The confirmation step, ARCore search and anchor logic are unchanged.
+- Compared simulated before and after frames under Godot 4.7.2 software GLES at 1280×720. The live local fight, tracking-loss and steady-scan frames matched pixel for pixel. Verified no message in any ready state, 45 cm, 90 cm, 3 m, projected ground at 5 and 10 m, FAR controls, tracking recovery, Eco replay and arena fallback. Passed the 31-entry patch notes test and all three Java suites for search, footprints and lighting.
+- Repeated the rendered AR test with game files extracted from the signed APK and disposable saves. Verified games.battlebots.pit 0.7.4 code 31, BattleAR, 16 KiB alignment, v2/v3 and v4 with signature file and the same certificate as 0.7.3. No physical phone test. APK SHA-256 `f824d6210c349c06bd673955278a88b481d0cfd24da4f6cec6290a3dac43ce7b`.
+
 ## 0.7.3 — New voices at ringside and visible wraps
 
 - Replaced all three voices. The 160 original English lines comprise 93 lead calls, 40 analyst reads and 27 robot lines. Picked one of two takes per script line using local speech recognition, duration and signal measurements, then spot-checked playback. The offline mastering tool adds a layered vocoder to the robot. The game still uses one compressed speech player. Two desktop audio captures of complete bouts measured −15.7 and −15.5 LUFS integrated, both at −1.4 dB true peak before MP3 encoding.

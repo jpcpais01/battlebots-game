@@ -27,9 +27,24 @@ func snap(label):
 	root.get_texture().get_image().save_png(OS.get_environment("AR_SHOTS") + "/" + label + ".png")
 
 
+func needs_distance(cam, bots):
+	var view = cam.get_viewport().get_visible_rect()
+	var safe = view.grow_individual(-.035 * view.size.x, -.115 * view.size.y,
+			-.035 * view.size.x, -.135 * view.size.y)
+	for bot in bots:
+		var head = bot.head.global_position
+		if cam.is_position_behind(head) or !safe.has_point(cam.unproject_position(head)):
+			return true
+	return false
+
+
 func sample_frame(state):
 	pose[0] = state
 	staged.apply_frame(game.cam, pose, root.get_visible_rect().size, .033)
+	if staged.ready_to_place():
+		assert(staged.guidance().is_empty())
+	elif state == AR.State.LOST:
+		assert(!staged.guidance().is_empty())
 
 
 func far_view():
@@ -53,7 +68,7 @@ func far_view():
 	assert(b.visible and b.elapsed == 0. and !game.arena.visible)
 	assert(cam.unproject_position(Vector3.ZERO).distance_to(aim) < .1)
 	assert(is_equal_approx(cam.position.length(), 25. * 2.4 / 4.))
-	assert(cam.position.y > 0. and !staged.needs_distance(cam, b.bots))
+	assert(cam.position.y > 0. and !needs_distance(cam, b.bots))
 	await snap("far")
 	if !OS.get_environment("AR_SHOTS").is_empty():
 		for control in ["distance/-1", "distance/1", "height/-1", "height/1", "place", "size/3"]:
@@ -180,7 +195,7 @@ func test():
 		assert(is_equal_approx(projection.z.x, .04) and is_equal_approx(projection.z.y, -.03))
 		game._process(.05)
 		assert(b.visible and game.lighting.visible and b.elapsed == 0.)
-	assert(staged.needs_distance(game.cam, b.bots))
+	assert(needs_distance(game.cam, b.bots))
 	await snap("close")
 	# A partly mapped table and a small section of floor should both
 	# preview at true size, with the fight frozen until confirmation.
@@ -198,7 +213,7 @@ func test():
 		assert(b.visible and game.lighting.visible and !staged.started and b.elapsed == 0.)
 		assert(is_equal_approx(game.cam.position.y, pose[26]*900./AR.WIDTHS[i]))
 		assert(staged.coverage == (0x80ffffc0 if i != 2 else 0))
-		assert(!staged.needs_distance(game.cam, b.bots))
+		assert(!needs_distance(game.cam, b.bots))
 		await snap("assisted%d" % i)
 		if !OS.get_environment("AR_SHOTS").is_empty():
 			assert(game.hud.regions.has("place"))
@@ -219,8 +234,8 @@ func test():
 	game._process(.033)
 	assert(staged.needs_confirmation() and staged.ready_to_place() and b.visible)
 	assert(staged.coverage == 0 and b.elapsed == 0. and !staged.started)
-	assert("5.0 m" in staged.guidance() and is_equal_approx(game.cam.position.z, 15.))
-	assert(!staged.needs_distance(game.cam, b.bots))
+	assert(is_equal_approx(game.cam.position.z, 15.))
+	assert(!needs_distance(game.cam, b.bots))
 	await snap("ground5")
 	if !OS.get_environment("AR_SHOTS").is_empty():
 		assert(game.hud.regions.has("place"))
@@ -278,7 +293,7 @@ func test():
 			pose[13 + 4*i + j] = tilt[i][j]
 	sample_frame(AR.State.EXTENDED)
 	game._process(.033)
-	assert("10.0 m" in staged.guidance() and staged.needs_confirmation())
+	assert(staged.needs_confirmation() and is_equal_approx(game.cam.position.z, 30.))
 	await snap("ground10")
 	var initial = game.cam.transform
 	game.action("place")
@@ -296,7 +311,7 @@ func test():
 	game.action("home")
 	await process_frame
 	pose = saved
-	print("PASS extended preview, 5 and 10 m guidance, local lock, sidestep and tracking recovery")
+	print("PASS extended preview, 5 and 10 m placement without banners, local lock, sidestep and tracking recovery")
 	game.action("quality")
 	await process_frame
 	seed(78)

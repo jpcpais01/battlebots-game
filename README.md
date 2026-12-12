@@ -6,6 +6,10 @@ The Android build targets ARM64 phones running Android 7.0 or later with OpenGL 
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
 
+## 0.7.4 update — Cleaner AR previews
+
+Placement instructions clear when the bots appear. The blue outline is solid over mapped ground and dashed where the phone estimates the surface. Check that the area is clear and level before confirming. Tracking and placement work as before.
+
 ## 0.7.3 update — New voices at ringside
 
 Two new male commentators and a deeper robot call the fight. The lead reacts to heavy shots, turnarounds and broken guards. The analyst can pick up the next beat to explain a move. The robot chimes in with stats and the occasional joke. All 160 lines play offline.
@@ -18,7 +22,7 @@ Tap the version number or **Patch Notes** at the bottom right of the home screen
 
 ## 0.7.1 update — Local AR across a larger space
 
-For a fight a few metres away, start with **3 M**. This sets the width of the action. Scan a patch of level ground a step or two ahead, moving the phone gently sideways. Tilt up to aim at the spot you want. If ARCore has mapped only the nearby floor, the preview can now extend that measured level out to about 10 m. It shows the estimated distance. Check that the amber area is clear and on the same level, then tap **Confirm & Fight**.
+For a fight a few metres away, start with **3 M**. This sets the width of the action. Scan a patch of level ground a step or two ahead, moving the phone gently sideways. Tilt up to aim at the spot you want. If ARCore has mapped only the nearby floor, the preview can now extend that measured level out to about 10 m. Check that the outlined area is clear and on the same level, then tap **Confirm & Fight**.
 
 A direct surface hit still takes priority. The extension requires a tracked horizontal plane roughly 1–2.35 m below the phone. Stairs, sloping ground, a raised platform or a drop can put the estimate at the wrong height. Aim at a directly mapped patch there. FAR retains its manual distance controls for distant views.
 
@@ -75,7 +79,7 @@ The bots now preview as soon as the game finds a suitable center, even while the
 
 - **Tabletop** — Start with 45 cm on a well-lit table. Aim near its center and move slowly side to side. A patterned placemat can help on smooth surfaces. Briefly hold still when prompted. Raise the phone if a bot is out of frame.
 - **3 m** — Stand in a safe area away from traffic and aim at textured, level ground a few metres ahead. Aim farther ahead if the bots are cropped. The phone can find the center without having to see the full 3 m circle.
-- **Preview** — Cyan shows the mapped boundary. Amber dashes mark areas the phone has yet to confirm. Check the entire space yourself for edges, objects and people. Scan longer, pick a smaller size or use **Confirm & Fight** when you can see there is room. The guide vanishes on placement. An early preview based on a tracked feature may drift more than one attached to a mapped plane.
+- **Preview** — A solid blue line shows the mapped boundary. Dashes mark areas the phone has yet to confirm. Check the entire space yourself for edges, objects and people. Scan longer, pick a smaller size or use **Confirm & Fight** when you can see there is room. The guide vanishes on placement. An early preview based on a tracked feature may drift more than one attached to a mapped plane.
 
 ## 0.6.2 update — Armor and arena
 
@@ -131,7 +135,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.7.3 package uses Android version code 30 and the same signing certificate as 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.7.4 package uses Android version code 31 and the same signing certificate as 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
