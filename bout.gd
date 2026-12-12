@@ -15,13 +15,13 @@ const MOVES = {
 	"Clinch": [.217, .241, .614, 13, 1.32, .08, 0., 0.],
 	"Throw": [.303, .237, .716, 21, 1.34, .173, 0., 0.],
 	"Piston Punch": [.295, .166, .437, 21, 2.14, .186, .035, 0.],
-	"Arc Flash": [.188, .141, .339, 17, 1.83, .1, .326, .128],
-	"Pile Driver": [.398, .252, .513, 24, 1.62, .24, .31, -.42],
+	"Arc Flash": [.218, .156, .339, 17, 1.83, .1, .414, .354],
+	"Pile Driver": [.398, .252, .513, 24, 1.62, .24, .194, -.609],
 	"Lance Strike": [.245, .149, .397, 18, 2.27, .125, 0., 0.],
 	"Rocket Knee": [.284, .221, .436, 20, 1.43, .217, .09, 0.],
 	"Cyclone Kick": [.325, .241, .389, 17, 1.8, .167, .943, 0.],
 	"Quake Stomp": [.363, .237, .437, 21, 1.75, .244, .09, 0.],
-	"Comet Heel": [.345, .194, .471, 19, 1.94, .188, .18, 0.]
+	"Comet Heel": [.345, .217, .471, 19, 1.94, .163, .032, 0.]
 }
 const KICKS = ["Low kick", "High kick", "Rocket Knee", "Cyclone Kick", "Quake Stomp", "Comet Heel"]
 const PUNCHES = ["Jab", "Cross", "Hook", "Uppercut"]
@@ -999,6 +999,13 @@ func impact(i, hit, dt, clash = false):
 	var carried = (b.vol[0][hit[4]] - b.prev[0][hit[4]]) / dt
 	var travel = (a.vol[0][hit[5]] - a.prev[0][hit[5]]) / dt - carried
 	var speed = minf(13., hit[3])
+	# A glancing powered strike transfers some tangential momentum along
+	# the plating. Use the actual swept direction, including the motion
+	# of the target. A stationary or perfectly square impact has no drag.
+	if a.effect >= 0 and !clash:
+		var drag = [.12, .39, .51, .08, .42, .53, .59, .25][a.effect]
+		var tangent = travel.slide(n) / maxf(1., travel.length())
+		n = (n + tangent * drag).normalized()
 	var grab = a.state in GRABS
 	if grab and grip < 0:
 		catch_grip(i)
@@ -1032,7 +1039,7 @@ func impact(i, hit, dt, clash = false):
 		b.energy = maxf(0., b.energy - (12. if block else 27.))
 		b.shock = .56
 	if a.state == "Quake Stomp":
-		b.balance = maxf(0., b.balance - .48)
+		b.balance = maxf(0., b.balance - .56 * smoothstep(0., 7., speed))
 	if grab:
 		b.energy = maxf(0., b.energy - 13)
 		damage = 5. if a.state == "Clinch" else 13. * a.mass / b.mass
@@ -1142,7 +1149,7 @@ func impact(i, hit, dt, clash = false):
 	elif a.is_counter and a.state != "Throw":
 		label = "COUNTER"
 	events.append([
-		"hit", i, label, zone, damage, knocked, p, a.effect, impulse, a.state, hit[4], -n,
+		"hit", i, label, zone, damage, knocked, p, a.effect, impulse, a.state, hit[4], -hit[2],
 		travel, carried
 	])
 	if b.hp <= 0:

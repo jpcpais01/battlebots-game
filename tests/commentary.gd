@@ -1,0 +1,158 @@
+extends SceneTree
+# Exercise real compressed takes in the game and use their actual durations
+# to check scheduling across complete bouts without waiting for wall time.
+const Main = preload("res://main.tscn")
+const AR = preload("res://ar_view.gd")
+const Bout = preload("res://bout.gd")
+const Spec = preload("res://spec.gd")
+
+
+class ClockPlayer:
+	var playing = false
+	var stream
+
+	func play():
+		pass
+
+
+func _initialize():
+	if !OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/bb-test-") or OS.has_feature("android"):
+		quit(2)
+		return
+	test.call_deferred()
+
+
+func test():
+	var game = Main.instantiate()
+	root.add_child(game)
+	game.set_process(false)
+	var mix = game.audio
+	mix.set_process(false)
+	var desk = mix.booth
+	desk.random.seed = 83
+	if desk.voices.size() != 72:
+		printerr("Incomplete voice bank: ", desk.voices.size())
+		quit(1)
+		return
+	var roles = JSON.parse_string(FileAccess.get_file_as_string("res://tools/commentary.json"))
+	for key in roles:
+		assert(desk.voices.has(key))
+		var stream = desk.voices[key]
+		assert(stream is AudioStreamMP3 and !stream.loop)
+		assert(stream.get_length() > .15 and stream.get_length() < 5.)
+	check_controls(game)
+	check_priority(desk)
+	check_matches(desk, roles)
+	mix.enabled = false
+	await process_frame
+	await create_timer(.15).timeout
+	game.queue_free()
+	await create_timer(.1).timeout
+	print("PASS commentary bank, AR loss, pause, coach, stale reads, replay, outro and 12 seeded bouts")
+	quit()
+
+
+func check_controls(game):
+	var mix = game.audio
+	var desk = mix.booth
+	game.start("quick", true)
+	assert(!mix.can_comment())
+	game.ar.state = AR.State.LOCKED
+	game._process(.03)
+	assert(mix.can_comment())
+	for i in 5:
+		desk.offer(["drive" + str(i)], desk.LEAD, 8)
+		mix._process(.16)
+		assert(mix.speaker.playing and mix.duck > 0.)
+		match i:
+			0:
+				game.ar.state = AR.State.LOST
+				game._process(.05)
+				assert(mix.paused and !mix.speaker.playing)
+				game.ar.state = AR.State.LOCKED
+				game._process(.05)
+			1:
+				game.back()
+				assert(game.paused and !mix.speaker.playing)
+				game.back()
+			2:
+				mix.coach_listening = true
+				assert(!mix.speaker.playing)
+				mix.coach_listening = false
+			3:
+				mix.commentary_enabled = false
+				assert(!mix.speaker.playing and mix.enabled)
+				mix.commentary_enabled = true
+			4:
+				mix.enabled = false
+				assert(!mix.speaker.playing)
+				mix.enabled = true
+		mix._process(.38)
+		assert(mix.can_comment() and desk.pending.is_empty())
+		assert(!mix.speaker.playing and mix.duck == 0.)
+	game.go("home")
+	assert(!mix.can_comment())
+
+
+func check_priority(desk):
+	desk.reset()
+	var player = ClockPlayer.new()
+	desk.offer(["distance"], desk.ANALYST, 2)
+	desk.offer(["down0"], desk.LEAD, 10)
+	desk.advance(.16, player)
+	assert(desk.last_line == "down0")
+	desk.advance(6., player)
+	desk.offer(["pressure"], desk.ANALYST, 4, .45)
+	desk.advance(.52, player)
+	assert(desk.last_line == "down0" and desk.pending.is_empty())
+	desk.highlight()
+	desk.resume_live()
+	assert(desk.pending.is_empty())
+	var sim = Bout.new([Spec.standard, Spec.standard], 37)
+	sim.result = 1
+	sim.cause = "KNOCKOUT"
+	desk.observe(sim, true)
+	desk.highlight()
+	desk.advance(.19, player)
+	assert(desk.last_line.begins_with("ko"))
+	var close = desk.last_line
+	desk.advance(5., player)
+	assert(desk.last_line == close)
+	desk.evacuate()
+	desk.advance(.01, player)
+	desk.advance(.22, player)
+	assert(desk.last_line == "flawless")
+
+
+func check_matches(desk, roles):
+	seed(2938)
+	desk.random.seed = 79
+	var player = ClockPlayer.new()
+	var counts = [0, 0, 0]
+	var unique = {}
+	var full = 0
+	for run in 12:
+		var sim = Bout.new([Spec.random_kit(), Spec.random_kit()], run)
+		desk.reset()
+		var said = {}
+		for i in 5900:
+			sim.tick(1. / 60.)
+			desk.observe(sim, true)
+			if sim.result != -1 and sim.clock - sim.seconds > 3.8 and !desk.exit_deadline:
+				desk.evacuate()
+			var last = desk.last_line
+			var previous_end = desk.speaking_to
+			desk.advance(1. / 60., player)
+			var key = desk.last_line
+			if key != last:
+				assert(desk.time >= previous_end and !said.has(key))
+				assert(roles[key][0] == ["lead", "analyst", "robot"][desk.last_role])
+				said[key] = true
+				counts[desk.last_role] += 1
+				unique[key] = true
+			if desk.exit_deadline and desk.time > desk.exit_deadline:
+				break
+		assert(sim.result >= 0 and desk.terminal)
+		full += int(!desk.turns.has(0))
+	assert(full >= 8 and unique.size() >= 26)
+	print("Commentary calls ", counts, " unique ", unique.size(), " all three voices ", full, "/12")

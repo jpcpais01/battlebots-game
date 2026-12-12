@@ -27,6 +27,7 @@ func _init(factory := -1, detailed := false):
 	if !alloy:
 		alloy = ShaderMaterial.new()
 		alloy.shader = shader
+		alloy.set_shader_parameter("wrap_map", preload("res://skin_prints.png"))
 		alloy.set_shader_parameter("wear_map", preload("res://wear.png"))
 		alloy.set_shader_parameter("studio", preload("res://studio.png"))
 		alloy.set_shader_parameter("finish_map", preload("res://finish.png"))

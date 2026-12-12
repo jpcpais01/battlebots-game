@@ -59,6 +59,14 @@ func test():
 	for id in [
 		"name",
 		"garage",
+		"skins",
+		"swatch/12",
+		"case",
+		"back",
+		"case",
+		"claim",
+		"finish",
+		"back",
 		"slot/4",
 		"paint/3",
 		"equip/1",
@@ -71,10 +79,20 @@ func test():
 		"back"
 	]:
 		await tap(id)
+		if id == "swatch/12" or id == "finish":
+			var book = game.skins
+			var coat = book.coating(book.selected)
+			var panels = 0
+			for mesh in game.hero.find_children("*", "MeshInstance3D", true, false):
+				if mesh.material_override == game.hero.Forge.alloy:
+					assert(mesh.get_instance_shader_parameter(&"wrap_tile") == coat)
+					panels += 1
+			assert(panels > 0)
 	assert(game.page == "home" and game.paint == 3 and game.parts[4] == 1)
-	for id in ["settings", "sound", "quality", "unlock", "voice", "back", "back", "world"]:
+	assert(game.skins.remaining() == 11 and game.skins.equipped == 0)
+	for id in ["settings", "commentary", "sound", "quality", "unlock", "voice", "back", "back", "world"]:
 		await tap(id)
-	assert(game.page == "world" and game.unlock)
+	assert(game.page == "world" and game.unlock and !game.commentary)
 	for i in 35:
 		game._process(.05)
 	await paint()
@@ -134,7 +152,7 @@ func test():
 		clicks,
 		" touch targets at ",
 		root.size,
-		" including shop, world pins, coaching, pause and rematch"
+		" including skin cases, shop, world pins, coaching, pause and rematch"
 	)
 	game.queue_free()
 	await process_frame

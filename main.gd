@@ -23,6 +23,8 @@ var shop_from = "home"
 var slot = 0
 var preview = 0
 var factory = false
+var skins = preload("res://skin_book.gd").new()
+var commentary = true
 var paint = 0
 var bot_name = 0
 var coins = 1200
@@ -73,6 +75,8 @@ func _ready():
 		for key in cfg.get_section_keys("pilot"):
 			if key in fields:
 				set(key, cfg.get_value("pilot", key))
+		skins.restore(cfg)
+	audio.commentary_enabled = commentary
 	audio.enabled = !quiet
 	AudioServer.set_bus_mute(0, quiet)
 	configure_quality()
@@ -94,6 +98,7 @@ func _ready():
 
 
 const fields = [
+	"commentary",
 	"paint",
 	"bot_name",
 	"coins",
@@ -114,7 +119,8 @@ func save():
 	var cfg = ConfigFile.new()
 	for key in fields:
 		cfg.set_value("pilot", key, get(key))
-	cfg.save(SAVE)
+	skins.store(cfg)
+	return cfg.save(SAVE)
 
 
 func configure_quality():
@@ -135,6 +141,7 @@ func rebuild():
 	elif factory:
 		kit.fill(preview)
 	hero.build(kit, paint, scale_3d >= 1.)
+	hero.apply_skin(skins.selected if page == "skins" else skins.equipped)
 	var frame = kit[1]
 	var crown = Spec.neck[frame] + [.196, .255, .182, .352][kit[0]]
 	if frame == 1:
@@ -153,11 +160,15 @@ func rebuild():
 
 func go(next):
 	choosing = ""
+	if page == "skins" or next == "skins":
+		skins.reset()
+		hero.apply_skin(skins.equipped)
 	if ar and next != "fight":
 		close_ar()
 	if next == "shop" and page != "shop":
 		shop_from = page
 	voice.stop()
+	audio.coach_listening = false
 	if (page == "shop" and next != "shop") or factory:
 		factory = false
 		page = next
@@ -166,7 +177,7 @@ func go(next):
 	fade = .54
 	bubble = 0.
 	paused = false
-	garage.visible = page in ["home", "garage", "shop", "settings", "voice"]
+	garage.visible = page in ["home", "garage", "shop", "settings", "voice", "skins"]
 	arena.visible = page in ["fight", "result"]
 	lighting.visible = garage.visible or arena.visible
 	if !arena.visible:
@@ -225,6 +236,7 @@ func start(kind, in_room = false):
 	)
 	rng_seed = randi()
 	bout = Broadcast.new(cam, audio, arena, [parts, opponent], [paint, ink], rng_seed, scale_3d >= 1.)
+	bout.bots[0].apply_skin(skins.equipped)
 	add_child(bout)
 	go("fight")
 	if in_room:
@@ -338,12 +350,46 @@ func back():
 			go("settings")
 		"shop":
 			go(shop_from)
+		"skins":
+			if skins.confirming:
+				skins.confirming = false
+			else:
+				go("garage")
 		"result":
 			go("world" if match_type == "cup" else "home")
 		"home":
 			go("settings")
 		_:
 			go("home")
+
+
+func open_case():
+	if !skins.confirming or skins.owned == skins.ALL:
+		return
+	skins.confirming = false
+	var cost = skins.price()
+	if coins < cost:
+		tell("Fight to earn more credits")
+		return
+	var prize = skins.pick()
+	if !prize:
+		return
+	var previous = skins.owned
+	skins.owned |= 1 << (prize - 1)
+	coins -= cost
+	# Persist the award before revealing it. A suspended app cannot lose
+	# the prize or charge a second time when the animation resumes.
+	if save() != OK:
+		skins.owned = previous
+		coins += cost
+		tell("Unable to save. Credits returned.")
+		return
+	skins.selected = prize
+	skins.last_pull = prize
+	skins.reveal = 1.32
+	hero.apply_skin(prize)
+	rotation_target = hero.rotation.y + TAU
+	audio.play("reveal", -11.)
 
 
 func action(id):
@@ -355,6 +401,36 @@ func action(id):
 			back()
 		"home", "world", "garage", "settings", "voice":
 			go(id)
+		"skins":
+			if page == "garage":
+				go("skins")
+		"swatch":
+			if page == "skins" and !skins.confirming and idx >= 0 and idx <= skins.COUNT:
+				skins.selected = idx
+				skins.reveal = 0.
+				skins.last_pull = 0
+				hero.apply_skin(idx)
+		"finish":
+			if page == "skins" and !skins.confirming and skins.has(skins.selected):
+				var previous = skins.equipped
+				if previous == skins.selected:
+					return
+				skins.equipped = skins.selected
+				if save() != OK:
+					skins.equipped = previous
+					tell("Unable to save. Try again.")
+					return
+				audio.play("fit", -10.)
+		"case":
+			if page == "skins" and skins.owned != skins.ALL:
+				skins.confirming = true
+		"claim":
+			if page == "skins":
+				open_case()
+		"commentary":
+			commentary = !commentary
+			audio.commentary_enabled = commentary
+			save()
 		"train":
 			voice.begin(idx)
 		"clear":
@@ -459,6 +535,7 @@ func action(id):
 			save()
 			tell("Part equipped")
 		"paint":
+			skins.equipped = 0
 			paint = idx
 			rebuild()
 			save()
@@ -527,9 +604,14 @@ func _process(dt):
 	bubble -= dt
 	fade = move_toward(fade, 0., dt * 2.7)
 	if garage.visible:
-		hero.rotation.y = lerp_angle(hero.rotation.y, rotation_target, minf(1, dt * 11.))
+		if page == "skins" and skins.reveal > 0.:
+			redraw = true
+			skins.reveal = move_toward(skins.reveal, 0., dt)
+			hero.rotation.y = rotation_target - TAU * smoothstep(.13, 1.32, skins.reveal)
+		else:
+			hero.rotation.y = lerp_angle(hero.rotation.y, rotation_target, minf(1, dt * 11.))
 		hero.pose({}, time)
-		var customizing = page in ["garage", "shop"]
+		var customizing = page in ["garage", "shop", "skins"]
 		var fit = garage_fit * (1.044 if customizing else 1.)
 		var scale_cam = lerpf(cam.position.z / 6.3, fit, minf(1., dt * 8.))
 		cam.position = Vector3(0, 1.87, 6.3 * scale_cam)
@@ -541,6 +623,7 @@ func _process(dt):
 	elif page == "fight" and (!ar or track_room(dt)) and !paused:
 		# Reserve the score and coach strips plus any phone safe-area inset.
 		bout.frame_margin = clampf((114. + hud.my) / hud.h, Broadcast.BASE_MARGIN, .205)
+		audio.coach_listening = voice.listening
 		bout.update(dt)
 		if bout.sim.result >= 0 and voice.listening:
 			voice.stop()

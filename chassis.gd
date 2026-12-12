@@ -3,7 +3,10 @@ const Forge = preload("res://forge.gd")
 const Spec = preload("res://spec.gd")
 const Workshop = preload("res://workshop.gd")
 const Rig = preload("res://rig.gd")
+const SkinBook = preload("res://skin_book.gd")
 var paint
+var base_paint
+var skin_id := 0
 var fine: bool
 var parts
 var stats
@@ -28,7 +31,8 @@ func node(parent):
 func build(spec, ink, detailed := true):
 	fine = detailed
 	parts = spec.duplicate()
-	paint = Spec.paints[ink]
+	base_paint = Spec.paints[ink]
+	paint = base_paint
 	stats = Spec.stats(parts)
 	scale = Vector3.ONE * stats[5] / 192.
 	hips = node(self)
@@ -56,6 +60,19 @@ func build(spec, ink, detailed := true):
 		shafts.append(piston.finish(pieces[2]))
 	pose({}, 0.)
 	return self
+
+
+# Per-instance uniforms stay on the original batched meshes, including
+# duplicate assemblies after a break and replacement materials on replay.
+func apply_skin(id: int):
+	if id == skin_id:
+		return
+	skin_id = id
+	paint = base_paint if !id else SkinBook.INKS[id]
+	var coating = SkinBook.coating(id)
+	for mesh in find_children("*", "MeshInstance3D", true, false):
+		if mesh.material_override == Forge.alloy:
+			mesh.set_instance_shader_parameter(&"wrap_tile", coating)
 
 
 func link(obj, begin, end):

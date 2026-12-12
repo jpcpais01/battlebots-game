@@ -6,6 +6,12 @@ The Android build targets ARM64 phones running Android 7.0 or later with OpenGL 
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
 
+## 0.7.0 update — Ringside
+
+- Three commentators call the fight. The lead reacts to landed strikes, the analyst explains choices and openings, and a robot tracks milestones with the occasional bad joke. In Settings, turn off **Commentary** to keep just the effects and crowd. When Voice Coach is listening the commentators stay quiet to avoid triggering a call.
+- The eight powered moves have new windups, contact paths, effects and recoveries. Compare Kite’s rising Arc Flash with Bastion’s overhead Pile Driver, or Forge’s Rocket Knee with Vector’s heel-first Comet Heel. A glancing impact carries momentum along the direction of travel.
+- Visit **Garage → Skins** to preview 12 finishes. The first case is free. Further cases cost 250 in-game credits from fights. Each reveals one unowned cosmetic with no effect on stats. You can see the odds before opening. Choosing a paint color returns to base paint without losing any skins.
+
 ## 0.6.10 update — Loose parts on the mat
 
 Either bot can knock a detached part across the floor after it settles. A toe catching the end of an arm can spin it, and heavier pieces resist a shove. A foot that clears the part leaves it alone. These contacts play back in slow motion and leave fight results unchanged.
@@ -109,7 +115,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.6.10 package uses Android version code 26 and the same signing certificate as 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.7.0 package uses Android version code 27 and the same signing certificate as 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -118,6 +124,7 @@ For each new build, increment Android `version/code` beyond the last distributed
 - **Garage** — Select a slot and fit a part, tap a paint swatch or drag the model to rotate it. The pencil beside the bot name cycles through callsigns. Six slots and four manufacturers give 4,096 equipment combinations before paint.
 - **Factory Sets** — In the garage, preview a complete set in your current paint. The left column lists your equipped parts. **Fit Set** equips all six at once when available. Otherwise **Parts Shop** previews the first missing part. Selecting a slot or leaving the garage cancels a preview.
 - **Parts Shop** — Preview the model and rating differences before buying. Forge emphasizes power, Kite speed, Bastion armor and Vector reach. Parts also change height and mass. In Settings, **Unlock all parts** lets you experiment for free. Turning it off replaces unowned components with stock components.
+- **Skin Studio** — Each remaining Sport skin has weight 12, Rare 7, Epic 5 and Legendary 2. At the start the four tiers have 60%, 28%, 10% and 2% chances respectively. Odds adjust after each draw. Collect all 12 with the free draw and 2,750 credits. All draws use a separate random generator. Equipped finishes carry through battles, replay and AR.
 - **Quick Fight** — Most rivals match four or more parts to their chest manufacturer. Some quick fights draw all six parts independently. The introduction labels mixed builds by chest manufacturer. The colored bar is health. The white bar is energy. The robot diagram on each side shows that fighter’s remaining part integrity. The opponent can lose armor without losing the underlying frame.
 - **Coaching** — Tap Attack, Defend or Target Head. Each call biases decisions for five simulation seconds. A new call replaces the previous one. Calls cannot force an animation, guarantee a hit or interrupt a knockdown. Pause explains the damage key.
 - **World Tour** — Select a cup from the globe or list. Win three consecutive fights in that cup to earn its title and a bonus. Each round features a different manufacturer. The finalist wears a complete set. A loss ends that run. Other cities retain their own progress. Wins, purchases, paint, options and cup records are stored in the local career file.
@@ -141,7 +148,11 @@ The speaker button on the home screen and the Sound option in Settings mute the 
 
 In a fight, listen for a motor winding up, the sweep of the strike and the sound of contact. The part that takes the hit supplies its own resonance, even on a hybrid. A deflection rings, a broken plate rattles apart and a knockdown has a separate floor impact. Listen for the two boots planting in sequence as the bot gets up. A missing boot stays silent. The eight powered moves have distinct cues. The audience swells after big hits, then drops back during the replay. Stereo positioning follows the camera.
 
-The game ships with all 80 sounds in `sound.bank`. To regenerate them, run `python3 tools/make_audio.py` from the project root using NumPy and SciPy. The script uses a fixed random seed, synthesized resonances, filtered noise and calculated reflections. It reads no recorded samples. The checked-in bank works without Python on the device or export machine.
+The game ships with 102 synthesized effects and loops in `sound.bank`. To regenerate them, run `python3 tools/make_audio.py` from the project root using NumPy and SciPy. The script uses a fixed random seed, synthesized resonances, filtered noise and calculated reflections. It reads no recorded samples. The checked-in bank works without Python on the device or export machine.
+
+The 72 original English calls use speech generated with [ElevenLabs](https://elevenlabs.io). The game plays the finished recordings offline. `commentary.gd` considers actual contacts, defense, remaining health, lost parts and energy. It discards stale calls and leaves space between lines. Replay doesn't count an impact a second time.
+
+To rebuild `voice.bank` with new recordings, record a WAV or MP3 per key in `tools/commentary.json` and run `python3 tools/pack_commentary.py /path/to/recordings` with FFmpeg, NumPy and SciPy installed. Use the key as the filename stem. The tool masters the voices and adds the robot timbre and confirmation tones. Keep account details and raw takes outside the project. Verify the terms for generated voices before any commercial release.
 
 ## Reading damage
 
@@ -191,11 +202,11 @@ The Android preset targets ARM64 with OpenGL ES 3, SDK 36 and a minimum API leve
 - `damage.gd` projects a contact onto the struck mesh, records it in local coordinates and restores material and debris state on replay. Each mesh retains the last two marks, its deepest older impression and up to two open seams. The shader deforms existing vertices and adds curvature between them. The torn lips and wire harness are generated geometry. Debris uses a gravity arc with a rotating bound for deck contact and one damped bounce. `damage_fx.gd` batches spark trails, arcs, flakes, pressure jets and fluid, with lower emission in Eco. Rebuild the procedural mask with `godot --headless -s tests/bake_wear.gd` followed by an import.
 - `broadcast.gd` controls the camera, interpolated replay history, effects, detached pieces and evacuation. `audio.gd` loads 32 kHz PCM at launch and limits playback to 16 simultaneous effects and two ambience players. `ring_audio.gd` records selected takes and positions in the replay history. `voice.gd` uses short spectral windows and dynamic time warping against enrolled sounds.
 - `hud.gd` draws the screens, score and damage displays. `ui_skin.gd` handles common touch targets, type, icons, bevels and gauges. Godot scales the 3D view at native resolution by default. Eco mode uses 77% on each axis, disables 2× MSAA and skips armor occlusion, arm shadows and reflected joints. `globe.gd`, `earth.gdshader` and `map.svg` use a hand-drawn approximate coastline and procedural terrain and clouds.
-- All game models, animations, effects, sounds, icons and map art were authored for this project. The Godot runtime, its bundled UI font and platform libraries have their own licenses. See [engine notices](ENGINE-NOTICES.txt).
+- The models, animations, effects, synthesized sounds, scripts, wraps, icons and map art were authored for this project. The spoken performances use ElevenLabs as described above. The Godot runtime, its bundled UI font and platform libraries have their own licenses. See [engine notices](ENGINE-NOTICES.txt).
 
 ## Rebuilding the graphics
 
-The original Pitlane display face is built from polygon outlines in `tools/make_display.py`. Run with Python and fontTools to regenerate `pitlane.ttf`. Regenerate the two picker illustrations with `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 960x448 --fixed-fps 30 --rendering-driver opengl3_es -s tests/bake_views.gd` on a graphical display. Run `godot --headless --import` after regenerating assets.
+Run `python3 tools/bake_skins.py` with NumPy and Pillow to regenerate the wrap atlas. The original Pitlane display face is built from polygon outlines in `tools/make_display.py`. Run with Python and fontTools to regenerate `pitlane.ttf`. Regenerate the two picker illustrations with `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 960x448 --fixed-fps 30 --rendering-driver opengl3_es -s tests/bake_views.gd` on a graphical display. Run `godot --headless --import` after regenerating assets.
 
 The canvas, figure and armor maps are generated offline from original designs. From the project root run `python3 tools/bake_canvas.py`, `python3 tools/bake_fans.py` and `python3 tools/bake_panels.py` with Pillow, NumPy and SciPy installed. Use the existing Pitlane face for the floor lettering. Import the maps before regenerating the picker illustrations.
 
@@ -239,10 +250,12 @@ godot --headless -s tests/simulation.gd
 godot --headless -s tests/factory_bouts.gd
 godot --headless -s tests/voice_test.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/audio_test.gd
+XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/commentary.gd
+XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/skins.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/career.gd
 ```
 
-Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/interface.gd` with a graphical renderer. It checks display glyphs, touch bounds, modal input and 33 presses through a full fight. Repeat with a new disposable save at each resolution.
+Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/interface.gd` with a graphical renderer. It checks display glyphs, touch bounds, modal input and 47 touch targets through a full fight. Repeat with a new disposable save at each resolution.
 
 Run `tools/ar/test_search.sh` after Gradle resolves ARCore, with the same ANDROID_HOME and Gradle cache. It uses the SDK's pose transforms with simulated hits and anchors. It checks placement offsets, partial outlines, supported and rejected surface orientations, timing, duplicate frames, stale taps and table priority over a lower floor.
 

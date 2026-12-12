@@ -46,6 +46,46 @@ func check_path(kit, move, side):
 		assert((drive[limb].x - back[limb].x) * side > .23, move)
 	if move == "Uppercut":
 		assert(back[limb].y > drive[limb].y + .26)
+	# Distinctive powered paths should survive a different arm/leg length
+	# and mirrored stance even in the absence of drive particles.
+	match move:
+		"Piston Punch":
+			assert(launch.ram == 0. and drive.ram > .025)
+			assert(ready.hip.origin.y - launch.hip.origin.y > .14)
+			assert(drive.hip.origin.z - back.hip.origin.z > .1)
+		"Arc Flash":
+			assert(launch[limb].y < 1.3 and back[limb].y > drive[limb].y + .4)
+			assert(drive[limb].x * side > .47)
+		"Pile Driver":
+			assert(launch[limb].y > 2.34 and drive[limb].y > back[limb].y + .6)
+		"Lance Strike":
+			assert(launch.ram > .075 and drive.ram > .155)
+			assert(drive[10 - at].x * -side > .47)
+		"Rocket Knee":
+			var length = Bout.Spec.leg_scale[kit[5]] * .595
+			for i in 25:
+				a.clock = lerpf(a.entry, Bout.Rig.reset_time(a), i / 24.)
+				var stroke = sim.sample(a)
+				for k in [at + 4, at + 5]:
+					assert(absf(stroke[k].distance_to(stroke[k + 1]) - length) < .001)
+			assert(drive[limb - 1].z - drive[limb].z > .3)
+		"Cyclone Kick":
+			assert(drive.spin * side < -1. and drive[limb].x * side > .75)
+		"Quake Stomp":
+			# Use an actual shin target for the descending phase.
+			a.aim = a.pos + facing * Vector3(0, .61, 1.33) * a.height
+			a.clock = a.entry + a.exit * .57
+			var stamp = sim.sample(a)
+			assert(launch[limb].y - stamp[limb].y > .35)
+		"Comet Heel":
+			assert(drive[limb + 1].x < -.89 and absf(drive[limb].x) < .17)
+			if kit[5] == 3:
+				a.clock = a.entry + a.exit
+				a.pose = sim.sample(a)
+				var boot = (Basis(Vector3.UP, a.yaw) * Basis.from_euler(a.pose[limb + 1])).z
+				var heel = Bout.Rig.shapes(a)[0][11 if side < 0 else 20]
+				var ankle = a.pos + facing * a.pose[limb] * a.height
+				assert((heel - ankle).dot(boot) < -.04)
 	# Both short interceptions and full extensions should settle back
 	# into guard if the fighter opts out of an early combination.
 	for stop in [.28, 1.]:

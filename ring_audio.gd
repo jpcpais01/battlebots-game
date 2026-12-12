@@ -10,6 +10,8 @@ var foot = [-1, -1]
 var foot_at = [0., 0.]
 var landed = [false, false]
 var swung = [false, false]
+var prior_speed = [0., 0.]
+var scuff_at = [0., 0.]
 
 
 func _init(sound, cam):
@@ -26,9 +28,13 @@ func emit(key, pos, db, pitch, priority = 1):
 
 
 func trigger(cue, slowed):
-	var side = camera.global_basis.x.dot(cue[1] - camera.global_position)
+	# Re-evaluate the perspective for each shot, including handheld AR.
+	# Clamp distance rolloff so a far placement remains intelligible.
+	var ray = cue[1] - camera.global_position
+	var distance = ray.length()
+	var side = camera.global_basis.x.dot(ray) * 5. / maxf(2., distance)
 	var pitch = cue[3]
-	var gain = cue[2]
+	var gain = cue[2] + clampf((6. - distance) * .66, -4., 1.7)
 	if slowed:
 		pitch *= .63
 		gain -= 1.5
@@ -57,17 +63,32 @@ func wind(a, event):
 	var name1 = event[2]
 	var maker = a.kit[5 if name1 in KICKS else 3]
 	if event[3] >= 0:
-		emit("drive" + str(event[3]), a.pos, -9., mix.noise.randf_range(.94, 1.05), 2)
+		var rate = clampf(preload("res://bout.gd").MOVES[name1][0] / a.entry, .86, 1.19)
+		emit("drive" + str(event[3]), a.pos, -9., rate * mix.noise.randf_range(.97, 1.03), 2)
 	else:
-		emit("motor" + str(maker), a.pos, -18., mix.noise.randf_range(.91, 1.16), 0)
+		var tension = clampf(a.energy * .01, 0., 1.)
+		var pitch = (.83 + tension * .24) * mix.noise.randf_range(.92, 1.08)
+		emit("motor" + str(maker), a.pos, -15. - 4. * tension, pitch, 0)
 
 
 func motion(sim):
+	mix.booth.observe(sim, mix.can_comment())
 	if !mix.enabled:
 		return
 	for i in 2:
 		var a = sim.fighters[i]
 		var mass = clampf(133. / a.mass, .82, 1.23)
+		# Short tread squeaks only on a planted pivot or hard deceleration.
+		var speed = a.vel.length()
+		var braking = prior_speed[i] - speed
+		prior_speed[i] = speed
+		if (
+			sim.clock > scuff_at[i] and a.down < .02 and a.air <= 0.
+			and a.step == -1 and a.state not in KICKS and a.broken[5] < 0
+			and (braking > .36 or absf(a.turn_rate) > 2.8)
+		):
+			emit(mix.variant("skid"), a.pos, -24. + minf(6., speed * 2.2), mass, 0)
+			scuff_at[i] = sim.clock + .54
 		# The release happens near the end of the windup. Interrupted moves
 		# never play the sweep, misses never play the hit.
 		if !swung[i] and a.state in sim.MOVES and a.clock >= a.entry - .048:
@@ -75,10 +96,15 @@ func motion(sim):
 			var kick = a.state in KICKS
 			var whoosh = mix.variant("kick" if kick else "fist")
 			var pitch = clampf((.213 if kick else .156) / a.exit, .82, 1.23)
-			emit(whoosh, a.pos, -16. if a.state in GRABS else -12., pitch * mix.noise.randf_range(.94, 1.04))
+			var gain = -18. if a.state in GRABS else (-14. if a.state == "Jab" else -11.)
+			emit(whoosh, a.pos, gain, pitch * mix.noise.randf_range(.94, 1.04))
 		if !landed[i] and a.down >= 1. and a.air <= 0.:
 			landed[i] = true
-			emit(mix.variant("land"), a.pos, -4., mass * .97, 3)
+			var speed_y = a.fall.impact_speed if a.fall else 4.5
+			var weight = clampf(speed_y * a.mass / 660., .52, 1.16)
+			emit(mix.variant("land"), a.pos, -10. + 6. * weight, mass * .97, 3)
+			if a.fall and a.fall.skid > 1.1:
+				emit(mix.variant("skid"), a.pos, -18. + a.fall.skid, mass * .74, 1)
 			mix.reaction(.91)
 		if a.state == "Down" and a.fall and a.fall.footfall >= 0:
 			var j = a.fall.footfall
@@ -96,9 +122,9 @@ func motion(sim):
 			and a.broken[5] != foot[i]
 			and a.state not in KICKS
 		):
-			var pace = minf(1., a.vel.length() * .58)
+			var pace = minf(1., speed * .58)
 			var pitch = mass * [.96, 1.12, .91, 1.03][a.kit[5]] * mix.noise.randf_range(.95, 1.055)
-			emit(mix.variant("step"), a.feet[foot[i]], -24. + pace * 6., pitch, 0)
+			emit(mix.variant("step"), a.feet[foot[i]], -24. + pace * 6. / mass, pitch, 0)
 			foot_at[i] = sim.clock + .21
 		foot[i] = a.step
 
@@ -110,31 +136,43 @@ func impact(hit, defender, broken):
 	var zone = hit[3]
 	var move = hit[9]
 	var blocked = hit[2] == "BLOCK"
-	var force = clampf(hit[8] / 235., 0., 1.)
+	var clash = hit[2] == "CLASH"
+	var force = clampf(hit[8] / 260., 0., 1.)
+	# Shear can be high on a long brush with little normal impulse.
+	var shear = 0.
+	if hit.size() > 12:
+		shear = hit[12].slide(hit[11]).length() / maxf(.01, hit[12].length())
 	var pitch = mix.noise.randf_range(.94, 1.07) * (1.13 - force * .24)
 	if move in GRABS:
-		emit("grip", point, -7., pitch, 2)
+		emit("grip", point, -7. if move == "Throw" else -10., pitch, 2)
 	else:
-		var group = "block" if blocked else ("heavy" if hit[5] or hit[4] > 11. or force > .74 else "strike")
-		emit(mix.variant(group), point, -8. + 4.8 * force, pitch, 3)
-		# Resonance follows the actual part on a mixed build. Smaller plates
-		# ring higher. A protected core sounds more muffled than a visor.
+		var group = "strike"
+		if blocked:
+			group = "block"
+		elif clash:
+			group = "clash"
+		elif shear > .84 and force < .49:
+			group = "skim"
+		elif hit[5] or hit[4] > 11. or force > .74:
+			group = "heavy"
+		var gain = -13. + 9. * sqrt(force) - (1.7 if blocked else 0.)
+		emit(mix.variant(group), point, gain, pitch * (.91 if move in KICKS else 1.), 3)
+		# A cracked panel rings less brightly. A lost panel exposes a
+		# shorter, higher frame resonance and no longer sustains a note.
 		var resonator = "shell" + str(defender.kit[zone])
-		emit(
-			resonator, point, -14. if zone == 2 else -10., pitch * [1.23, .87, .79, 1.04, 1.18, .97][zone], 2
-		)
-	# A powered hit discharges at the contact point. A miss only plays the drive.
-	if !blocked:
-		match hit[7]:
-			0, 2:
-				emit("fit", point, -13., .76, 1)
-			1, 3:
-				emit(mix.variant("snap", 3), point, -12., pitch, 1)
-			4, 7:
-				emit(mix.variant("vent", 3), point, -13., .79, 1)
-			6:
-				emit(mix.variant("land"), point, -10., .79, 2)
+		var intact = clampf(defender.parts[zone] / defender.durability[zone], 0., 1.)
+		var ring = pitch * [1.23, .87, .79, 1.04, 1.18, .97][zone]
+		if intact <= 0. and !broken:
+			emit(mix.variant("clash"), point, gain - 7., ring * 1.12, 1)
+		else:
+			var tone = -17. + intact * 4. + force * 3. - (3. if zone == 2 else 0.)
+			emit(resonator, point, tone, ring * (.9 + .1 * intact), 2)
+	# Keep mechanical actuation in windup and discharge at contact. A
+	# guarded Arc Flash or Pile Driver still transfers power to the guard.
+	if hit[7] >= 0 and (!blocked or hit[7] in [1, 2]):
+		var level = -14. + 4. * force - (4. if blocked else 0.)
+		emit("release" + str(hit[7]), point, level, pitch, 2)
 	if broken:
-		emit(mix.variant("tear", 3), point, -6., pitch, 3)
+		emit(mix.variant("tear", 3), point, -7., pitch, 3)
 	var roar = 1. if hit[5] or broken else clampf(hit[4] / 20., .07, .89)
 	mix.reaction(roar)

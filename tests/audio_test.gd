@@ -18,13 +18,15 @@ func test():
 	game.set_process(false)
 	var mix = game.audio
 	mix.noise.seed = 49
-	assert(mix.clips.size() == 80 and mix.players.size() == 16)
+	assert(mix.clips.size() == 102 and mix.players.size() == 16)
 	assert(AudioServer.bus_count == bus_count + 3)
 	for name1 in mix.clips:
 		var s = mix.clips[name1]
 		assert(s.get_length() > .08 and s.mix_rate == 32000)
 		if name1 in mix.LOOPS:
 			assert(s.loop_mode == AudioStreamWAV.LOOP_FORWARD)
+			assert(s.stereo == (name1 == "crowd"))
+			assert(is_equal_approx(s.get_length(), 11. if s.stereo else 8.))
 			assert(s.loop_end == s.data.size() / (4 if s.stereo else 2))
 		else:
 			assert(s.loop_mode == AudioStreamWAV.LOOP_DISABLED)
@@ -36,6 +38,9 @@ func test():
 			last = key
 	for i in 8:
 		assert(("drive" + str(i)) in mix.clips)
+		assert(("release" + str(i)) in mix.clips)
+	for key in ["reveal", "swatch"]:
+		assert(key in mix.clips)
 	for i in 6:
 		mix._process(.1)
 	assert(mix.beds[0].playing)
@@ -78,13 +83,31 @@ func test():
 	hit[7] = 1
 	ring.impact(hit, fighter, true)
 	cues = ring.take()
-	assert(cues.size() == 4 and cues[2][0].begins_with("snap") and cues[3][0].begins_with("tear"))
+	assert(cues.size() == 4 and cues[2][0] == "release1" and cues[3][0].begins_with("tear"))
 	mix.stop_effects()
 	ring.replay_frame(cues)
 	for i in cues.size():
 		var p = mix.players[i]
 		assert(p.stream == mix.clips[cues[i][0]])
 		assert(is_equal_approx(p.pitch_scale, cues[i][3] * .63))
+	hit[2] = "CLASH"
+	hit[7] = -1
+	ring.impact(hit, fighter, false)
+	assert(ring.take()[0][0].begins_with("clash"))
+	hit[2] = "CROSS"
+	hit.append_array([5, Vector3.RIGHT, Vector3(1., 6., 0.)])
+	ring.impact(hit, fighter, false)
+	var glance = ring.take()[0]
+	assert(glance[0].begins_with("skim"))
+	hit[12] = Vector3(9., 0., 0.)
+	hit[8] = 252.
+	ring.impact(hit, fighter, false)
+	var direct = ring.take()[0]
+	assert(direct[0].begins_with("heavy") and direct[2] > glance[2])
+	for i in 8:
+		hit[7] = i
+		ring.impact(hit, fighter, false)
+		assert(ring.take()[2][0] == "release" + str(i))
 	if !throw_replay(game):
 		quit(1)
 		return
@@ -96,7 +119,7 @@ func test():
 	await create_timer(.2).timeout
 	assert(AudioServer.bus_count == bus_count)
 	print(
-		"PASS 80 cues, loops, pool priority, mute, pause, voice isolation, single landing, recovery steps, hit layers and replay"
+		"PASS 102 cues, loops, pool priority, mute, pause, voice isolation, single landing, recovery steps, hit layers and replay"
 	)
 	quit()
 

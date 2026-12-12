@@ -16,13 +16,33 @@ var noise = RandomNumberGenerator.new()
 var location = ""
 var startup = .35
 var paused = false
-var replay = false
+var booth = preload("res://commentary.gd").new()
+var speaker = AudioStreamPlayer.new()
+var duck := 0.
+var replay = false:
+	set(value):
+		replay = value
+		if replay and can_comment():
+			booth.highlight()
+		elif !replay:
+			booth.resume_live()
+var commentary_enabled = true:
+	set(value):
+		commentary_enabled = value
+		if !value:
+			quiet_booth()
+var coach_listening = false:
+	set(value):
+		if value and !coach_listening:
+			quiet_booth()
+		coach_listening = value
 var excitement = 0.
 var cheer_wait = 0.
 var enabled = true:
 	set(value):
 		enabled = value
 		if !enabled:
+			quiet_booth()
 			for player in players + beds:
 				player.stop()
 
@@ -65,6 +85,10 @@ func _ready():
 	limit.ceiling_db = -1.5
 	limit.release = .084
 	add_bus(MIX, "Master", limit)
+	booth.load_bank()
+	speaker.bus = MIX
+	speaker.volume_db = -2.
+	add_child(speaker)
 	for i in 2:
 		var pan = AudioEffectPanner.new()
 		pan.pan = -.47 if i == 0 else .47
@@ -83,7 +107,20 @@ func _ready():
 			beds.append(player)
 
 
+func can_comment():
+	return enabled and commentary_enabled and !coach_listening and !paused and location == "crowd"
+
+
+func quiet_booth():
+	if speaker.is_inside_tree():
+		speaker.stop()
+	booth.silence()
+
+
 func scene(page):
+	quiet_booth()
+	if page == "fight":
+		booth.reset()
 	location = "crowd" if page == "fight" else "" if page in ["voice", "result"] else "hangar"
 	excitement = 0.
 	cheer_wait = 0.
@@ -105,12 +142,24 @@ func stop_effects():
 func pause_match(value):
 	paused = value
 	if paused:
+		quiet_booth()
 		stop_effects()
 
 
 func _process(dt):
 	if !enabled:
 		return
+	if can_comment():
+		booth.advance(dt, speaker)
+	# Ride the effects pool under the call, never gate a fresh strike.
+	# Restore the crowd slowly so adjacent words don't pump the ambience.
+	var target := 1. if speaker.playing else 0.
+	var before := duck
+	duck = move_toward(duck, target, dt * (15. if target > duck else 3.8))
+	if before != duck:
+		for p in players:
+			if p.playing:
+				p.volume_db += 4.2 * (before - duck)
 	startup = maxf(0., startup - minf(dt, .1))
 	cheer_wait = maxf(0., cheer_wait - dt)
 	excitement = move_toward(excitement, 0., dt * .48)
@@ -121,6 +170,7 @@ func _process(dt):
 			bed.play()
 		if bed.playing:
 			var gain = -31. if i == 0 else (-26. if replay else -19. + excitement * 6.)
+			gain -= 6. * duck
 			bed.volume_db = move_toward(
 				bed.volume_db, gain if active else -60., dt * (74. if active else 154.)
 			)
@@ -141,6 +191,8 @@ func variant(group, count = 4):
 func play(kind, gain = -10., pitch = 1., pan = 0., priority = 1):
 	if !enabled:
 		return
+	if kind == "lift":
+		booth.evacuate()
 	if !clips.has(kind):
 		push_error("Missing sound: " + kind)
 		return
@@ -162,7 +214,7 @@ func play(kind, gain = -10., pitch = 1., pan = 0., priority = 1):
 	priorities[slot] = priority
 	p.stream = clips[kind]
 	p.bus = MIX if absf(pan) < .18 else SIDES[int(pan > 0)]
-	p.volume_db = gain
+	p.volume_db = gain - 4.2 * duck
 	p.pitch_scale = clampf(pitch, .45, 1.52)
 	p.play()
 
@@ -184,8 +236,12 @@ func interface(action):
 	match action:
 		"back", "home":
 			play("back", -16.)
-		"slot", "venue", "preview", "sets", "garage", "shop", "world", "findpart":
+		"slot", "venue", "preview", "sets", "skins", "garage", "shop", "world", "findpart":
 			play("select", -17., noise.randf_range(.92, 1.04))
+		"swatch":
+			play("swatch", -15., noise.randf_range(.94, 1.06))
+		"claim", "finish":
+			pass
 		"paint":
 			play("spray", -16.)
 		"fight", "cup", "again", "equip", "fitset", "buy", "setpreview", "coach", "train", "sound", "skip":
@@ -195,6 +251,7 @@ func interface(action):
 
 
 func _exit_tree():
+	quiet_booth()
 	stop_effects()
 	for bed in beds:
 		bed.stop()

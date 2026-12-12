@@ -98,7 +98,7 @@ func _input(e):
 		if e.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			if drag_at.distance_to(e.position) > 10.:
 				dragged = true
-			if dragged and pressed == "" and game.page in ["garage", "home", "shop"] and !game.choosing:
+			if dragged and pressed == "" and game.page in ["garage", "home", "shop", "skins"] and !game.choosing and !game.skins.confirming:
 				game.rotation_target += e.relative.x * .012
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		queue_redraw()
@@ -118,6 +118,21 @@ func _input(e):
 func icon(kind, x, y, size, color = WHITE):
 	draw_set_transform(Vector2(x, y), 0., Vector2.ONE * (size / 32.))
 	match kind:
+		"skins":
+			for i in 3:
+				stripe(-15 + 10 * i, -11, 7, 22, Color(color, .48 + i * .26), 6)
+		"case":
+			path([-14,-7, 0,-14, 14,-7, 14,8, 0,15, -14,8, -14,-7, 0,0, 14,-7], color, 2.3)
+			path([0,0, 0,15], color, 2.3)
+			path([-7,-10, 7,-4, 7,3], color, 2.3)
+		"lock":
+			path([-7,-3, -7,-9, -4,-13, 4,-13, 7,-9, 7,-3], color, 2.7)
+			path([-11,-3, 11,-3, 11,12, -11,12, -11,-3], color, 2.7)
+			rect(-1.5, 2, 3, 6, color)
+		"commentary":
+			path([-13,1, -13,-4, -10,-10, -5,-14, 5,-14, 10,-10, 13,-4, 13,7, 7,7, 7,-2, 13,-2], color, 2.3)
+			path([-13,-2, -7,-2, -7,7, -13,7, -13,-2], color, 2.3)
+			path([13,7, 7,13, -2,13], color, 2.3)
 		"check":
 			path([-11, 0, -3, 8, 12, -9], color, 3.5)
 		"attack":

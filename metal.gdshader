@@ -3,6 +3,8 @@ render_mode unshaded, cull_disabled;
 
 // Square-root encoded radiance. An octahedral lookup replaces a live probe.
 uniform sampler2D pressings : filter_linear_mipmap,repeat_disable;
+uniform sampler2D wrap_map : filter_linear_mipmap,repeat_disable;
+instance uniform vec4 wrap_tile : instance_index(0) = vec4(0.);
 uniform sampler2D finish_map : filter_linear_mipmap,repeat_enable;
 uniform sampler2D markings : filter_linear_mipmap,repeat_disable;
 uniform sampler2D studio : filter_linear_mipmap,repeat_disable;
@@ -171,9 +173,26 @@ void fragment(){
 	float code=COLOR.a;
 	vec3 footprint=fwidth(lp);
 	float filter_width=clamp(max(footprint.x,max(footprint.y,footprint.z))*.61,.0005,.046);
-	if(code>.4 && code<.49){
+	if(wrap_tile.z<.5 && code>.4 && code<.49){
 		pigment=livery(pigment,lp,code,filter_width);
 		code=.20+2.*(code-.41);
+	}
+	// Apply the selected print to painted armor, side shells and factory
+	// ceramics. Keep bearings, exposed wiring, labels and optics intact.
+	// Derivatives before the repeat avoid visible seams and mip shimmer.
+	vec2 print_pos=work*1.72+vec2(.416,.587);
+	vec2 footprint_uv=vec2(224./1024.,224./768.);
+	vec2 print_dx=dFdx(print_pos)*footprint_uv;
+	vec2 print_dy=dFdy(print_pos)*footprint_uv;
+	float gloss=0.;
+	if(wrap_tile.z>.5 && ((code>.05 && code<.55) || (code>.64 && code<.73))){
+		vec2 uv=(wrap_tile.xy*256.+16.+fract(print_pos)*224.)/vec2(1024.,768.);
+		vec3 coat=textureGrad(wrap_map,uv,print_dx,print_dy).rgb;
+		float trim=step(.49,code)+1.-step(.14,code);
+		pigment=mix(coat,pigment,.39*trim);
+		// Ceramic shells still chip like ceramic under the new enamel.
+		code=(code>.35 && code<.40) ? code : .21;
+		gloss=wrap_tile.w;
 	}
 	float bare=step(.49,code);
 	float paint=step(.14,code)-bare;
@@ -192,7 +211,7 @@ void fragment(){
 	float grain=finish.r+.56*finish.g;
 	float rough=3.62-1.11*paint-1.97*bare-.41*glass+1.26*cast
 			+.27*powder+1.06*matte-1.04*pearl-.62*anodized;
-	rough=clamp(rough+grain*1.28-finish.a*.94+.73*recess-1.09*lip,.65,5.);
+	rough=clamp(rough-.91*gloss+grain*1.28-finish.a*.94+.73*recess-1.09*lip,.65,5.);
 	vec3 spec=environment(r,rough);
 	float ar=room_key.w;
 	vec3 source=mix(KEY,room_key.xyz,ar);
@@ -278,6 +297,11 @@ void fragment(){
 		// Narrow, cool kick along the silhouette, including dark underframes.
 		c+=kick;
 		c+=max(0.,finish.a)*(.19+key)*vec3(.29,.34,.41);
+	}
+	if(gloss>.5){
+		// Iridescent enamel catches a restrained secondary edge in motion.
+		vec3 pearl_tint=mix(pigment.brg,pigment,smoothstep(.72,.98,gloss));
+		c+=(pearl_tint*pearl_tint)*gloss*(.083+grazing*.35)*sunlit;
 	}
 	c=sqrt(max(c,vec3(0.)));
 	c*=.53+.47*smoothstep(-.04,.42,wp.y);

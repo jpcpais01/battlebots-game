@@ -97,8 +97,51 @@ class Sound:
         for i, gain in enumerate(harmonics):
             self.x[sl] += amp * gain * env * np.sin(phi*(i+1) + .35*np.sin(73*t))
 
+    def flex(self, at, level, base, decay, pressure=.018):
+        # A dent flexes a plate at several inharmonic modes. A scatter of
+        # secondary contacts excites the SAME modes, with different phases.
+        sl = self.start(at, decay * 5 + pressure * 4)
+        t = self.t[:len(self.x[sl])]
+        drive = np.zeros_like(t)
+        drive[0] = 1.
+        for delay in np.sort(rng.uniform(.001, pressure*3., 22)):
+            drive[round(delay*RATE)] += rng.uniform(-.84, .91) * np.exp(-delay / pressure)
+        plate = np.zeros_like(t)
+        for i, ratio in enumerate([1., 1.11, 1.79, 2.67, 3.91, 4.12, 6.32, 9.15, 11.46]):
+            hz = base * ratio * rng.uniform(.965, 1.035)
+            if hz < 12500:
+                loss = decay * rng.uniform(.57, 1.14) / ratio**.48
+                wave = np.sin(tau*hz*t - .6*np.expm1(-t/.008))
+                plate += wave * np.exp(-t/loss) * rng.uniform(.54, 1.) / (1 + i*.27)
+        self.x[sl] += level * signal.fftconvolve(drive, plate)[:len(t)] / 2.5
+
+    def turbine(self, at, length, level, lo, hi, blades):
+        # Rotor speed changes the blade-pass pitch, the gear mesh whine
+        # and the periodic interruption of turbulent air in the casing.
+        sl = self.start(at, length)
+        t = self.t[:len(self.x[sl])]
+        u = t / length
+        phase = np.cumsum(tau / RATE * (lo + (hi-lo) * (3.-2.*u) * u*u))
+        env = np.sin(np.pi*u)**.86
+        stream = band(len(t), 221, 3700) * (.43 + .19*np.sin(phase*blades))
+        wheel = .42*np.sin(phase*blades) + .21*np.sin(phase*(blades+1) + .7*np.sin(phase))
+        self.x[sl] += level * env * (stream + wheel + .25*np.sin(phase*2))
+
+    def tread(self, at, strength, length):
+        # A textured rubber tread dragged over painted canvas.
+        sl = self.start(at, length)
+        t = self.t[:len(self.x[sl])]
+        u = t/length
+        grain = band(len(t), 220, 2100)
+        chirp = .37*np.sin(tau*(430 + 244*u - 208*u*u)*t)
+        env = np.sin(np.pi*u)**.8 * (.52 + .25*np.sin(tau*(8-4*u)*u))
+        self.x[sl] += strength * env * (grain + chirp)
+
     def save(self, name, space=.42, ir=HALL, drive=1.6):
-        x = self.x
+        # A pressure transient may include subsonic DC. Reserve headroom
+        # for the audible octave and gently round off the sharpest hiss.
+        x = signal.sosfilt(signal.butter(2, [35, 11900], btype="bandpass",
+                                         fs=RATE, output="sos"), self.x)
         x = np.tanh(x * drive / np.max(abs(x)))
         if space:
             x += space * signal.fftconvolve(x, ir)[:len(x)]
@@ -111,42 +154,81 @@ def save(name, x, loop=False):
     assert name not in bank and np.isfinite(x).all() and np.max(abs(x)) > 0
     x = x * (.89 / np.max(abs(x)))
     pcm = np.rint(x * 32767).astype('<i2').tobytes()
-    bank[name] = (x.ndim, loop, pcm)
+    # The hangar loop passes through the overlap as an (N, 1) column.
+    # Treating that array as stereo plays alternate samples at double speed.
+    channels = 1 if x.ndim == 1 else x.shape[1]
+    assert channels in [1, 2]
+    bank[name] = (channels, loop, pcm)
 
 
 def impacts():
     for k in range(4):
-        for kind, body, plate, decay in [
-                ("strike", 85, 329, .083), ("heavy", 59, 193, .174),
-                ("block", 136, 667, .153), ("land", 63, 154, .105)]:
-            s = Sound(.86 if kind in ["heavy", "land"] else .57)
-            s.punch(0, 1., body * rng.uniform(.89, 1.1))
-            s.air(.004, .65, 210, 1780, .024)
-            s.metal(.002, 1.04 if kind == "block" else .48, plate*rng.uniform(.91, 1.15), decay)
-            s.latch(.012, .52, rng.uniform(590, 1230))
-            s.scrape(.003, .079 if kind != "land" else .18, .64, rng.uniform(464, 770))
-            s.air(.017, .52, 740, 6700, .021)
+        # The four takes vary geometry and timing as well as pitch.
+        pulse = rng.uniform(.87, 1.14)
+        flex = rng.uniform(.86, 1.17)
+        delay = rng.uniform(.007, .019)
+        for kind, body, plate, decay, load in [
+                ("strike", 91, 323, .078, .42), ("heavy", 58, 181, .126, .78),
+                ("block", 136, 659, .148, .28), ("land", 64, 164, .095, .85),
+                ("clash", 164, 868, .112, .21), ("skim", 180, 465, .082, .12)]:
+            s = Sound(.94 if kind in ["heavy", "land"] else .54)
+            # Contact crack, yielding plate and delayed frame compression.
+            s.air(0, .92 if kind != "land" else .44, 1220, 9460, .006, .00012)
+            s.air(.0006, .69, 410, 2890, .018)
+            s.flex(.001, .97, plate*flex, decay, delay*1.6)
+            s.punch(.002, load*1.75, body*pulse)
+            s.note(.003, load*1.18, body*pulse*2.52, .064, bend=77, glide=.008)
+            s.air(.007, load*.85, 140, 740, .048)
             if kind in ["heavy", "land"]:
-                s.punch(.028, .65, 73)
-                s.air(.02, .38, 170, 1900, .064)
-                s.air(.018, .27, 1800, 8400, .035)
-                for i in range(5):
+                s.flex(delay, .73, plate*.74, .11, .047)
+                s.punch(delay*1.8, .83, 87*pulse)
+                # Translate weight into the phone speaker band. Leave a
+                # lower mode for headphones under the hard initial crack.
+                s.note(.004, .63, 326*pulse, .054, bend=177, glide=.011)
+                s.air(.022, .42, 275, 2100, .062)
+                for _ in range(5):
                     s.latch(rng.uniform(.047, .22), .18, rng.uniform(460, 1620))
             if kind == "land":
-                s.punch(.118, .45, 99)
-                s.air(.055, .39, 130, 580, .115)
-            s.save(kind+str(k), .67, drive=2.53)
+                # Spring-mounted deck through the chassis and a trailing limb.
+                s.note(.033, .82, 77, .14, bend=34)
+                s.tread(.028, .65, .21)
+                s.punch(.121 + delay, .47, 105)
+                s.flex(.125 + delay, .46, plate*1.5, .091)
+            elif kind in ["clash", "block"]:
+                s.metal(.009, .65, plate*.74, decay*.76)
+                s.latch(delay, .67, 540*pulse)
+                if kind == "clash":
+                    s.flex(.037, .71, plate*1.37, .1)
+                    s.air(.045, .36, 790, 2670, .03)
+            elif kind == "skim":
+                s.scrape(.001, .126, .67, 693)
+                s.sweep(.007, .106, .37, 1710, 870)
+            else:
+                s.scrape(.003, .072, .36, 605)
+                s.latch(delay, .56, 430 * pulse)
+            s.save(kind+str(k), .56, drive=2.24)
         for kind, length, pitch in [("fist", .166, 206), ("kick", .263, 127)]:
             s = Sound(length+.17)
-            s.air(0, .68, 160, 940, length*.33, length*.54)
-            s.air(.031, .44, 580, 2900, length*.29, length*.49)
-            s.sweep(0, length, .092, pitch*1.65, pitch*.49)
-            s.save(kind+str(k), .2)
-        s = Sound(.36)
-        s.punch(0, .76, 97)
-        s.air(.006, .32, 800, 3700, .039)
-        s.latch(rng.uniform(.019, .042), .29, rng.uniform(369, 664))
-        s.save("step"+str(k), .34)
+            # Doppler shift through a sweep of turbulent air. Quieter
+            # high-frequency tip precedes the larger wake of the limb.
+            s.air(0, .29, 1100, 4480, length*.15, length*.124)
+            s.air(.017, .52, 460, 1700, length*.24, length*.41)
+            s.air(.039, .89, 107, 720, length*.30, length*.27)
+            s.sweep(0, length, .073, pitch*1.65, pitch*.49)
+            s.turbine(.006, length*.87, .091, pitch*.25, pitch*.07, 7)
+            s.save(kind+str(k), .22)
+        s = Sound(.39)
+        s.punch(0, .88, 110 * pulse)
+        s.flex(.006, .48, 260*flex, .05)
+        s.air(.006, .32, 800, 3700, .032)
+        s.latch(.025 + delay, .26, rng.uniform(369, 664))
+        s.tread(.023, .26, .091)
+        s.save("step"+str(k), .31)
+        s = Sound(.39)
+        s.tread(0, .64, .19 * pulse)
+        s.air(.024, .17, 860, 2780, .052)
+        s.flex(.106, .18, 296*flex, .041)
+        s.save("skid"+str(k), .24)
     # Struck panel resonance, indexed by manufacturer.
     for j, (hz, decay, modes) in enumerate([
             (246, .169, [1, 1.81, 3.74, 5.57, 8.6]),
@@ -155,18 +237,21 @@ def impacts():
             (501, .211, [1, 1.02, 2.49, 3.12, 4.42])]):
         s = Sound(.7)
         s.scrape(.005, .081, .41, hz*1.52)
-        s.metal(.002, .64, hz, decay, modes)
+        s.metal(.002, .47, hz, decay, modes)
+        s.flex(.005, .61, hz*.78, decay, .043)
         s.air(.004, .34, hz, hz*6, .036)
         if j == 0:
             s.latch(.048, .36)
         if j == 2:
             s.punch(.016, .86, 106)
+            s.note(.019, .56, 326, .074, bend=115, glide=.016)
         if j == 3:
             s.sweep(.007, .185, .19, 710, 279)
         s.save("shell"+str(j))
     for k in range(3):
         s = Sound(1.09)
         s.latch(0, .87)
+        s.flex(.002, 1.15, 191, .128, .06)
         s.air(.016, .64, 270, 5100, .082)
         s.sweep(0, .151, .16, 859, 188)
         s.scrape(.008,.22,.61,721)
@@ -183,18 +268,23 @@ def impacts():
             at = rng.uniform(.008, .22)
             s.air(at, .46, 1130, 10030, rng.uniform(.002, .015), .0002)
             s.note(at, .31, 120, .013, bend=2300, glide=.006)
+        s.air(.003, .39, 355, 1675, .058)
         s.save("snap"+str(k), .22)
         s = Sound(.76)
         s.latch(0, .46, 914)
         s.air(.008, 1, 1240, 8300, .156, .019)
         s.air(.02, .56, 470, 2400, .16, .038)
         s.sweep(0, .37, .1, 1802, 1143)
+        s.flex(.013, .42, 879, .058)
+        s.air(.143, .35, 1770, 9100, .1)
         s.save("vent"+str(k), .24)
     s = Sound(.5)
     s.air(0, .56, 390, 2010, .112, .013)
     s.latch(.018, .5)
     s.latch(.092, .94, 225)
     s.punch(.082, .62, 115)
+    s.tread(.033, .59, .183)
+    s.flex(.087, .8, 217, .101)
     s.save("grip")
 
 
@@ -207,6 +297,8 @@ def drives():
     for at in [.086, .139, .173, .198]:
         s.latch(at, .49, 280)
     s.punch(.227, .83, 115)
+    s.flex(.184, .49, 248, .087)
+    s.air(.226, .32, 1250, 7700, .075)
     s.save("drive0")
     # Kite: a rising induction field interrupted by individual arcs.
     s = Sound(.57)
@@ -216,6 +308,7 @@ def drives():
         at = .254*(i/19)**.67
         s.air(at, .57, 1700, 9800, .006, .0003)
         s.note(at, .27, 187, .017, bend=1820, glide=.007)
+    s.turbine(.006, .21, .29, 42, 142, 8)
     s.save("drive1", .48)
     # Bastion: sequential heavy locks seating under load.
     s = Sound(.78)
@@ -224,6 +317,7 @@ def drives():
         s.latch(at, .91, 321-i*60)
         s.metal(at, .57, 155, .087)
     s.air(0, .48, 73, 780, .29, .137)
+    s.flex(.249, .59, 236, .092)
     s.save("drive2", .57)
     # Vector: tuned rails energise in sequence.
     s = Sound(.68)
@@ -231,6 +325,7 @@ def drives():
         s.sweep(.036*i, .174, .19, hz, hz*2.7)
         s.latch(.037*i, .26, hz*4.1)
     s.air(.098, .46, 253, 3492, .081, .049)
+    s.turbine(.013, .238, .24, 12, 129, 10)
     s.save("drive3", .64)
     s = Sound(.82)
     s.latch(.025, .86, 344)
@@ -238,6 +333,7 @@ def drives():
     s.air(.142, .88, 52, 680, .134, .015)
     s.air(.166, .41, 910, 4550, .121, .017)
     s.sweep(.09, .434, .42, 315, 71)
+    s.turbine(.003, .343, .48, 27, 119, 7)
     s.save("drive4", .59, drive=2.2)
     s = Sound(.7)
     for i in range(3):
@@ -246,6 +342,7 @@ def drives():
         s.air(at, .61, 460, 2700, .068, .04)
     s.scrape(0, .14, .14, 540)
     s.air(.116, .42, 123, 460, .088, .04)
+    s.turbine(.002, .341, .38, 42, 149, 5)
     s.save("drive5", .47)
     s = Sound(.79)
     s.latch(0, .8, 248)
@@ -253,6 +350,7 @@ def drives():
         s.punch(.071*i, .28+.1*i, 137-11*i)
     s.sweep(.03, .352, .45, 93, 52)
     s.air(.266, .55, 134, 750, .109, .032)
+    s.flex(.23, .42, 146, .073)
     s.save("drive6", .61)
     s = Sound(.76)
     s.sweep(.004, .37, .16, 176, 1540)
@@ -260,6 +358,7 @@ def drives():
     s.sweep(.045, .394, .32, 219, 108)
     s.air(.068, .36, 212, 1356, .187, .109)
     s.air(.304, .29, 1000, 4910, .076, .012)
+    s.turbine(.009, .31, .43, 21, 142, 11)
     s.save("drive7", .63)
     # Brief servo noises preceding a change in direction.
     for j, (lo, hi) in enumerate([(112, 256), (498, 965), (152, 94), (397, 768)]):
@@ -271,19 +370,92 @@ def drives():
             s.latch(.087, .4, 279)
         else:
             s.sweep(.035, .137, .11, lo*1.52, hi*1.52)
+        s.turbine(.005, .19, .23, lo/10, hi/10, 7)
         s.save("motor"+str(j), .21)
 
 
+def releases():
+    # Motor sound is tied to windup. This second, separately triggered
+    # layer is heard ONLY when the powered limb makes contact.
+    for i in range(8):
+        s = Sound(.81)
+        if i == 0:  # Piston rebound and return valve
+            s.punch(0, .98, 117)
+            s.flex(.012, .72, 273, .101)
+            s.air(.056, .36, 530, 6600, .065)
+            s.latch(.132, .85, 475)
+            s.latch(.174, .52, 665)
+        elif i == 1:  # Arcing capacitor discharge
+            s.air(0, .72, 710, 8030, .019)
+            for at in (.006, .017, .023, .049, .066, .112, .175, .249):
+                s.note(at, .89, 124, .041, bend=2380, glide=.005)
+                s.air(at, .46, 500, 9300, .011)
+            s.sweep(.007, .26, .24, 1520, 177)
+        elif i == 2:  # Three nested stops
+            for k, at in enumerate([0, .039, .097]):
+                s.punch(at, .93-k*.14, 89-k*7)
+                s.flex(at, .82-k*.18, 215-k*31, .092)
+                s.latch(at, .46, 357-k*38)
+        elif i == 3:  # Retracting magnetic rails
+            s.sweep(0, .225, .32, 2120, 93)
+            s.sweep(.005, .209, .21, 1743, 83)
+            s.turbine(.02, .31, .31, 183, 15, 9)
+            s.air(0, .65, 1100, 7420, .026)
+            s.flex(.174, .49, 1040, .08)
+        elif i == 4:  # Thrust cut and exhaust
+            s.punch(.016, 1., 83)
+            s.air(0, .69, 160, 1700, .11)
+            s.air(.032, .56, 830, 5970, .077)
+            s.turbine(.002, .33, .42, 94, 21, 6)
+        elif i == 5:  # Braking flywheel
+            s.turbine(0, .346, .51, 147, 11, 7)
+            for at, level in [(0, .65), (.07, .4), (.17, .24)]:
+                s.air(at, level, 670, 4400, .043)
+                s.sweep(at, .131, level*.36, 1410, 203)
+        elif i == 6:  # Broad deck resonance and rippling loose panels
+            s.punch(0, .97, 63)
+            s.note(.014, .77, 54, .147, bend=133)
+            s.flex(.031, .66, 122, .16, .081)
+            s.air(.012, .51, 120, 450, .119)
+            for at in [.04, .072, .096, .138, .19]:
+                s.flex(at, .34, rng.uniform(340, 820), .053)
+        else:  # Jet whine fades into two bands of turbulent air
+            s.sweep(0, .37, .31, 1190, 131)
+            s.turbine(.003, .26, .37, 123, 32, 8)
+            s.air(.003, .68, 109, 932, .066)
+            s.air(.035, .46, 950, 5100, .09)
+            s.flex(.017, .59, 570, .099)
+        s.save("release" + str(i), .55, drive=1.98)
+
+
 def interface():
+    s = Sound(.273)
+    s.turbine(.006, .086, .26, 91, 163, 7)
+    s.air(.002, .67, 1700, 7900, .042)
+    s.note(.026, .56, 803, .04)
+    s.save("swatch", .19, PIT)
+    s = Sound(1.46)
+    for i in range(6):
+        s.latch(.047*i, .23+i*.077, 442+i*97)
+    s.air(.014, .33, 329, 3280, .17, .19)
+    s.punch(.334, 1., 89)
+    s.flex(.351, .61, 442, .12)
+    for k, hz in enumerate([293.66, 440, 554.37, 659.26, 880, 1174.66]):
+        at = .349+k*.066
+        s.note(at, .46, hz, .196, .004, bend=29)
+        s.note(at+.013, .18, hz*2.01, .139)
+    s.save("reveal", .74)
     for name, hz in [("tap", 970), ("back", 613), ("select", 1220), ("error", 217)]:
         s = Sound(.22)
         s.latch(.001, .35, hz)
         s.note(.004, .61, hz*.53, .038, bend=59)
         s.note(.018, .24, hz*.795 if name != "error" else 98, .032)
+        s.flex(.002, .24, hz*.8, .023)
         s.save(name, .16, PIT)
     s = Sound(.367)
     s.latch(.003, .5, 720)
     s.air(.017, .74, 800, 8240, .061, .016)
+    s.air(.056, .38, 1030, 4250, .063)
     s.save("spray", .19, PIT)
     s = Sound(.563)
     s.air(0, .48, 290, 1820, .071, .016)
@@ -291,6 +463,8 @@ def interface():
     s.latch(.106, .82, 413)
     s.punch(.133, .84, 121)
     s.metal(.149, .34, 386, .07)
+    s.turbine(.01, .119, .34, 52, 17, 8)
+    s.flex(.132, .48, 215, .096)
     s.save("fit", .43, PIT)
     for name, notes in [("buy", [587, 880, 1175]), ("attack", [392, 784]),
                         ("defend", [523, 349]), ("head", [587, 880]), ("call", [440, 554])]:
@@ -299,6 +473,7 @@ def interface():
         for i, hz in enumerate(notes):
             s.note(i*.072, .67, hz, .055, .004, bend=29)
             s.note(i*.072, .19, hz*2.008, .041, .005)
+        s.latch(.001, .16, notes[0])
         s.save(name, .27, PIT)
     for name, length, start, end in [("replay", .92, 465, 54), ("live", .31, 82, 285),
                                      ("walkout", 1.5, 74, 204), ("lift", 2.98, 76, 195)]:
@@ -310,6 +485,7 @@ def interface():
         if name == "walkout":
             s.punch(.09, .87, 64)
             s.punch(.84, .72, 81)
+        s.turbine(.003, length*.92, .09, start/8, end/8, 5)
         s.save(name, .69)
     s = Sound(2.42)
     # A bronze ring bell with slightly detuned partners that beat as it decays.
@@ -318,6 +494,8 @@ def interface():
     for hz, amp, decay in [(689, .65, .49), (697, .32, .41), (872, .47, .38),
                            (1301, .37, .46), (1522, .31, .29), (2480, .24, .26), (3200, .17, .11)]:
         s.note(.002, amp, hz, decay)
+    s.flex(.004, .36, 727, .253)
+    s.latch(.041, .21, 942)
     s.save("bell", .68, drive=1.27)
     for name, chord in [("win", [146.83, 220, 293.66, 369.99, 440, 587.33]),
                         ("loss", [146.83, 220, 261.63, 196, 146.83]),
@@ -331,6 +509,8 @@ def interface():
             s.note(at, .2, hz*.997, .38, .011)
             if i % 2 == 0:
                 s.punch(at, .32, 96)
+        s.air(.003, .112, 520, 2820, .236)
+        s.note(.039, .25, chord[0]*.5, .31)
         s.save(name, .81)
 
 
@@ -373,6 +553,19 @@ def stadium(seconds, lively):
             start = round(at*RATE)
             s.x[start:start+n] += rng.uniform(.44,1.35)*vowel*np.sin(np.pi*u)**1.5
         s.sweep(rng.uniform(.39, .87), .38, .59, 1667, 1862, [1., .11])
+    # Nearby fans clap in short, asynchronous trains. Broader, slower
+    # swells keep the low crowd bed from becoming stationary hiss.
+    for _ in range(13 if lively else 9):
+        at = rng.uniform(.1, seconds-1.6)
+        spacing = rng.uniform(.184, .29)
+        freq = rng.uniform(830, 1500)
+        for clap in range(5):
+            strength = rng.uniform(.57, 1.8)
+            s.air(at, strength, 620, 4580, .008, .00021)
+            s.air(at+.002, strength*.58, 450, 1600, .013)
+            s.note(at, strength*.47, freq, .008, bend=-270)
+            at += spacing*rng.uniform(.91, 1.1)
+    s.x *= np.interp(t, np.linspace(0, seconds, 9), rng.uniform(.67, 1.08, 9))
     return s.x + .97*signal.fftconvolve(s.x, HALL)[:len(t)]
 
 
@@ -399,6 +592,8 @@ def ambience():
         s.latch(at, .9, 435)
         s.air(at+.06, .65, 217, 2403, .46, .09)
         s.sweep(at+.08, .73, .47, 372, 136)
+    s.turbine(2.42, 1.56, .31, 84, 15, 6)
+    s.turbine(5.03, .86, .21, 15, 68, 11)
     save("hangar", seamless(s.x[:, None]), True)
 
 
@@ -411,12 +606,15 @@ def referee():
             at = i*.106
             s.sweep(at, .125, .53, start, end, (1., .16, .046))
             s.air(at, .069, 980, 3350, .051, .012)
+        s.turbine(0, .39, .061, 71, 130, 6)
+        s.note(.247, .12, 783, .096, bend=97)
         s.save(name, .45, drive=1.1)
 
 
 def bake():
     impacts()
     drives()
+    releases()
     interface()
     ambience()
     referee()

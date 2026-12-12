@@ -1,4 +1,4 @@
-extends "res://ui_skin.gd"
+extends "res://skin_studio.gd"
 
 
 func home():
@@ -63,6 +63,14 @@ func customize():
 	var shop = game.page == "shop"
 	var factory = game.factory
 	bar("PARTS SHOP" if shop else "GARAGE")
+	if !shop and !factory:
+		button("skins", "SKINS", mid - 98, my + 21, 196, 60, false, "skins", true)
+		if !game.skins.owned:
+			txt("FREE CASE", mid + 115, my + 51, 15, GOLD, 0, 2)
+		elif game.skins.equipped:
+			var skin = game.skins.equipped
+			var hue = game.skins.HUES[game.skins.RARITY[skin]]
+			txt(game.skins.LABELS[skin], mid + 115, my + 51, 15, hue, 0, 2)
 	var x = mx
 	var top = h * .5 - 230
 	var dx = 245.
@@ -175,7 +183,7 @@ func customize():
 		var tint = Color(Spec.paints[i])
 		stripe(px - 20, py - 17, 34, 34, tint, 7.)
 		stripe(px - 14, py - 16, 34, 9, tint.lightened(.23), 2.)
-		if i == game.paint:
+		if i == game.paint and !game.skins.equipped:
 			path(
 				[px - 25, py + 21, px - 16, py - 21, px + 26, py - 21, px + 17, py + 21, px - 25, py + 21],
 				WHITE,
@@ -328,20 +336,21 @@ func world():
 
 
 func settings():
-	modal("SETTINGS", 740, 536)
+	modal("SETTINGS", 740, 608)
 	var x = mid - 332
-	var y = h * .5 - 143
-	for i in 3:
-		var cy = y + i * 93
-		var id = ["sound", "quality", "unlock"][i]
-		var active = [!game.quiet, game.scale_3d == 1., game.unlock][i]
-		icon(["sound", "quality", "garage"][i], x + 22, cy + 35, 31, SKY if active else DIM)
-		title(["SOUND", "RESOLUTION", "UNLOCK ALL PARTS"][i], x + 65, cy + 20, 20)
+	var y = h * .5 - 183
+	for i in 4:
+		var cy = y + i * 89
+		var id = ["sound", "quality", "unlock", "commentary"][i]
+		var active = [!game.quiet, game.scale_3d == 1., game.unlock, game.commentary][i]
+		icon(["sound", "quality", "garage", "commentary"][i], x + 22, cy + 35, 31, SKY if active else DIM)
+		title(["SOUND", "RESOLUTION", "UNLOCK ALL PARTS", "COMMENTARY"][i], x + 65, cy + 20, 20)
 		txt(
 			[
 				"Interface and fight sounds",
 				"Native detail or lower power use",
-				"Unowned parts reset when disabled"
+				"Unowned parts reset when disabled",
+				"Ringside voices pause during voice coaching"
 			][i],
 			x + 65,
 			cy + 52,
@@ -363,8 +372,8 @@ func settings():
 		stripe(sx + 109, cy + 23, 58, 23, Color("287f8f") if active else Color("374653"), 5)
 		stripe(sx + (137 if active else 109), cy + 20, 29, 29, SKY if active else DIM, 6)
 		rect(x, cy + 80, 661, 1, LINE)
-	button("voice", "VOICE COACH", x, y + 296, 287, 68, false, "mic")
-	txt("%d WINS    /    %d FIGHTS" % [game.wins, game.fights], x + 663, y + 331, 18, DIM, 2, 2)
+	button("voice", "VOICE COACH", x, y + 378, 287, 68, false, "mic")
+	txt("%d WINS    /    %d FIGHTS" % [game.wins, game.fights], x + 663, y + 413, 18, DIM, 2, 2)
 
 
 func voice_settings():
@@ -1031,6 +1040,8 @@ func _draw():
 			home()
 		"garage", "shop":
 			customize()
+		"skins":
+			studio()
 		"world":
 			world()
 		"settings":
