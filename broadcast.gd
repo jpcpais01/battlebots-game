@@ -132,7 +132,7 @@ func react(event):
 	# A second hit can finish the bout while an earlier replay is pending.
 	# Never cut that final fall short, even on a fast combination.
 	if sim.result != -1 or (large and replay_cooldown <= 0 and replay_delay < 0):
-		replay_delay = maxf(replay_delay, a.fall_span + .21 if event[5] else .35)
+		replay_delay = maxf(replay_delay, a.fall_span + Bout.Knockdown.SETTLE if event[5] else .35)
 
 
 func apply(frame, t):

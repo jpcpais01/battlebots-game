@@ -66,6 +66,10 @@ func _init(pair, game_seed):
 			"pressure": Vector3.ZERO,
 			"lean": Vector3.ZERO,
 			"lean_vel": Vector3.ZERO,
+			"load_rate": Vector3.ZERO,
+			"stride_twist": 0.,
+			"stride_rate": 0.,
+			"turn_lag": 0.,
 			"lag": Vector3.ZERO,
 			"lag_vel": Vector3.ZERO,
 			"last_vel": Vector3.ZERO,
@@ -466,6 +470,8 @@ func sample(a, dt = 0.):
 		"limp": a.limp,
 		"stride": minf(1., a.vel.length()),
 		"transfer": a.transfer,
+		"stride_twist": a.stride_twist,
+		"turn_lag": a.turn_lag,
 		"lean": inv * a.lean,
 		"lag": inv * a.lag,
 		"missing": a.broken[5],
@@ -766,8 +772,8 @@ func motion(i, dt):
 		# Boots skid briefly before the back contacts the deck. No motor
 		# steering or residual drive while falling or on the mat.
 		a.drive = Vector3.ZERO
-		var drag = 7.6 if a.down_time >= a.fall_span else 2.85
-		a.vel = a.vel.move_toward(Vector3.ZERO, dt * drag)
+		var loss = a.fall.friction(a.down_time, a.fall_span, dt)
+		a.vel = a.vel.move_toward(Vector3.ZERO, loss)
 	elif a.air == 0:
 		traction(a, desired, busy, dt)
 	else:

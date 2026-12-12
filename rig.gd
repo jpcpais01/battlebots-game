@@ -147,6 +147,10 @@ static func plant(a, dt, kicking = false):
 		a.heel = Vector2.ZERO
 		a.pressure = V
 		a.transfer = V
+		a.load_rate = V
+		a.stride_rate = 0.
+		a.stride_twist = 0.
+		a.turn_lag = 0.
 		return
 
 	# A missing boot cannot request a catch-up step or constrain the hips.
@@ -274,7 +278,27 @@ static func plant(a, dt, kicking = false):
 
 	var drive = rot.inverse() * a.drive
 	load += Vector3(drive.x, -drive.length(), drive.z) * .0042
-	a.transfer = a.transfer.lerp(load, 1. - exp(-dt * 21.))
+	# The pelvis has mass. A change of supporting foot changes the
+	# applied load without immediately reversing the body's velocity.
+	var rate = 24. * sqrt(135. / a.mass)
+	var decay = exp(-rate * dt)
+	var offset = a.transfer - load
+	var travel = (a.load_rate + rate * offset) * dt
+	a.load_rate = (a.load_rate - rate * travel) * decay
+	a.transfer = load + (offset + travel) * decay
+
+	# A forward swing rotates that half of the pelvis forward. The
+	# shoulder girdle counters the hip and trails a change in heading.
+	var separation = (a.feet[0] - a.feet[1]).dot(rot.z) / a.height
+	var goal = clampf((separation + 2. * stance.z) * .34, -.196, .196)
+	if kicking or a.broken[5] >= 0:
+		goal = 0.
+	var swing_rate = rate * .79
+	var twist = (a.stride_rate + swing_rate * (a.stride_twist - goal)) * dt
+	var follow = exp(-swing_rate * dt)
+	a.stride_rate = (a.stride_rate - swing_rate * twist) * follow
+	a.stride_twist = goal + (a.stride_twist - goal + twist) * follow
+	a.turn_lag = lerpf(a.turn_lag, clampf(a.turn_rate * .063, -.156, .156), 1. - follow)
 
 
 # End of an uninterrupted return. Ordinary punches can pass the
@@ -516,7 +540,7 @@ static func solve(kit, p, time):
 	var load = wind * (.085 + .123 * dip) + p.get("load", 0.) + p.get("press", 0.) * .123
 	var low = limp * .115 + load + abs(slip) * .155 + block * .05 + grab * .123 + step * .028
 	low += p.get("sink", 0.) + strain * .107
-	bounce *= 1. if idle else .46 * (1. - .76 * step)
+	bounce *= 1. if idle else .46 * (1. - .94 * step) * (1. - down)
 	var rhythm = sin(time * 5.31 + p.get("stride", 0.) * .47) * .49
 	var sway = (
 		(1. - down) * (1. - block) * (1. - kick) * (1. - punch) * (1. - grab) if !idle else 0.
@@ -538,6 +562,10 @@ static func solve(kit, p, time):
 	if down > 0.:
 		hip_turn = lerpf(hip_turn, .052, down) + spill * .076
 		chest_turn = lerpf(chest_turn, .014, down) - spill * .04
+	var stride_twist = p.get("stride_twist", 0.) * (1. - down)
+	var turn_lag = p.get("turn_lag", 0.) * (1. - down)
+	hip_turn += stride_twist
+	chest_turn -= 1.47 * stride_twist + turn_lag
 	var turn = hip_turn + chest_turn
 	var shift = (
 		sin(time * [3.47, 4.96, 2.1, 2.93][legs]) * [.031, .047, .015, .034][legs] * sway
@@ -722,6 +750,7 @@ static func solve(kit, p, time):
 			var guard_depth = .628 if p.get("deep_guard", false) else .527
 			hand = hand.lerp(Vector3(s * .144, 2.135 - low, guard_depth + .025 * s), block)
 			hand += transfer + tilt * .55 + lag * (1. - .74 * block)
+			hand += Vector3(-turn_lag * .46, 0., s * (.33 * stride_twist + .16 * turn_lag))
 			hand += Vector3(slip * .31, .072 * step, 0.) + recoil * .46
 			if strain > 0.:
 				# An arm on the outside opens while the inside glove

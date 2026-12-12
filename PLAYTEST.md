@@ -1,5 +1,13 @@
 # Playtest record
 
+## 0.6.9 — Impact-driven falls and weight transfer
+
+- In matched arena footage the feet lifted together too early and both arms followed similar paths. The fall now carries joint velocity and uses hit height, off-center impulse and support to drive torso rotation. Angular motion advances at 120 Hz within the simulation. The loaded ankle can hold as the body tips, hands and heels land separately, and friction responds to support and impact. Resting contact accounts for the long Vector back plates. Replay waits for the 0.32 s settling interval. Joint limits and guided recovery still constrain the motion.
+- On foot, damped weight transfer retains velocity when support changes. Mass affects the response, the shoulders counter hip rotation from actual foot separation and the guard trails a turn. In the interrupted jab test the new guard position produced a glove clash at 2.19 m. After sweeping the gap, moved the fixture to 2.15 m to exercise the intended mid-strike fall.
+- Compared db60470 with this build over 24 controlled knockdowns on four factory kits and two hybrids, two hit heights and two lateral impulses. Mean rear ankle travel over the first ten ticks fell from 114 mm to below 1 mm. Mean pitch difference between paired high and low hits at 0.2 s increased from 12.6° to 27.5°. These are controlled cases. Lowest measured resting vertex was 5.2 mm below the floor. Inspected arena sequences and saved four examples from seeds 711, 715, 714 and 713 in build/Falls-0.6.9.mp4 (silent, 8 s, 864×486, 30 fps).
+- Passed knockdown, grappling, referee, framing, simulated AR, career, audio, combinations, strikes, footwork, defense, inertia and contact with disposable profiles. Compared joint paths at 30, 60 and 120 Hz. Sampled 8,885 camera frames including 1,949 replay frames. The 200-bout simulation finished with 103/97 wins, 328 knockdowns and 135 throws. Repeated the knockdown suite using the game files extracted from the signed APK.
+- Verified games.battlebots.pit, code 25, BattleAR, 16 KiB alignment, v2/v3 and v4 with the matching signature file, and signing certificate continuity with 0.6.8. Desktop software rendering only, no phone performance or physical AR test. APK SHA-256 is `a1c6e6fb553a7714a93f16499e154d92fdbaf223fff43c234a28eab37001ada8`.
+
 ## 0.6.8 — A wave goodbye
 
 - Removed the mechanical peace sign. On the stretcher, the remaining forearm and glove rotate together about the elbow through two easing cycles. A dizzy face, sparkle and heart rise from the tracked helmet position. In two arena captures the first icon path covered the swinging arm, so the icons now drift along the projected stretcher axis.

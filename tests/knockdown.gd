@@ -57,7 +57,8 @@ func check_bout():
 	var sim = Bout.new([KITS[0], KITS[1]], 8)
 	for j in 2:
 		var fighter = sim.fighters[j]
-		fighter.pos.x = (j - .5) * 2.19
+		# Stay inside the glove-clash boundary during the jab.
+		fighter.pos.x = (j - .5) * 2.15
 		fighter.feet.clear()
 		sim.transition(fighter, "Block", 1.)
 	sim.tick(DT)
@@ -224,7 +225,60 @@ func check_finish():
 		assert(a.down == (1. if knockout else 0.))
 
 
+# Changing only the application point must change rotation and the
+# order of contacts without rewriting the ballistic path of the hips.
+func angular_track(y, hz, thrown):
+	var sim = Bout.new([KITS[0], KITS[1]], 78)
+	var a = sim.fighters[0]
+	var impulse = Vector3(-1.65, 0., -.65)
+	a.vel = impulse
+	var point = a.pos + Vector3.UP * y
+	var fall = Bout.Knockdown.new(a, point, impulse * a.mass, 1.52 if thrown else 0., DT)
+	a.fall = fall
+	sim.transition(a, "Down", 1.77)
+	var samples = PackedVector3Array()
+	var loss = 0.
+	for i in hz:
+		var dt = 1. / hz
+		fall.advance(a, dt, false)
+		loss += fall.friction(a.down_time, a.fall_span, dt)
+		var p = sim.sample(a)
+		if a.down_time < .145 and !thrown:
+			assert(absf(p[6 + fall.loaded * 8].y - .125) < .001)
+		if (i + 1) * 30 % hz == 0:
+			samples.append(Vector3(fall.pitch, fall.bank, loss))
+			samples.append((p.hip * p.chest * p.head).origin)
+			for k in [1, 2, 5, 6, 9, 10, 13, 14]:
+				samples.append(p[k])
+	assert(fall.shoulder_contact >= a.fall_span)
+	assert(fall.shoulder_contact < fall.wake)
+	return samples
+
+
+func check_dynamics():
+	for thrown in [true, false]:
+		for height in [.48, 1.94]:
+			var reference = angular_track(height, 60, thrown)
+			for hz in [30, 120]:
+				var samples = angular_track(height, hz, thrown)
+				assert(samples.size() == reference.size())
+				for i in samples.size():
+					assert(samples[i].distance_to(reference[i]) < .0002)
+	var high = angular_track(1.94, 60, false)
+	var low_hit = angular_track(.48, 60, false)
+	assert(high[50].x > low_hit[50].x + .24)
+	# Contact occurs between samples. Free flight decelerates at g,
+	# followed by a much smaller rebound from the first impact.
+	var fall = Bout.Knockdown
+	assert(is_equal_approx(fall.drop_height(.5, 0., 9.81, .2, .14), .3038))
+	var impact = sqrt(1. / 9.81)
+	assert(fall.drop_height(.5, 0., 9.81, impact + .032, .14) > .005)
+	assert(fall.drop_height(.5, 0., 9.81, impact + .16, .14) == 0.)
+	print("PASS angular impulse, loaded heel, contact friction and joint paths at 30/60/120 Hz")
+
+
 func run():
+	check_dynamics()
 	for kit in KITS:
 		for lift in [0., 1.52]:
 			var reference = check_arc(kit, lift, 60)
