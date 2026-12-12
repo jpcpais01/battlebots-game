@@ -42,6 +42,7 @@ var render_time = 0.
 var display = []
 var flash_rgb = Vector3.ZERO
 var foley
+var referee = preload("res://referee.gd").new()
 
 
 func _init(camera, audio, stage, pair, inks, match_seed):
@@ -60,6 +61,7 @@ func _init(camera, audio, stage, pair, inks, match_seed):
 		poses.append({})
 		loss.append([false, false, false, false, false, false])
 	add_child(impacts)
+	add_child(referee)
 
 
 func react(event):
@@ -191,7 +193,7 @@ func stretcher(dt):
 	bot.position += bot.basis.z * dt * minf(exiting * exiting * .24, 1.8)
 	bot.pose({"down": 1., "salute_side": bot.salute_side(), "peace": smoothstep(.76, 1.48, exiting)}, elapsed)
 	if exiting - dt <= 1.12 and exiting > 1.12:
-		sound.play("call", -12., 1.24)
+		sound.play("pip_salute", -13.)
 	if exiting > 1.12:
 		bot.salute()
 	stretch.position = bot.position - Vector3.UP * .128
@@ -213,13 +215,21 @@ func interpolate(key, next, fraction):
 	return frame
 
 
+func show_frame(key, next, fraction):
+	var frame = interpolate(key[0], next[0], fraction)
+	apply(frame, lerpf(key[1], next[1], fraction))
+	referee.patrol(key[3], next[3], fraction, render_time, bots)
+
+
 func end_replay():
+	if slow < 0:
+		return
 	slow = -1.
 	replay_cooldown = 14.
 	sound.replay = false
 	sound.stop_effects()
 	sound.play("live", -14.)
-	apply(sim.frame(), elapsed)
+	show_frame(history.back(), history.back(), 0.)
 
 
 func update(dt):
@@ -233,6 +243,8 @@ func update(dt):
 	shake = move_toward(shake, 0, dt * .31)
 	banner -= dt
 	if delay > 0:
+		if delay > 1.47 and delay - dt <= 1.47:
+			sound.play("pip_ready", -13.)
 		delay = maxf(0., delay - dt)
 		apply(sim.frame(), elapsed)
 		if delay <= 0:
@@ -249,8 +261,7 @@ func update(dt):
 			var key = highlight[int(slow)]
 			var next = highlight[mini(int(slow) + 1, highlight.size() - 1)]
 			var fraction = fmod(slow, 1.)
-			var frame = interpolate(key[0], next[0], fraction)
-			apply(frame, lerpf(key[1], next[1], fraction))
+			show_frame(key, next, fraction)
 	elif sim.result != -1 and replay_delay < 0:
 		stretcher(dt)
 	else:
@@ -265,7 +276,7 @@ func update(dt):
 				react(event)
 			foley.motion(sim)
 			var key = sim.frame()
-			history.append([key, elapsed - accumulator, foley.take()])
+			history.append([key, elapsed - accumulator, foley.take(), referee.advance(sim)])
 			if history.size() > 74:
 				history.pop_front()
 			if replay_delay >= 0:
@@ -277,15 +288,20 @@ func update(dt):
 					sound.play("replay", -9., 1., 0., 3)
 					foley.replay_frame(highlight[0][2])
 					break
-		if history.size() > 1 and slow < 0:
-			apply(interpolate(history[-2][0], history[-1][0], accumulator * 60.), elapsed)
+		if slow >= 0:
+			show_frame(highlight[0], highlight[0], 0.)
+		elif history.size() > 1:
+			show_frame(history[-2], history[-1], accumulator * 60.)
 		elif history:
-			apply(history.back()[0], elapsed)
+			show_frame(history.back(), history.back(), 0.)
 	for i in 2:
 		fx[i].visible = exiting <= 0
 		if exiting <= 0:
 			fx[i].render(bots[i], poses[i], dt * (.4 if slow >= 0 else 1.))
 	camera(dt)
+	if history.is_empty():
+		referee.introduce(delay, cam)
 	if exiting > 0.:
+		referee.escort(exiting, bots[1 - sim.result], cam)
 		render_time = sim.clock + exiting
 	impacts.render(wear, render_time, cam, sound)

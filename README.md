@@ -2,7 +2,7 @@
 
 [Previous Android APK (0.1.0)](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.1.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.1.0)
 
-Version 0.4.0 targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+Version 0.4.1 targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the release template and a local test signing identity. It has not been submitted to a store.
 
@@ -16,13 +16,19 @@ An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a 
 - **World Tour** — Select a cup from the globe or list. Win three consecutive fights in that cup to earn its title and a bonus. Each round features a different manufacturer. The finalist wears a complete set. A loss ends that run. Other cities retain their own progress. Wins, purchases, paint, options and cup records are stored in the local career file.
 - **Voice Coach** — Optional and off by default. From Settings, train one example of each phrase and grant microphone access if prompted. Wait for the prompt before speaking. Use headphones and a quiet room. It compares patterns locally and may miss or confuse similar calls. Retrain a cue or clear all samples in the same menu. Stored features are in `user://calls.cfg`. Raw microphone audio stays in memory during processing. No cloud recognition or account is involved.
 
+## Meet Pip
+
+The little striped drone is the referee. Pip whistles before the opening bell, banks around the far side of the fighters, flinches at heavy hits and dips to check on a fallen bot. Watch the visor and fans when the stretcher leaves. Pip is part of the broadcast and never affects scoring, movement or contact.
+
+`referee.gd` builds four meshes and records flight and reactions with the 60 Hz simulation. `pip_face.gdshader` draws expressions on the curved visor. The broadcast interpolates the same patrol during normal playback and slow motion.
+
 ## Sound
 
 The speaker button on the home screen and the Sound option in Settings mute the whole mix. The garage has a quiet machinery loop. Select a factory set to hear its drive, then fit a part to hear the mount lock. Voice training silences the background loops.
 
 In a fight, listen for a motor winding up, the sweep of the strike and the sound of contact. The part that takes the hit supplies its own resonance, even on a hybrid. A deflection rings, a broken plate rattles apart and a knockdown has a separate floor impact. The eight powered moves have distinct cues. The audience swells after big hits, then drops back during the replay. Stereo positioning follows the camera.
 
-The game ships with all 78 sounds in `sound.bank`. To regenerate them, run `python3 tools/make_audio.py` from the project root using NumPy and SciPy. The script uses a fixed random seed, synthesized resonances, filtered noise and calculated reflections. It reads no recorded samples. The checked-in bank works without Python on the device or export machine.
+The game ships with all 80 sounds in `sound.bank`. To regenerate them, run `python3 tools/make_audio.py` from the project root using NumPy and SciPy. The script uses a fixed random seed, synthesized resonances, filtered noise and calculated reflections. It reads no recorded samples. The checked-in bank works without Python on the device or export machine.
 
 ## Reading damage
 
@@ -77,6 +83,7 @@ Run the development engine for assertions. Use separate save storage for tests t
 
 ```sh
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/factory.gd
+XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/referee.gd
 godot --headless -s tests/contact.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/damage.gd
 godot --headless -s tests/simulation.gd

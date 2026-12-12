@@ -18,7 +18,7 @@ func test():
 	game.set_process(false)
 	var mix = game.audio
 	mix.noise.seed = 49
-	assert(mix.clips.size() == 78 and mix.players.size() == 16)
+	assert(mix.clips.size() == 80 and mix.players.size() == 16)
 	assert(AudioServer.bus_count == bus_count + 3)
 	for name1 in mix.clips:
 		var s = mix.clips[name1]
@@ -93,6 +93,6 @@ func test():
 	await create_timer(.2).timeout
 	assert(AudioServer.bus_count == bus_count)
 	print(
-		"PASS 78 cues, loops, pool priority, mute, pause, voice isolation, single landing, hit layers and replay"
+		"PASS 80 cues, loops, pool priority, mute, pause, voice isolation, single landing, hit layers and replay"
 	)
 	quit()

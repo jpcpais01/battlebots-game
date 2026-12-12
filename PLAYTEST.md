@@ -1,5 +1,11 @@
 # Playtest record
 
+## Version 0.4.1
+
+- Compared the referee's position during the opening camera sweep, several strikes, a throw, a replay and evacuation at 1280 × 720. The entrance now follows the centre of the moving camera. Pip patrols the far side and can briefly pass behind a fighter or outside a tight replay shot.
+- `tests/referee.gd` follows a seeded Cape Masters fight from the introduction to the result. It checks clearance, both sides of the patrol, hit and knockdown reactions, pause, replay interpolation and the stretcher salute. It runs the combat simulation separately with the same seed and compares the winner, elapsed fight time and remaining part integrity.
+- The model uses a shared metal material, a dedicated visor shader, two independently animated fan housings and one shadow in the floor batch. Two synthesized referee calls bring the bank to 80 sounds.
+
 ## Version 0.4.0
 
 - `tests/audio_test.gd` checks the 78 loaded cues, seamless loop bounds, selection without consecutive repeats, priority under a full pool, mute and pause, silent voice training, landing once per fall, the struck part’s resonance and reuse of the same impact sounds at lower pitch during replay.

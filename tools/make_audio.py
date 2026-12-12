@@ -402,11 +402,24 @@ def ambience():
     save("hangar", seamless(s.x[:, None]), True)
 
 
+def referee():
+    # A two-note electronic whistle and a playful echo of the exit salute.
+    for name, notes in [("pip_ready", [(990, 1410), (1350, 1570)]),
+                        ("pip_salute", [(1046, 878), (787, 1175), (1175, 1568)])]:
+        s = Sound(.64)
+        for i, (start, end) in enumerate(notes):
+            at = i*.106
+            s.sweep(at, .125, .53, start, end, (1., .16, .046))
+            s.air(at, .069, 980, 3350, .051, .012)
+        s.save(name, .45, drive=1.1)
+
+
 def bake():
     impacts()
     drives()
     interface()
     ambience()
+    referee()
     path = Path(__file__).resolve().parents[1] / "sound.bank"
     with path.open("wb") as out:
         out.write(struct.pack("<4sII", b"BOT1", RATE, len(bank)))

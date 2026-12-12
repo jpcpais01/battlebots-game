@@ -52,7 +52,7 @@ func mirror(p: Vector3):
 	return eye.lerp(p, eye.y / maxf(.05, eye.y + p.y))
 
 
-func redraw(cam, actors, showroom = false, eco = false):
+func redraw(cam, actors, showroom = false, eco = false, referee = null):
 	garage = showroom
 	eye = cam.global_position
 	used = 0
@@ -105,4 +105,7 @@ func redraw(cam, actors, showroom = false, eco = false):
 					.02,
 					color.lightened(.39)
 				)
+	if referee and referee.visible:
+		var p = referee.position
+		band(p - Vector3.RIGHT * .12, p + Vector3.RIGHT * .12, .25 + p.y * .084, .16, .08)
 	multimesh.visible_instance_count = used
