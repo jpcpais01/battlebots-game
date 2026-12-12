@@ -73,6 +73,7 @@ func _init(pair, game_seed):
 			"stun": 0.,
 			"down": 0.,
 			"guard": 0.,
+			"prev_guard": 0.,
 			"slip": 0.,
 			"chain": 0,
 			"momentum": 0.,
@@ -82,7 +83,13 @@ func _init(pair, game_seed):
 			"counter": 0.,
 			"orbit": 1. if i else -1.,
 			"strikes": 0,
-			"impact": 0.,
+			"impact": Vector3.ZERO,
+			"impact_vel": Vector3.ZERO,
+			"guard_flex": Vector3.ZERO,
+			"guard_vel": Vector3.ZERO,
+			"guard_side": -1,
+			"stop_plane": Plane(),
+			"stop_time": 0.,
 			"rest": 0.,
 			"throws": 0.,
 			"held": 0.,
@@ -154,6 +161,7 @@ func transition(a, name1, length):
 	a.duration = length
 	a.connected = false
 	a.strike_stop = 1.
+	a.stop_time = 0.
 	a.effect = -1
 	a.grabbed = false
 
@@ -204,7 +212,13 @@ func choose(i, d):
 			option = "Circle"
 		length = rand.randf_range(.355, .652)
 		if option == "Slip":
-			a.side = 1 if rand.randf() < .5 else -1
+			# Get outside a straight, or roll away from a sweeping glove.
+			# Facing axes are mirrored. Leave room for a bad read.
+			if threat and b.state not in KICKS and b.state not in GRABS:
+				var outside = b.side if MOVES[b.state][6] > .3 else -b.side
+				a.side = outside if rand.randf() < .74 else -outside
+			else:
+				a.side = 1 if rand.randf() < .5 else -1
 	elif d < maxf(2.15, range1 + .14) and (answer or follow or rand.randf() < .83 * pressure):
 		var close = d < 1.891
 		var fast = s[1] / 68.
@@ -276,6 +290,7 @@ func attack(i, option, head_call = false):
 	a.is_counter = a.counter > 0
 	if a.is_counter:
 		pace *= .857
+		a.counter = 0.
 	transition(a, option, (m[0] + m[1] + m[2]) * pace)
 	a.entry = m[0] * pace
 	a.exit = m[1] * pace
@@ -333,7 +348,9 @@ func sample(a):
 		"down": a.down,
 		"slip": a.slip,
 		"twist": a.twist,
-		"recoil": a.impact,
+		"recoil": inv * a.impact,
+		"guard_side": a.guard_side,
+		"guard_flex": inv * a.guard_flex,
 		"limp": float(a.parts[5] <= 0),
 		"stride": minf(1., a.vel.length()),
 		"transfer": a.transfer,
@@ -362,6 +379,10 @@ func sample(a):
 			Rig.sequence(a, p, a.state in KICKS)
 			p.arc = m[6]
 			p.dip = m[7]
+			if a.stop_time > 0. and t < a.stop_time + .1:
+				p.stop_plane = a.stop_plane
+				p.stop_weight = 1. - smoothstep(.018, .1, t - a.stop_time)
+				p.tip = 0. if a.broken[4] == int(a.side > 0) else .063 + p.get("ram", 0.)
 			# Leave room for the lead arm to accelerate at short range.
 			if a.state in ["Jab", "Cross", "Lance Strike"]:
 				p.draw_back = (
@@ -393,7 +414,17 @@ func motion(i, dt):
 	a.rest = maxf(0, a.rest - dt)
 	a.shock = maxf(0, a.shock - dt)
 	a.momentum = maxf(0, a.momentum - dt * .17)
-	a.impact = move_toward(a.impact, 0, dt * 3.54)
+	# Damped deflection in world axes, independent of camera and facing.
+	# A braced forearm moves first and settles faster than the torso.
+	a.impact_vel -= (a.impact * 185. + a.impact_vel * 19.) * dt
+	a.impact = (a.impact + a.impact_vel * dt).limit_length(.43)
+	if a.guard_side >= 0:
+		a.guard_vel -= (a.guard_flex * 390. + a.guard_vel * 27.) * dt
+		a.guard_flex = (a.guard_flex + a.guard_vel * dt).limit_length(.168)
+		if a.guard_vel.length_squared() + a.guard_flex.length_squared() < .0001:
+			a.guard_side = -1
+			a.guard_flex = Vector3.ZERO
+			a.guard_vel = Vector3.ZERO
 	a.spin_vel += (-62. * a.twist - 11. * a.spin_vel) * dt
 	a.twist = clampf(a.twist + a.spin_vel * dt, -.65, .65)
 	for j in 2:
@@ -434,7 +465,6 @@ func motion(i, dt):
 			)
 		):
 			if moving and !a.connected:
-				b.counter = .426
 				a.chain = 0
 			choose(i, d)
 			moving = MOVES.has(a.state)
@@ -509,6 +539,7 @@ func motion(i, dt):
 	else:
 		a.drive = Vector3.ZERO
 	a.pos += a.vel * dt
+	a.prev_guard = a.guard
 	a.guard = move_toward(a.guard, 1. if !busy and a.state == "Block" else 0., dt * 6.86)
 	a.slip = move_toward(
 		a.slip, a.side if !busy and a.state == "Slip" else 0., dt * (6.9 if a.kit[1] == 1 else 5.77)
@@ -559,8 +590,11 @@ func collision(i, dt):
 	var b = fighters[1 - i]
 	if !MOVES.has(a.state) or a.connected or a.held > 0 or b.down > .175 or b.air > .04:
 		return []
-	if a.clock < a.entry or a.clock > a.entry + a.exit + .001:
+	var previous = a.clock - dt
+	if a.clock < a.entry or previous >= a.entry + a.exit:
 		return []
+	var start = maxf(0., (a.entry - previous) / dt)
+	var finish = minf(1., (a.entry + a.exit - previous) / dt)
 	var k = 9 if a.side == 1 else 0
 	var indices = [k + 7]
 	if a.state in GRABS:
@@ -569,32 +603,80 @@ func collision(i, dt):
 		indices = [k + 9]
 	elif a.state in KICKS:
 		indices = [k + 11, k + 10]
-	return Rig.contact(a, b, indices, dt)
+	return Rig.contact(a, b, indices, dt, start, finish)
 
 
-func impact(i, hit):
+func stop_strike(a, b, hit, dt, clash = false):
+	# The sweep locates contact inside the fixed tick. Re-sample at that
+	# extension before recording damage, live display and replay.
+	var when = a.clock - dt * (1. - hit[6])
+	a.strike_stop = clampf((when - a.entry) / a.exit, 0., 1.)
+	if a.state not in KICKS:
+		var inv = Basis(Y, -a.yaw)
+		var j = hit[4]
+		var radii = b.vol[1][j] + a.vol[1][hit[5]]
+		var center = b.vol[0][j] - hit[2] * radii
+		if clash:
+			# Both active surfaces stop at the same swept point.
+			center = hit[1] - hit[2] * a.vol[1][hit[5]]
+		a.stop_plane = Plane(inv * hit[2], inv * (center - a.pos) / a.height)
+		a.stop_time = a.clock
+	a.pose = sample(a)
+	a.vol = Rig.shapes(a)
+
+
+func strike_mass(a, slot):
+	var drive = a.mass * MOVES[a.state][5] * (.59 + a.stats[0] * .0055)
+	drive *= 1.16 if a.effect >= 0 and a.kit[2] == 0 else 1.
+	drive *= 1.1 if a.kit[3] == 0 and a.state == "Hook" else 1.
+	if a.kit[1] == 0 and a.state in ["Hook", "Cross", "Uppercut"]:
+		drive *= 1.09
+	if a.broken[4] >= 0 and slot == 7 + 9 * a.broken[4]:
+		drive *= .64
+	drive *= .75 + .25 * a.balance
+	return drive
+
+
+func clash_strikes(hits, dt):
+	# Both sweeps saw the same pair of attacking limbs. Resolve the pair
+	# once. The strike bringing more normal momentum carries through.
+	var pressure = []
+	for i in 2:
+		var a = fighters[i]
+		var slot = hits[i][5]
+		var advance = (a.vol[0][slot] - a.prev[0][slot]).dot(hits[i][2])
+		pressure.append(strike_mass(a, slot) * advance)
+	var first = int(pressure[1] > pressure[0])
+	var other = 1 - first
+	var b = fighters[other]
+	b.connected = true
+	b.chain = 0
+	stop_strike(b, fighters[first], hits[other], dt, true)
+	impact(first, hits[first], dt, true)
+
+
+func impact(i, hit, dt, clash = false):
 	var a = fighters[i]
 	var b = fighters[1 - i]
-	var m = MOVES[a.state]
 	var zone = hit[0]
 	var p = hit[1]
 	var n = hit[2]
 	var speed = minf(13., hit[3])
 	var grab = a.state in GRABS
-	var block = zone in [3, 4] and b.guard > .37 and !grab
+	# The shoulder plate is exposed even with the hands up. Only an
+	# elbow, forearm or glove intercepting in front of the torso can block.
+	var guard_link = hit[4] in [5, 6, 7, 14, 15, 16]
+	var in_front = (p - b.pos).dot(Basis(Y, b.yaw).z) > .105 * b.height
+	var brace = lerpf(b.prev_guard, b.guard, hit[6])
+	var block = !clash and !grab and guard_link and in_front and brace > .37
 	a.connected = true
-	a.strike_stop = clampf((a.clock - a.entry) / a.exit, 0., 1.) if !grab else 1.
+	if !grab:
+		stop_strike(a, b, hit, dt, clash)
 	# Normal impulse of two masses with small restitution. Support, arm
 	# leverage and the active assembly determine effective striking mass.
-	var drive = a.mass * m[5] * (.59 + a.stats[0] * .0055)
-	drive *= 1.16 if a.effect >= 0 and a.kit[2] == 0 else 1.
-	drive *= 1.1 if a.kit[3] == 0 and a.state == "Hook" else 1.
-	if a.kit[1] == 0 and a.state in ["Hook", "Cross", "Uppercut"]:
-		drive *= 1.09
-	if a.broken[4] >= 0 and hit[5] == 7 + 9 * a.broken[4]:
-		drive *= .64
-	drive *= .75 + .25 * a.balance
-	var impulse = (1. + .13) * speed / (1. / drive + 1. / b.mass)
+	var drive = strike_mass(a, hit[5])
+	var target_mass = strike_mass(b, hit[4]) if clash else b.mass
+	var impulse = (1. + .13) * speed / (1. / drive + 1. / target_mass)
 	var push = (n + (b.pos - a.pos).normalized() * .51).slide(Y).normalized()
 	var absorb = .25 if block else 1.
 	if block and b.kit[3] == 2:
@@ -602,7 +684,9 @@ func impact(i, hit):
 	if block and a.state == "Pile Driver":
 		absorb = .91
 	var damage = clampf(.012 * impulse * sqrt(speed) * 2.31, 1., 27.) * (1.31 - b.stats[2] * .0044)
-	if a.is_counter:
+	if clash:
+		damage *= .43
+	elif a.is_counter:
 		damage *= 1.18
 	if a.state == "Arc Flash":
 		b.energy = maxf(0., b.energy - (12. if block else 27.))
@@ -618,6 +702,14 @@ func impact(i, hit):
 	if block:
 		b.energy = maxf(0., b.energy - 6.)
 		b.counter = .51
+		if b.state == "Block":
+			b.duration = minf(b.duration, b.clock + .11)
+		var j = b.vol[3][hit[4]]
+		if b.guard_side != j:
+			b.guard_flex = Vector3.ZERO
+			b.guard_vel = Vector3.ZERO
+		b.guard_side = j
+		b.guard_vel += (n + push * .58).normalized() * minf(7.8, impulse * .045)
 	if zone in [3, 4] and !block:
 		damage *= .775
 	if b.parts[zone] <= 0:
@@ -628,22 +720,41 @@ func impact(i, hit):
 	if a.state == "Comet Heel":
 		impulse *= 1.24
 	var recoil = minf(3.47, impulse / b.mass) * (.38 if block else 1.)
-	b.vel += push * recoil
-	a.vel -= push * minf(1., impulse * .27 / a.mass)
+	if grab:
+		b.vel += push * recoil
+		a.vel -= push * minf(1., impulse * .27 / a.mass)
+	else:
+		# Transfer the horizontal component once, equally and oppositely.
+		# The feet supply traction through acceleration on subsequent ticks.
+		var exchange = n.slide(Y) * (recoil * b.mass)
+		b.vel += exchange / b.mass
+		a.vel -= exchange / a.mass
 	var arm = p - b.pos - Y * 1.13
 	b.spin_vel += clampf(arm.cross(n * impulse).y / (b.mass * .15), -5., 5.)
 	b.balance = maxf(
 		0., b.balance - recoil * (.115 + .122 * absf(arm.y)) * (1.52 if b.state in KICKS else 1.)
 	)
-	a.hits += int(!block)
-	a.chain = mini(3, a.chain + 1)
+	a.hits += int(!block and !clash)
+	a.chain = 0 if block or clash else mini(3, a.chain + 1)
 	b.parts[zone] -= damage * (1.32 if zone in [3, 4] else 1.61)
 	if b.parts[zone] <= 0 and b.broken[zone] < 0:
 		b.broken[zone] = maxi(0, b.vol[3][hit[4]])
 	b.hp = maxf(0., b.hp - damage * (1.21 if zone == 0 else .964))
-	a.momentum = minf(1., a.momentum + .23)
-	b.momentum = maxf(0., b.momentum - .46)
-	b.impact = minf(1., damage * .055)
+	if clash:
+		a.impact_vel -= n * minf(4., impulse / a.mass * 3.)
+	elif block:
+		b.momentum = minf(1., b.momentum + .12)
+		a.momentum = maxf(0., a.momentum - .16)
+	else:
+		a.momentum = minf(1., a.momentum + .23)
+		b.momentum = maxf(0., b.momentum - .46)
+	# Contact height changes the leverage. A low shot folds the body,
+	# an uppercut lifts the chin, and a hook carries the head sideways.
+	var direction = (n + push * .64).normalized()
+	var response = [1., .68, .59, .46, .42, .24][zone]
+	if zone == 2:
+		direction = -push * .7 + Y * .31
+	b.impact_vel += direction * minf(12., recoil * 7.) * response
 	var knocked = a.state == "Throw" or b.hp <= 0 or (b.balance < .11 and !block and damage > 5.5)
 	if knocked:
 		b.knocks += 1
@@ -658,15 +769,15 @@ func impact(i, hit):
 	elif !block and (grab or damage > 12.):
 		b.stun = .16
 		transition(b, "Stagger", .233)
-	var label = (
-		"BLOCK"
-		if block
-		else (
-			"THROW"
-			if a.state == "Throw"
-			else "KNOCKDOWN" if knocked else "COUNTER" if a.is_counter else a.state.to_upper()
-		)
-	)
+	var label = a.state.to_upper()
+	if block:
+		label = "BLOCK"
+	elif knocked and a.state != "Throw":
+		label = "KNOCKDOWN"
+	elif clash:
+		label = "CLASH"
+	elif a.is_counter and a.state != "Throw":
+		label = "COUNTER"
 	events.append(["hit", i, label, zone, damage, knocked, p, a.effect, impulse, a.state, hit[4], -n])
 	if b.hp <= 0:
 		result = i
@@ -694,14 +805,35 @@ func tick(dt):
 	if hits[0].is_empty() and hits[1].is_empty():
 		pass
 	elif hits[0].is_empty():
-		impact(1, hits[1])
+		impact(1, hits[1], dt)
 	elif hits[1].is_empty():
-		impact(0, hits[0])
+		impact(0, hits[0], dt)
+	elif (
+		hits[0][4] == hits[1][5] and hits[1][4] == hits[0][5]
+		and fighters[0].state not in GRABS and fighters[1].state not in GRABS
+	):
+		clash_strikes(hits, dt)
 	else:
 		var first = rand.randi() % 2 if hits[0][6] == hits[1][6] else int(hits[1][6] < hits[0][6])
-		impact(first, hits[first])
+		impact(first, hits[first], dt)
+		# The first glove may have stopped short of the second strike.
+		# Discard the old prediction and sweep against the resolved pose.
 		if result == -1 and MOVES.has(fighters[1 - first].state):
-			impact(1 - first, hits[1 - first])
+			var second = collision(1 - first, dt)
+			if !second.is_empty():
+				impact(1 - first, second, dt)
+	# A whiff leaves an opening during recovery, not after it. A timed
+	# slip can come back early, but a committed strike still has to finish.
+	for i in 2:
+		var a = fighters[i]
+		var b = fighters[1 - i]
+		if !MOVES.has(a.state) or a.connected or a.held > 0.:
+			continue
+		var past = a.clock - (a.entry + a.exit)
+		if past >= 0. and past < dt and b.down == 0. and a.pos.distance_to(b.pos) < 2.42:
+			b.counter = maxf(b.counter, .36)
+			if b.state == "Slip" and absf(b.slip) > .55:
+				b.duration = minf(b.duration, b.clock + .06)
 	if seconds >= 90:
 		result = 0 if fighters[0].hp > fighters[1].hp else 1
 		cause = "DECISION"

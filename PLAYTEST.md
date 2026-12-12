@@ -1,5 +1,25 @@
 # Playtest record
 
+## Motion pass 3 of 5 — Contact, defense and recoil
+
+- Compared against `1f8219d` on 12 December 2026. In Cape Masters, Kite’s hook sank into Forge’s head before the head snapped back. A cross into a raised guard moved both arms together. The local silent clip `build/Motion-3-contact.mp4` shows the same two openings (bout seeds 9 and 101) side by side at normal and quarter speed.
+- Each sweep covers only the active fraction of a tick. The striking limb stops extending at first contact. A jammed glove, including an extended piston, pushes back into the elbow as the shoulders finish turning. Damage, display and replay use the corrected pose. Colliding attacking limbs resolve once. For separate hits in the same tick the second sweep runs again against the corrected pose.
+- Both bots receive opposing horizontal impulses on strikes. The head and torso recoil along the blow and settle over time. Only a raised elbow, forearm or glove in front of the body can block. The intercepting arm flexes first. Blocks interrupt combinations, slips favor the outside of an incoming punch, and a close miss opens a single counter opportunity during recovery.
+- Measured seeds 711–734 for up to 12 seconds each across four factory sets and two hybrids. The same seeds can diverge after contact. Overlap measures positive penetration of the two contact spheres in the recorded pose, in world units. Hard hits exclude grabs and knockdowns and deal over 10 damage.
+
+| Observation | Pass 2 | Pass 3 |
+| --- | ---: | ---: |
+| Mean glove overlap on impact | 0.0690 | 0.0004 |
+| Punches with overlap over 0.08 | 106 / 263 | 0 / 272 |
+| Early recovery samples with overlap over 0.08 | 138 | 7 |
+| Shoulder hits counted as blocks | 6 / 41 | 0 / 27 |
+| Mean head travel one tick after a hard hit | 0.200 | 0.059 |
+| Head travel over 0.15 after a hard hit | 51 / 99 | 7 / 96 |
+
+- Godot 4.7.2 passed the new defense test plus contact, footwork, strikes, referee, damage, career, factory and audio checks with disposable saves. No glove gap exceeded 0.08 on impact. All 3,703 kick samples had support. No jumps over 0.15 in 343 strike transitions. The referee bout matched the fixed-step result, time and part health at 24, 30, 60 and 120 render updates per second.
+- All 16 moves landed in 200 bouts averaging 23.72 seconds, with 110–90 wins, 567 blocks, 431 counters and 68 clashes. Factory wins across 72 bouts were Forge 22, Kite 15, Bastion 17 and Vector 18.
+- Three interleaved desktop runs of 4,200 simulation ticks per version gave medians of 167 and 180 microseconds per tick. The 960 × 540 llvmpipe octagon measured 109.2 ms median with 152 draw calls. No physical Android measurements. Swept spheres approximate the visible parts. Brief overlap remains during withdrawal, and grabs and falls still use the earlier procedural motion.
+
 ## Motion pass 2 of 5 — Strike preparation, delivery and recovery
 
 - Compared against `f9c79ff` on 12 December 2026. Forge versus Kite in Cape Masters showed synchronized hip and shoulder turns and a high kick that swept back out before the next action. The local silent clip `build/Motion-2-strikes.mp4` compares bout seeds 0 (uppercut and hook) and 27 (high kick) at normal and quarter speed. The second exchange diverges after contact. Forge now completes its cross.

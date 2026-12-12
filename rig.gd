@@ -149,8 +149,9 @@ static func sequence(a, p, kicking):
 	var jab = a.state == "Jab"
 	# The hips reverse before the shoulders and hand. Arrest the turn
 	# sooner on a glancing or jammed strike than on a clean extension.
-	var hip = smoothstep(-.46, .54, minf(phase, a.strike_stop + .18))
-	var shoulder = smoothstep(-.16, .83, minf(phase, a.strike_stop + .22))
+	var follow = 1. if kicking else .36 + .64 * smoothstep(.14, .55, a.strike_stop)
+	var hip = smoothstep(-.46, .54, minf(phase, a.strike_stop + .18 * follow))
+	var shoulder = smoothstep(-.16, .83, minf(phase, a.strike_stop + .22 * follow))
 	var weight = .32 if jab else 1.
 	var settle = 1. - smoothstep(end + .04, reset, t)
 	p.wind = load * (1. - smoothstep(-.09, .61, phase)) * weight
@@ -211,7 +212,7 @@ static func solve(kit, p, time):
 	var fold = p.get("fold", 0.)
 	var block = p.get("guard", 0.)
 	var slip = p.get("slip", 0.)
-	var recoil = p.get("recoil", 0.)
+	var recoil = p.get("recoil", V)
 	var down = p.get("down", 0.)
 	var grab = p.get("grab", 0.)
 	var rest = p.get("peace", 0.)
@@ -255,13 +256,14 @@ static func solve(kit, p, time):
 	var turn = hip_turn + chest_turn
 	var shift = (
 		sin(time * [3.47, 4.96, 2.1, 2.93][legs]) * [.051, .079, .023, .051][legs] * sway
+		+ recoil.x * .16
 		+ slip * .286
 		- side * (.13 * kick + .065 * chamber)
 		+ support * limp * .17
 		+ side * (.084 * wind - .065 * hip_drive)
 	)
 	var lean = (
-		-recoil * .128
+		recoil.z * .17
 		+ knee * .135
 		+ kick * .293
 		+ grab * .103
@@ -320,7 +322,7 @@ static func solve(kit, p, time):
 		)
 		+ wind * .17
 		+ shoulder_drive * (.105 if !kicking else .017)
-		- recoil * .5
+		+ recoil.z - recoil.y * .38
 		+ grab * .1
 		- haul * .33
 		+ rise * .74
@@ -328,7 +330,7 @@ static func solve(kit, p, time):
 	var chest = Transform3D(
 		Basis.from_euler(
 			Vector3(
-				body_pitch, chest_turn, -slip * .34 + side * wind * .13 - kick * side * high * .42
+				body_pitch, chest_turn, -recoil.x - slip * .34 + side * wind * .13 - kick * side * high * .42
 			)
 		),
 		Vector3(0, .37, 0)
@@ -340,10 +342,10 @@ static func solve(kit, p, time):
 					(.08 if !idle else [-.065, -.146, .018, .014][kit[0]])
 					+ wave * .022
 					+ block * .24
-					- recoil * .56
+					+ recoil.z - recoil.y * .386
 				),
 				-turn * .79 + ([.25, .515, .101, .34][kit[0]] + .084 * sin(time * 1.6) if idle else 0.),
-				slip * .24
+				slip * .24 - recoil.x * .64
 			)
 		),
 		Vector3(0, Spec.neck[body], [.064, .037, .086, .013][body])
@@ -397,7 +399,9 @@ static func solve(kit, p, time):
 			var guard_depth = .628 if p.get("deep_guard", false) else .527
 			hand = hand.lerp(Vector3(s * .144, 2.135 - low, guard_depth + .025 * s), block)
 			hand += transfer
-			hand += Vector3(slip * .31, .072 * step, -recoil * .19)
+			hand += Vector3(slip * .31, .072 * step, 0.) + recoil * .46
+			if j == p.get("guard_side", -1):
+				hand += p.guard_flex
 			hand = hand.lerp(Vector3(.543 * s, 1.723 + haul * .445, .967), grab)
 			if chamber > 0.:
 				# Keep one glove near the cheek as the other arm balances the leg.
@@ -435,14 +439,6 @@ static func solve(kit, p, time):
 			# hand. Keep the forearm folded in front of its socket.
 			var room = .32 * arm_len
 			hand.z += maxf(0., shoulder.z + room - hand.z) * smoothstep(0., .42, p.charge)
-		var length1 = arm_len * .499
-		hand = shoulder + (hand - shoulder).limit_length(length1 * 1.994)
-		var pole = Vector3(s * (.6 + wind * .25), -1, -.48)
-		if side == s and punching:
-			# A hooking elbow opens level with the fist. A straight stays tucked.
-			var flare = clampf(arc * 1.56, 0., 1.) * shoulder_drive
-			pole = pole.lerp(Vector3(s, -.09, -.2), flare)
-		var elbow = joint(shoulder, hand, pole.lerp(Vector3(s, .16, .51), down), length1)
 		var wrist = Vector3(
 			[-.3, -.48, -.78, -.056][kit[4]] if idle else -.82 + .83 * extension + grab * .68,
 			-.193 * s * (1. - extension),
@@ -451,6 +447,24 @@ static func solve(kit, p, time):
 		if extension > 0.:
 			wrist.y -= s * arc * extension
 			wrist.x -= dip * extension
+		if s == side and p.has("stop_plane"):
+			# Limit the striking surface, including any piston extension.
+			# Do this before the joint solve so the elbow absorbs the stop.
+			var tip = hand + Basis.from_euler(wrist).z * p.tip
+			var depth = p.stop_plane.distance_to(tip)
+			hand -= p.stop_plane.normal * clampf(depth, 0., .245) * p.stop_weight
+		var length1 = arm_len * .499
+		hand = shoulder + (hand - shoulder).limit_length(length1 * 1.994)
+		var pole = Vector3(s * (.6 + wind * .25), -1, -.48)
+		if side == s and punching:
+			# A hooking elbow opens level with the fist. A straight stays tucked.
+			var flare = clampf(arc * 1.56, 0., 1.) * shoulder_drive
+			pole = pole.lerp(Vector3(s, -.09, -.2), flare)
+			# A jammed punch can fold almost back to the shoulder. Keep
+			# the bend hint away from the line of the forearm in that case.
+			if p.has("stop_plane"):
+				pole.z *= smoothstep(.04, .32, hand.z - shoulder.z)
+		var elbow = joint(shoulder, hand, pole.lerp(Vector3(s, .16, .51), down), length1)
 		var hip = hips * Vector3(.166 * s, 0, 0)
 		var foot = (
 			Vector3(s * [.341, .208, .444, .228][legs], .125, -s * [.22, .398, .129, .229][legs])
@@ -592,7 +606,7 @@ static func sweep(p: Vector3, v: Vector3, r: float) -> float:
 	return t if t <= 1. else INF
 
 
-static func contact(a, b, indices, dt):
+static func contact(a, b, indices, dt, start = 0., finish = 1.):
 	var best = INF
 	var found = []
 	for k in indices:
@@ -605,8 +619,9 @@ static func contact(a, b, indices, dt):
 				continue
 			var offset = b.prev[0][j] - p0
 			var rel = step - (b.vol[0][j] - b.prev[0][j])
-			var toi = sweep(offset, -rel, a.vol[1][k] + b.vol[1][j])
-			if toi >= best:
+			# Only the part of this tick inside the strike window can score.
+			var toi = start + sweep(offset - rel * start, -rel, a.vol[1][k] + b.vol[1][j])
+			if toi > finish or toi >= best:
 				continue
 			var n = (offset - rel * toi).normalized()
 			var speed = rel.dot(n) / dt

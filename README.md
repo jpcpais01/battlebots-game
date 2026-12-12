@@ -87,6 +87,7 @@ XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/referee
 godot --headless -s tests/contact.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/footwork.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/strikes.gd
+XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/defense.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/damage.gd
 godot --headless -s tests/simulation.gd
 godot --headless -s tests/factory_bouts.gd
@@ -95,4 +96,4 @@ XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/audio_t
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/career.gd
 ```
 
-The factory tests check slot alignment and stance for every combination, garage previews and equipment, then compare complete factory sets over 72 fights. The contact test checks tunneling, misses, guard interception, disabled parts, momentum, planting and all eight special moves. The footwork test measures toe drift, landing speed and kick support across four factory sets and two hybrids. It checks pivots, replay interpolation and braking at the fence. The strike test checks hip and shoulder timing, knee lift, return paths and joint travel at transitions. The simulation test covers 200 seeded matchups. The career test injects cup outcomes to cover reward branches, reloads the save, then plays a full quick fight through replay, evacuation and results. The voice test exercises synthetic tones with tempo changes. See [playtest notes](PLAYTEST.md) for limitations.
+The factory tests check slot alignment and stance for every combination, garage previews and equipment, then compare complete factory sets over 72 fights. The contact test checks tunneling, misses, guard interception, disabled parts, momentum, planting and all eight special moves. The footwork test measures toe drift, landing speed and kick support across four factory sets and two hybrids. It checks pivots, replay interpolation and braking at the fence. The strike test checks hip and shoulder timing, knee lift, return paths and joint travel at transitions. The defense test checks contact timing within a tick, guard deflection, momentum exchange, limb clashes, slips and recoil. The simulation test covers 200 seeded matchups. The career test injects cup outcomes to cover reward branches, reloads the save, then plays a full quick fight through replay, evacuation and results. The voice test exercises synthetic tones with tempo changes. See [playtest notes](PLAYTEST.md) for limitations.
