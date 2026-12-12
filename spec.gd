@@ -47,3 +47,26 @@ static func random_kit():
 	for i in 6:
 		parts.append(randi() % 4)
 	return parts
+
+# Rows follow the six garage slots, columns the four manufacturers.
+const models = [
+	["Furnace", "Kestrel", "Citadel", "Prism"],
+	["Blast shield", "Slipstream", "Rampart", "Split keel"],
+	["Turbine", "Flux cells", "Pressure stack", "Gyroscope"],
+	["Twin ram", "Aerofoil", "Bulwark", "Longstroke"],
+	["Piston Punch", "Arc Flash", "Pile Driver", "Lance Strike"],
+	["Rocket Knee", "Cyclone Kick", "Quake Stomp", "Comet Heel"]
+]
+const talents = [
+	["Heavy brow", "Fast reads", "Reinforced shell", "Long sight"],
+	["Body torque", "Fast weave", "Thick plating", "Deep guard"],
+	["Harder bursts", "Fast recharge", "Shock absorber", "Short cooldown"],
+	["Strong hooks", "Fast hands", "Brace blocks", "Extra extension"],
+	["Ram extends on impact", "Drains energy", "Breaks guards", "Long-range thrust"],
+	["Rising knee thrust", "Sweeping high kick", "Buckles stance", "Jet-assisted push"]
+]
+const fx = ["ff7722","43eeff","ffce53","ce80ff"]
+const arm_scale = [1.,.98,1.03,1.17]
+const leg_scale = [1.,1.02,.985,1.095]
+const glove_size = [.15,.122,.167,.127]
+const leg_size = [.111,.099,.134,.097]

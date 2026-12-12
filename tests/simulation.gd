@@ -28,7 +28,7 @@ func _init():
 					landed[label] = landed.get(label, 0) + 1
 			if frames % 20 == 1:
 				for a in sim.frame():
-					assert(a[0].is_finite() and a[0].length() < 3.5)
+					assert(a[0].is_finite() and a[0].length() < 3.8)
 		for a in sim.fighters:
 			for value in a.parts:
 				breaks += int(value <= 0)

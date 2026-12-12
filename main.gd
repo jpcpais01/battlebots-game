@@ -1,4 +1,5 @@
 extends Node3D
+const WorkshopLight = ["37edff","23f5ff","ffc344","bf62ff"]
 const Hall = preload("res://hall.gd")
 const Chassis = preload("res://chassis.gd")
 const Spec = preload("res://spec.gd")
@@ -119,7 +120,7 @@ func rebuild():
 		kit[slot] = preview
 	hero.build(kit, paint)
 	hero.rotation.y = rotation_target
-	Hall.mist(hero.head, Vector3(0, .047, .31), "2cfaff85", .72, .25)
+	Hall.mist(hero.head, Vector3(0, .047, .237), Color(WorkshopLight[kit[0]],.44), .52, .194)
 	for bones in hero.limbs:
 		Hall.mist(bones[5], Vector3(0, -.116, 0), "000206fa", 1.01, 1.05, false, false)
 
@@ -143,9 +144,9 @@ func go(next):
 		bout.queue_free()
 		bout = null
 	if garage.visible:
-		cam.fov = 31.
+		cam.fov = 32.
 		cam.position = Vector3(0, 1.87, 6.3)
-		cam.look_at(Vector3(0, 1.26, 0))
+		cam.look_at(Vector3(0, 1.36, 0))
 		rotation_target = -.46
 	elif globe.visible:
 		cam.fov = 34.
@@ -355,6 +356,11 @@ func _process(dt):
 	if garage.visible:
 		hero.rotation.y = lerp_angle(hero.rotation.y, rotation_target, minf(1, dt * 11.))
 		hero.pose({}, time)
+		var total=hero.stats[5]/192.*(1.46+1.235*Spec.leg_scale[hero.parts[5]])
+		var fit=clampf(total/2.69,.955,1.165)
+		var scale_cam=lerpf(cam.position.z/6.3,fit,minf(1.,dt*8.))
+		cam.position=Vector3(0,1.87,6.3*scale_cam)
+		cam.look_at(Vector3(0,1.36*scale_cam,0))
 	elif page == "world":
 		var size = get_viewport().get_visible_rect().size
 		globe.position.x = -.166 * size.x / size.y * 3.59

@@ -153,7 +153,7 @@ func react(event):
 	var i = 1 - event[1]
 	var zone = event[3]
 	var a = sim.fighters[i]
-	var p = a.pos + Vector3.UP * Bout.TARGET_HEIGHT[zone] * a.height
+	var p = event[6]
 	var damage = event[4]
 	var large = event[5] or damage > 17
 	sound.play("crash" if large else "clang", -2, randf_range(.8, 1.2))
@@ -180,7 +180,8 @@ func react(event):
 	if a.parts[zone] <= 0 and !loss[i][zone]:
 		loss[i][zone] = true
 		var bot = bots[i]
-		var piece = [bot.shields[0], bot.shields[1], null, bot.limbs[0][1], bot.limbs[0][2], bot.limbs[0][4]][zone]
+		var m = bot.limbs[maxi(0,a.broken[zone])]
+		var piece = [bot.shields[0], bot.shields[1], null, m[1], m[2], m[4]][zone]
 		if piece:
 			var clone = piece.duplicate()
 			add_child(clone)
@@ -198,7 +199,7 @@ func apply(frame, t):
 		bot.position = data[0]
 		bot.rotation.y = data[1]
 		bot.pose(data[2], t)
-		bot.damage(data[3])
+		bot.damage(data[3],data[4])
 		bot.shadow.position = Vector3(bot.position.x, .019, bot.position.z)
 
 
@@ -299,8 +300,8 @@ func update(dt):
 				frame[i][1] = lerp_angle(frame[i][1], next[0][i][1], fraction)
 				var pose = frame[i][2]
 				for k in pose:
-					if k != "side" and k in next[0][i][2]:
-						pose[k] = lerp(pose[k], next[0][i][2][k], fraction)
+					if k not in ["side","effect"] and k in next[0][i][2]:
+						pose[k] = pose[k].interpolate_with(next[0][i][2][k],fraction) if pose[k] is Transform3D else lerp(pose[k], next[0][i][2][k], fraction)
 			apply(frame, lerpf(key[1], next[1], fraction))
 			if old < highlight.size() - 23 and slow >= highlight.size() - 23:
 				burst(focus, 18.)
@@ -314,14 +315,8 @@ func update(dt):
 		replay_cooldown -= dt
 		while accumulator >= 1. / 60:
 			accumulator -= 1. / 60
-			if sim.result == -1:
-				sim.tick(1. / 60)
-				for event in sim.events:
-					react(event)
-			else:
-				var loser = sim.fighters[1 - sim.result]
-				loser.down = minf(1., loser.down + .049)
-				loser.clock += 1. / 60
+			sim.tick(1. / 60)
+			for event in sim.events: react(event)
 			var key = sim.frame()
 			history.append([key, elapsed - accumulator])
 			if history.size() > 74:
