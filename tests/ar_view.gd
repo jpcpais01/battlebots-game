@@ -32,6 +32,81 @@ func sample_frame(state):
 	staged.apply_frame(game.cam, pose, root.get_visible_rect().size, .033)
 
 
+func far_view():
+	seed(78)
+	game.action("fight")
+	game.action("augmented")
+	staged = game.ar
+	var saved = pose.duplicate()
+	pose[25] = 0.
+	pose[26] = 0.
+	pose[27] = 0.
+	game.action("size/3")
+	assert(AR.WIDTHS[staged.size_index] == 0)
+	sample_frame(AR.State.FAR_PREVIEW)
+	game._process(.05)
+	var cam = game.cam
+	var b = game.bout
+	var aim = root.get_visible_rect().size * Vector2(.5, AR.AIM_Y)
+	assert(b.visible and b.elapsed == 0. and !game.arena.visible)
+	assert(cam.unproject_position(Vector3.ZERO).distance_to(aim) < .1)
+	assert(is_equal_approx(cam.position.length(), 25. * 2.4 / 4.))
+	assert(cam.position.y > 0. and !staged.needs_distance(cam, b.bots))
+	await snap("far")
+	if !OS.get_environment("AR_SHOTS").is_empty():
+		for control in ["distance/-1", "distance/1", "height/-1", "height/1", "place", "size/3"]:
+			assert(game.hud.regions.has(control))
+	game.action("place")
+	game.action("height/1")
+	assert(!staged.place and !staged.ready_to_place())
+	for i in 12:
+		game.action("distance/1")
+	sample_frame(AR.State.FAR_PREVIEW)
+	assert(is_equal_approx(cam.position.length(), 100. * 2.4 / 5.))
+	assert(cam.is_position_in_frustum(Vector3.ZERO))
+	await snap("long")
+	for i in 7:
+		game.action("distance/-1")
+	game.action("size/1")
+	assert(!staged.ready_to_place())
+	game.action("size/3")
+	sample_frame(AR.State.FAR_PREVIEW)
+	var target = staged.far_target
+	var preview = cam.transform
+	game.action("place")
+	assert(staged.place)
+	sample_frame(AR.State.LOCKED)
+	game._process(.05)
+	assert(staged.started and preview == cam.transform)
+	game.action("height/1")
+	assert(AR.HEIGHTS[staged.height_index] == 5)
+	for i in 110:
+		game._process(1. / 30.)
+	await snap("far-live")
+	sample_frame(AR.State.LOST)
+	var elapsed = b.elapsed
+	game._process(.05)
+	assert(!b.visible and elapsed == b.elapsed and game.audio.paused)
+	# Translate the eye by 50 cm, pan and roll it. The fight must stay
+	# level at the original aim point, even when tracking resumes.
+	pose[25] = .5
+	var turned = Basis.from_euler(Vector3(-.4, .16, .08))
+	for i in 3:
+		for j in 3:
+			pose[13 + 4*i + j] = turned[i][j]
+	sample_frame(AR.State.LOCKED)
+	game._process(.05)
+	assert(b.visible and b.elapsed > elapsed and !game.audio.paused)
+	assert(staged.far_target == target and target.basis.y.is_equal_approx(Vector3.UP))
+	assert(is_equal_approx(cam.position.distance_to(preview.origin), .5 * 2.4 / 5.))
+	assert(cam.unproject_position(Vector3.ZERO).distance_to(aim) > 30.)
+	await snap("far-pan")
+	game.action("arena")
+	assert(game.arena.visible and !game.ar and game.bout == b)
+	game.action("home")
+	pose = saved
+
+
 func test():
 	game = Main.instantiate()
 	root.add_child(game)
@@ -154,6 +229,7 @@ func test():
 	game._process(.05)
 	await snap("normal")
 	game.action("home")
+	await far_view()
 	game.action("quality")
 	seed(78)
 	game.action("fight")
@@ -170,7 +246,7 @@ func test():
 		replay = replay or game.bout.slow >= 0
 	assert(replay and game.page == "result" and game.fights == 1 and !game.ar)
 	assert(game.cam.projection == Camera3D.PROJECTION_PERSPECTIVE)
-	print("PASS guided scans, partial table and 3 m placement, coverage, view choice, unsupported device, scales, frustum, placement, tracking hold, same-fight fallback and Eco AR replay through result")
+	print("PASS guided scans, partial table and 3 m, FAR range, scale, reticle, parallax, tracking hold, same-fight fallback and Eco AR replay through result")
 	game.queue_free()
 	await process_frame
 	quit()

@@ -1,5 +1,13 @@
 # Playtest record
 
+## Android 0.6.4 — FAR placement from a window
+
+- 12 December 2026 on Godot 4.7.2, starting at `166abc7`. The 3 m setting measures the entire footprint and waits for a mapped surface or repeated feature hits. The user's elevated night view of a parking area stayed in search. Added separate FAR placement with estimated line-of-sight distance (10–100 m) and approximate bot height (2–8 m). Defaults are 25 m and 4 m. Existing local sizes retain their search and coverage guides.
+- FAR skips surface probes. While tracking, ARCore supplies a gravity-aligned reference near the phone. The preview uses the display projection and reticle to position a level virtual floor. Confirmation keeps the last preview offset in that reference. Tracking loss pauses play as before. No depth capture, extra camera stream or changes to match physics.
+- Host tests with ARCore Pose passed, including zero FAR hit tests, observer position, expired taps and switching back to 3 m. Godot GLES tests with simulated poses passed at 1280×720, 1600×720 and 960×720. Checked aim, preview freeze, 100 m clipping, height, pan, roll, 50 cm translation, tracking loss and resume, normal fallback and Eco replay. Also passed 33 interface presses, headless AR, contact, career and framing (12,184 frames including 2,598 replay).
+- Verified games.battlebots.pit 0.6.4 (20, ARM64), same certificate as 0.6.3, APK v2/v3 and separate v4 signatures, 16 KB alignment, archive integrity and AR bridge. SHA-256 `23a324e17b67b7c140c7fa41818f17a5a4e79b46083f5c6d73edd1204d27966f`.
+- No physical phone available. Through-glass tracking, nighttime drift, performance and update installation need device testing. Real objects cannot occlude fighters. Distance errors can cause apparent sliding when the observer moves.
+
 ## Android 0.6.3 — Earlier AR placement
 
 - 12 December 2026 on Godot 4.7.2, starting at `bc0d8ed`. The user reported that small widths worked on open ground but seldom on tables and 3 m did not appear. The old search required the entire disk inside one tracked polygon at the exact reticle. Even a usable 3 m patch would fail if the hit was slightly off center. After placement the reported tracking was good.

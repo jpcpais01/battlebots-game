@@ -646,6 +646,16 @@ func area_guide(ar):
 		last = next
 
 
+func far_control(id, label, values, index, x, y):
+	surface(x, y, 268, 68, Color("162b40"), DARK)
+	txt(label, x + 134, y + 18, 14, DIM, 1)
+	title("%d M" % values[index], x + 134, y + 45, 22, SKY, 1)
+	if index > 0:
+		button(id + "/-1", "", x, y, 64, 68, false, "back")
+	if index < values.size() - 1:
+		button(id + "/1", "", x + 204, y, 64, 68, false, "next")
+
+
 func placement():
 	var ar = game.ar
 	var msg = ar.guidance()
@@ -660,7 +670,8 @@ func placement():
 				button("retry", "RETRY", mid + 156, h * .5 + 41, 165, 65)
 		return
 	var ready = ar.ready_to_place()
-	if ready:
+	var distant = ar.size_index == ar.FAR
+	if ready and !distant:
 		area_guide(ar)
 	fade(0, 0, w, 165, Color("020814fa"), Color("05091000"), true)
 	fade(0, h, w, -154, Color("020611d6"), Color("05091000"), true)
@@ -668,26 +679,31 @@ func placement():
 	txt(msg, mid, my + 55, 19, WHITE, 1)
 	if ar.needs_distance(game.cam, game.bout.bots):
 		var notice = "Aim farther ahead to see both bots." if ar.size_index == 2 else "Raise the phone to see both bots."
+		if distant:
+			notice = "Increase distance or reduce bot height."
 		surface(mid - 229, my + 92, 458, 47, Color("152839"), DARK)
 		txt(notice, mid, my + 115, 18, GOLD, 1)
 	button("arena", "NORMAL VIEW", w - mx - 182, my + 26, 182, 59)
 	if ar.started:
 		return
 	button("back", "", mx, my + 26, 62, 59, false, "back")
-	var target = game.cam.unproject_position(Vector3.ZERO) if ready else Vector2(mid, h * .62)
+	var target = game.cam.unproject_position(Vector3.ZERO) if ready else Vector2(mid, h * ar.AIM_Y)
 	var color = GOLD if ar.state == ar.State.ASSISTED else SKY if ready else WHITE
 	draw_circle(target, 32, Color("0813217a"))
 	draw_circle(target, 4, color)
 	for k in 4:
 		draw_arc(target, 26, k * PI / 2. + .24, (k + 1) * PI / 2. - .24, 16, color, 3., true)
 	var y = h - my - 96
-	for i in 3:
+	if distant:
+		far_control("distance", "DISTANCE", ar.DISTANCES, ar.distance_index, mx, y - 86)
+		far_control("height", "BOT HEIGHT", ar.HEIGHTS, ar.height_index, w - mx - 268, y - 86)
+	for i in ar.LABELS.size():
 		button(
 			"size/" + str(i),
 			ar.LABELS[i],
-			mid - 370 + i * 139,
+			mid - 400 + i * 126,
 			y,
-			128,
+			115,
 			65,
 			false,
 			"",
@@ -695,13 +711,15 @@ func placement():
 		)
 	if ready:
 		var label = "CONFIRM & FIGHT" if ar.state == ar.State.ASSISTED else "PLACE & FIGHT"
-		button("place", label, mid + 66, y, 304, 65, true)
+		button("place", label, mid + 104, y, 296, 65, true)
 	else:
-		surface(mid + 66, y, 304, 65, Color("162b40"), DARK)
+		surface(mid + 104, y, 296, 65, Color("162b40"), DARK)
 		var label = "FINDING SURFACE" if ar.state else "CONNECTING"
+		if distant and ar.state:
+			label = "TRACKING CAMERA"
 		if ar.state == ar.State.STEADY:
 			label = "CHECKING LEVEL"
-		title(label, mid + 218, y + 32, 18, DIM, 1)
+		title(label, mid + 252, y + 32, 18, DIM, 1)
 
 
 func score_strip(i, top):

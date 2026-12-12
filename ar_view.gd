@@ -1,9 +1,16 @@
 extends Node3D
 # The simulation stays in its original units. Move only the spectator camera
 # into the anchor's coordinate system, including during slow-motion replay.
-enum State { BUSY, SCAN, SMALL, PREVIEW, LOCKED, LOST, ASSISTED, DARK, FAST, FEATURES, STEADY }
-const WIDTHS = [45, 90, 300] # centimetres across the full 9-unit footprint
-const LABELS = ["45 CM", "90 CM", "3 M"]
+enum State { BUSY, SCAN, SMALL, PREVIEW, LOCKED, LOST, ASSISTED, DARK, FAST, FEATURES, STEADY, FAR_PREVIEW }
+const FAR = 3
+const WIDTHS = [45, 90, 300, 0] # footprint in cm, zero requests a local observer anchor
+const LABELS = ["45 CM", "90 CM", "3 M", "FAR"]
+const DISTANCES = [10, 15, 20, 25, 30, 35, 40, 50, 60, 75, 100]
+const HEIGHTS = [2, 3, 4, 5, 6, 7, 8]
+const AIM_Y = .62
+var distance_index = 3
+var height_index = 2
+var far_target = Transform3D.IDENTITY
 var size_index = 0
 var coverage = 0
 var state = State.BUSY
@@ -38,7 +45,7 @@ const MESSAGE = {
 
 
 func ready_to_place():
-	return state == State.PREVIEW or state == State.ASSISTED
+	return state == State.PREVIEW or state == State.ASSISTED or state == State.FAR_PREVIEW
 
 
 func needs_distance(cam, bots):
@@ -55,6 +62,14 @@ func needs_distance(cam, bots):
 
 
 func guidance():
+	if size_index == FAR:
+		match state:
+			State.FAR_PREVIEW:
+				return "Aim at distant ground. Estimate distance and bot height."
+			State.SCAN, State.FEATURES:
+				return "Pan slowly near a well-lit edge to start tracking."
+			State.LOST:
+				return "Fight paused. Point back toward the original view."
 	if state == State.ASSISTED:
 		return "Check for %s of clear space. Amber is unverified." % LABELS[size_index].to_lower()
 	if state == State.SCAN and scanning >= 4.:
@@ -142,13 +157,30 @@ func apply_frame(cam, data, size, dt):
 	if !ready_to_place() and state != State.LOCKED:
 		return
 	coverage = int(data[29]) | (int(data[30]) << 16)
-	var units = 900. / WIDTHS[size_index]
-	var near_clip = .02 * units
+	var distant = size_index == FAR
+	# A standing chassis is roughly 2.4 game units tall. Scale both together
+	# so mixed builds retain their relative height, reach and movement.
+	var units = 2.4 / HEIGHTS[height_index] if distant else 900. / WIDTHS[size_index]
+	var near_clip = (.1 if distant else .02) * units
 	var half_height = near_clip / data[7]
 	var offset = Vector2(data[8] * float(size.x) / size.y, data[9]) * half_height
-	cam.set_frustum(2. * half_height, offset, near_clip, 60. * units)
+	cam.set_frustum(2. * half_height, offset, near_clip, (160. if distant else 60.) * units)
 	var basis1 = Basis(Vector3(data[13], data[14], data[15]), Vector3(data[17], data[18], data[19]),
 			Vector3(data[21], data[22], data[23]))
-	cam.transform = Transform3D(basis1, Vector3(data[25], data[26], data[27]) * units)
+	var eye = Transform3D(basis1, Vector3(data[25], data[26], data[27]))
+	if distant:
+		if state == State.FAR_PREVIEW:
+			# Invert the off-centre frustum at the reticle. Only the preview
+			# follows the phone. Keep the last displayed target on confirmation.
+			var aim = offset + Vector2(0, (1. - 2. * AIM_Y) * half_height)
+			var ray = (basis1 * Vector3(aim.x, aim.y, -near_clip)).normalized()
+			var flat = Vector3(ray.x, 0, ray.z)
+			if flat.length_squared() < .001:
+				flat = Vector3.UP.cross(basis1.x)
+			far_target = Transform3D(Basis.looking_at(flat.normalized(), Vector3.UP),
+					eye.origin + ray * DISTANCES[distance_index])
+		eye = far_target.inverse() * eye
+	eye.origin *= units
+	cam.transform = eye
 	light = light.lerp(Vector3(data[10], data[11], data[12]), 1. - exp(-dt * 3.))
 	RenderingServer.global_shader_parameter_set(&"room_light", light)

@@ -94,6 +94,21 @@ public class SurfaceSearchTest {
         s.reset();
         frame.center = new HitResult[]{hit(feature, p.compose(Pose.makeRotation(.7071f, 0, 0, .7071f)))};
         for (int i = 0; i < 10; i++) assert frame.next(s, 40, 45, false) == SCAN;
-        System.out.println("PASS reticle misses, repeated frames, table priority, last preview, stale taps, 3 m, point and plane anchors");
+        int probes = frame.calls;
+        Pose window = Pose.makeTranslation(2, 9, -4).compose(Pose.makeRotation(.5f, 0, 0, .8660254f));
+        assert s.update(frame, window, 0, true, 1000, 500) == FAR_PREVIEW;
+        Pose reference = s.preview;
+        assert reference.tx() == 2 && reference.ty() == 9 && reference.tz() == -4;
+        assert reference.qw() == 1 && s.coverage == 0;
+        assert frame.next(s, 30, 0, true) == LOCKED;
+        assert s.anchor(new Session() {
+            @Override public Anchor createAnchor(Pose pose) { anchored = pose; return ANCHOR; }
+        }) == ANCHOR && anchored == reference;
+        assert frame.next(s, 250, 0, true) == FAR_PREVIEW && s.preview.ty() == EYE.ty();
+        s.reset();
+        assert frame.next(s, 10, 0, true) == FAR_PREVIEW && frame.calls == probes;
+        frame.center = new HitResult[]{ground};
+        assert frame.next(s, 30, 300, true) == ASSISTED && s.preview.ty() == 0;
+        System.out.println("PASS table priority, stale taps, 3 m, point and plane anchors, far observer without hit tests, mode switches");
     }
 }

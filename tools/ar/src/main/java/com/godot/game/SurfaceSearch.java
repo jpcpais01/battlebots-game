@@ -5,6 +5,7 @@ import com.google.ar.core.*;
 /** Only used before the fight. Never requests a depth stream or CPU image. */
 final class SurfaceSearch {
     static final int SCAN = 1, SMALL = 2, PREVIEW = 3, LOCKED = 4, ASSISTED = 6, STEADY = 10;
+    static final int FAR_PREVIEW = 11;
     private long timestamp;
     int coverage;
     // Keep the last displayed target briefly through missed rays and the
@@ -114,6 +115,13 @@ final class SurfaceSearch {
         boolean newImage = timestamp != now;
         timestamp = now;
         if (place && fresh(timestamp)) return LOCKED;
+        if (diameterCm == 0) {
+            // Far mode keeps a local, gravity-aligned reference by the observer.
+            // Godot offsets the fight along the calibrated display ray. Distant
+            // pavement need not appear in ARCore's local plane map.
+            show(eye.extractTranslation(), null, FAR_PREVIEW, 0, timestamp);
+            return FAR_PREVIEW;
+        }
         if (!newImage) return fresh(timestamp) ? previewState : lastSearch;
         float radius = diameterCm * .005f;
         int result = probe(frame, eye, width * .5f, height * .62f, radius);

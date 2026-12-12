@@ -181,7 +181,7 @@ public final class BattleAR extends GodotPlugin {
                 if (result == LOCKED) {
                     anchor = search.anchor(session);
                     search.reset();
-                } else if (result == PREVIEW || result == ASSISTED) {
+                } else if (result == PREVIEW || result == ASSISTED || result == FAR_PREVIEW) {
                     out[29] = search.coverage & 65535;
                     out[30] = search.coverage >>> 16;
                 } else return state(result);
