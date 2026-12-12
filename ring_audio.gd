@@ -80,6 +80,11 @@ func motion(sim):
 			landed[i] = true
 			emit(mix.variant("land"), a.pos, -4., mass * .97, 3)
 			mix.reaction(.91)
+		if a.state == "Down" and a.fall and a.fall.footfall >= 0:
+			var j = a.fall.footfall
+			var first = j == a.fall.first_boot
+			emit(mix.variant("step"), a.feet[j], -17. if first else -20., mass * (.89 if first else 1.))
+			foot_at[i] = sim.clock + .16
 		if a.down < .1:
 			landed[i] = false
 		if (

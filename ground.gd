@@ -172,7 +172,10 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 		else:
 			second = body
 		var down = 1. - smoothstep(.25, .74, chest.y)
-		band(hips, chest, (.76 - .36 * down) * scale1, .34 + .39 * down)
+		# Keep a compact shadow under the seat until the legs lift it,
+		# even when the shoulders have already tilted upright.
+		var seated = 1. - smoothstep(.23, .7, hips.y / scale1)
+		band(hips, chest, (.76 - .36 * down) * scale1, .34 + .39 * maxf(down, seated * .78))
 		band(chest, skull, .31 * scale1, .58 * down, .22)
 		cast(hips, chest, .31 * scale1)
 		cast(chest, skull, .228 * scale1)
@@ -190,6 +193,12 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 				var load = 1. - smoothstep(.19, .58, shoulder.y / scale1)
 				var reach = 1. - smoothstep(.23, .56, elbow.y / scale1)
 				band(shoulder, shoulder.lerp(elbow, reach), .235 * scale1, load * .63 * down, .26)
+			# In Eco the key-light blockers are disabled. Use the
+			# wrist joint directly for the small loaded glove shadow.
+			if eco and limb[2].visible and seated > 0.:
+				var contact = limb[2].global_position
+				var close = 1. - smoothstep(.17, .38, contact.y / scale1)
+				band(contact, contact, .188 * scale1, .73 * close * seated, .34)
 			if limb[0].visible and !eco:
 				var wrist = limb[2].global_position
 				cast(limb[0].global_position, elbow, .155 * scale1)
@@ -197,8 +206,9 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 				if limb[2].visible:
 					var sphere = body[side + 2]
 					var hand = Vector3(sphere.x, sphere.y, sphere.z)
-					var low = 1. - smoothstep(.15, .46, hand.y)
-					band(wrist, hand, .19 * scale1, .67 * low, .29)
+					var low = 1. - smoothstep(.17, .46, hand.y / scale1)
+					var radius = [.166, .157, .194, .146][bot.parts[4]]
+					band(wrist, hand, (radius + .066 * (1. - low)) * scale1, .8 * low, .43 * low)
 					if low > .01:
 						var shell = SHELL[bot.parts[4]].lerp(color, .45)
 						band(mirror(hand), mirror(elbow), .173 * scale1, .24 * low, .09, shell)

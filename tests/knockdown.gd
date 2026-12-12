@@ -27,7 +27,7 @@ func check_arc(kit, lift, hz):
 	var heights = PackedFloat32Array()
 	var land = 0
 	var separated = false
-	for i in hz:
+	for i in (hz * 2):
 		var dt = 1. / hz
 		a.fall.advance(a, dt, true)
 		a.pose = sim.sample(a)
@@ -47,7 +47,7 @@ func check_arc(kit, lift, hz):
 			land += 1
 		if (i + 1) * 30 % hz == 0:
 			heights.append(h)
-	assert(land > 0 and separated and a.down < 1.)
+	assert(land > 0 and separated and a.down == 0.)
 	return heights
 
 
@@ -108,6 +108,106 @@ func check_deck(kit):
 	bot.free()
 
 
+func check_recovery(kit, direction, missing = -1, bare = false):
+	var sim = Bout.new([kit, KITS[0]], 11)
+	sim.transition(sim.fighters[1], "Block", 5.)
+	var a = sim.fighters[0]
+	if missing >= 0:
+		a.parts[5] = 0.
+		a.broken[5] = missing
+	if bare:
+		# A stripped wrist is the only remaining upper contact.
+		a.broken[3] = missing
+		a.broken[4] = 1 - missing
+		a.parts[3] = 0.
+		a.parts[4] = 0.
+	var change = Vector3(-1.65, .19, direction * .88)
+	a.vel = change.slide(Vector3.UP)
+	a.fall = Bout.Knockdown.new(a, a.vol[0][0], a.mass * change, 1.52, DT)
+	sim.transition(a, "Down", 1.77)
+	a.stun = 1.746
+	var bot = Chassis.new().build(kit, 0)
+	root.add_child(bot)
+	bot.damage(a.parts, a.broken)
+	var post = a.fall.post
+	var last = []
+	var planted = Vector3.ZERO
+	var steps = []
+	for tick in 103:
+		var previous = a.pose
+		sim.tick(DT)
+		if !a.fall.rising:
+			continue
+		var t = a.fall.rise_time
+		var first = a.fall.first_boot
+		assert(first != missing)
+		if a.fall.footfall >= 0:
+			steps.append(a.fall.footfall)
+		if t <= .31:
+			var glove = a.vol[0][7 + post * 9].slide(Vector3.UP)
+			if planted == Vector3.ZERO:
+				planted = glove
+			assert(planted.distance_to(glove) < .008)
+			var next = sim.frame()[0]
+			if last:
+				var pos = last[0].lerp(next[0], .5)
+				var yaw = lerp_angle(last[1], next[1], .5)
+				var k = post * 8
+				var pose = last[2].duplicate()
+				Bout.Rig.mix_pose(pose, next[2], .5)
+				var tip = pose[k + 2]
+				if !bare:
+					tip += Basis.from_euler(pose[k + 3]).z * .063
+				var world = pos + Basis(Vector3.UP, yaw) * tip * a.height
+				assert(world.slide(Vector3.UP).distance_to(planted) < .008)
+			last = next
+		if t > .34 and t < .86:
+			var boot = a.pos + Basis(Vector3.UP, a.yaw) * a.pose[first * 8 + 6] * a.height
+			assert(boot.distance_to(a.feet[first]) < .001)
+		for j in 2:
+			var k = j * 8
+			assert(previous[k + 5].distance_to(a.pose[k + 5]) < .22)
+			assert(previous[k + 1].distance_to(a.pose[k + 1]) < .22)
+			var length = .595 * Bout.Spec.leg_scale[kit[5]]
+			assert(absf(a.pose[k + 4].distance_to(a.pose[k + 5]) - length) < .003)
+		if tick % 4 == 0:
+			bot.position = a.pos
+			bot.rotation.y = a.yaw
+			bot.pose(a.pose, sim.clock)
+			# Check rendered surfaces on either side of the handoff.
+			var hand_y = minimum_y(bot.limbs[post][1 if bare else 2])
+			var sole_y = minimum_y(bot.limbs[first][5])
+			assert(minf(hand_y, sole_y) < .029 and minf(hand_y, sole_y) > -.02)
+		# Simulate a small shove and turn during the push. The replay
+		# samples and the next live sample must keep the planted wrist.
+		if t > .14 and t < .17:
+			a.pos.x += .008
+			a.yaw += .004
+	assert(a.down == 0. and planted != Vector3.ZERO)
+	assert(steps == ([0, 1] if missing < 0 else [1 - missing]))
+	bot.free()
+
+
+func check_finish():
+	# A KO stays down. A points decision during the rise must not
+	# teleport a fighter back to the reclining pose.
+	for knockout in [true, false]:
+		var sim = Bout.new([KITS[2], KITS[3]], 30)
+		var a = sim.fighters[0]
+		sim.transition(sim.fighters[1], "Block", 5.)
+		a.fall = Bout.Knockdown.new(a, a.vol[0][0], Vector3.LEFT * a.mass, 0., DT)
+		sim.transition(a, "Down", 1.77)
+		a.stun = 1.746
+		for tick in 105:
+			if tick == (0 if knockout else 76):
+				sim.result = 1
+			sim.tick(DT)
+			if tick > 74:
+				assert(a.vol[0][0].distance_to(a.prev[0][0]) < .16)
+		assert(a.fall.rising != knockout)
+		assert(a.down == (1. if knockout else 0.))
+
+
 func run():
 	for kit in KITS:
 		for lift in [0., 1.52]:
@@ -118,11 +218,19 @@ func run():
 				for i in reference.size():
 					assert(absf(reference[i] - other[i]) < .0001)
 		check_deck(kit)
+		for direction in [-1, 1]:
+			check_recovery(kit, direction)
+	for lost in 2:
+		check_recovery(KITS[3], 1, lost)
+		check_recovery(KITS[2], -1, lost)
+		for maker in 4:
+			check_recovery(KITS[maker], 1 - 2 * lost, lost, true)
+	check_finish()
 	# A swept helmet on the narrow chassis and a low-slung set of
 	# legs under the full wing assembly both need additional clearance.
 	check_deck([1, 3, 0, 3, 0, 1])
 	check_deck([3, 1, 3, 2, 3, 3])
 	check_bout()
 	print("Peak head ", max_head, " knee ", max_knee, " lowest resting vertex ", low)
-	print("PASS gravity, independent heel contact, interrupted strike, articulated reach and deck clearance")
+	print("PASS gravity, independent heel contact, interrupted strike, articulated reach, planted recovery and deck clearance")
 	quit()

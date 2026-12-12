@@ -96,7 +96,7 @@ func test():
 	await create_timer(.2).timeout
 	assert(AudioServer.bus_count == bus_count)
 	print(
-		"PASS 80 cues, loops, pool priority, mute, pause, voice isolation, single landing, hit layers and replay"
+		"PASS 80 cues, loops, pool priority, mute, pause, voice isolation, single landing, recovery steps, hit layers and replay"
 	)
 	quit()
 
@@ -141,4 +141,21 @@ func throw_replay(game):
 	bout.accumulator = 0.
 	bout.update(1. / 120.)
 	assert(bout.render_time == resume and bout.referee.transform == ref)
+	# After replay, the bracing foot and trailing foot each strike once
+	# on the very frame that the boot seats on the canvas.
+	var defender = bout.sim.fighters[1]
+	var heard = []
+	for i in 75:
+		bout.update(1. / 60.)
+		var j = defender.fall.footfall
+		var frame = bout.history.back()
+		if frame[2]:
+			for cue in frame[2]:
+				if cue[0].begins_with("step") and cue[1].distance_to(defender.pos) < .8:
+					assert(j >= 0 and cue[1].is_equal_approx(defender.feet[j]))
+					assert(cue[4] > 0)
+					heard.append(j)
+		if defender.down == 0.:
+			break
+	assert(heard == [0, 1])
 	return grip >= 0 and landing > grip and landing < bout.highlight.size() - 1

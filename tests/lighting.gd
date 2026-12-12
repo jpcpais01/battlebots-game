@@ -83,9 +83,13 @@ func run():
 	deck.redraw(cam, bots)
 	assert(deck.used == full)
 	deck.redraw(cam, bots, false, true)
-	assert(deck.used == 32)
+	# A seated fighter retains both wrist contacts in Eco.
+	assert(deck.used == 36)
+	right.damage([1, 1, 1, 1, 0, 1], [-1, -1, -1, -1, 1, -1])
+	deck.redraw(cam, bots, false, true)
+	assert(deck.used == 35)
 	right.visible = false
 	deck.redraw(cam, bots, false, true)
-	assert(deck.used == 16)
+	assert(deck.used == 18)
 	print("PASS contact batch capacity, loss and restoration, Eco and hidden fighters")
 	quit()

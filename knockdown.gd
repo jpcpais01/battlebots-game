@@ -4,6 +4,7 @@ extends RefCounted
 const Rig = preload("res://rig.gd")
 const Spec = preload("res://spec.gd")
 const G := 9.81
+const STANDING := 1.69
 const Y := Vector3.UP
 const X := Vector3.RIGHT
 
@@ -16,6 +17,12 @@ var speed: float
 var pitch_rate: float
 var impact_speed: float
 var wake: float
+var rising := false
+var base: Vector3
+var facing: float
+var rise_time := 0.
+var first_boot: int
+var footfall := -1
 var skid: float
 var head_offset: Vector3
 var post: int
@@ -99,9 +106,33 @@ func advance(a, dt: float, recover: bool):
 	if thrown:
 		a.air = .5 * G * t * maxf(0., a.fall_span - t)
 		a.vy = G * (.5 * a.fall_span - t) if t < a.fall_span else 0.
-	if t >= wake and recover:
-		a.down = 1. - smoothstep(wake, 1.69, t)
+	footfall = -1
+	if t >= wake and (recover or rising):
+		if !rising:
+			# Freeze the floor under the resting pose. A shove during the
+			# recovery should move the chassis relative to the contacts.
+			rising = true
+			base = a.pos
+			facing = a.yaw
+			first_boot = 1 if a.broken[5] == 0 else 0
+		var last := rise_time
+		rise_time = minf(1., (t - wake) / (STANDING - wake))
+		if last < Rig.FRONT_SET and rise_time >= Rig.FRONT_SET:
+			footfall = first_boot
+		elif last < Rig.REAR_SET and rise_time >= Rig.REAR_SET and a.broken[5] < 0:
+			footfall = 1 - first_boot
+		a.down = 1. - smoothstep(0., 1., rise_time)
 		a.balance = maxf(a.balance, .67)
+
+
+func recovery(a, p, inv):
+	p.rise_time = rise_time
+	p.load_mass = clampf(a.mass / 135., .76, 1.28)
+	p.first_boot = first_boot
+	p.rest_pose = rest
+	p.post = post
+	p.bare = a.broken[4] == post
+	p.floor_pose = Transform3D(Basis(Y, facing - a.yaw), inv * (base - a.pos) / a.height)
 
 
 func sample(a):

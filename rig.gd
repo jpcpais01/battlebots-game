@@ -8,6 +8,9 @@ const Z = Vector3.BACK
 const X = Vector3.RIGHT
 const LIFT_START = .68
 const CHAIN_AT = .862
+# The stance and the footfall track use the same normalized contact times.
+const FRONT_SET := .334
+const REAR_SET := .765
 
 
 static func joint(a: Vector3, b: Vector3, hint: Vector3, len: float) -> Vector3:
@@ -46,6 +49,9 @@ static func plant(a, dt, kicking = false):
 		stance = Vector3(.186, 0, 0)
 	var center = a.pos + Y * (.125 * a.height)
 	var spread = rot * stance * a.height
+	if a.down > .05 and a.fall and a.fall.rising:
+		# The last stance chosen before the push is now planted.
+		return
 	if a.feet.is_empty() or a.down > .05 or a.air > 0:
 		a.feet = [center - spread, center + spread]
 		a.foot_yaw = [a.yaw - .255, a.yaw + .255]
@@ -262,6 +268,73 @@ static func seat_wrist(elbow: Vector3, hand: Vector3, pose: Vector3, flex: float
 	return (Basis(swing) * mount).get_euler()
 
 
+# Vertical support of the knuckle housing in its current orientation.
+# Use the authored cylindrical rims, shell widths and swept rails without
+# walking the rendered triangle buffers on the simulation thread.
+static func glove_depth(maker: int, up: Vector3) -> float:
+	var z := -up.z
+	var radial := sqrt(maxf(0., 1. - z * z))
+	var lateral := absf(up.x) + absf(up.y)
+	match maker:
+		0:
+			var rim := .153 * radial + maxf(.036 * z, .129 * z)
+			return maxf(rim, .066 * lateral + .054 * radial + .21 * z)
+		1:
+			var shell := .157 * Vector2(up.x * .726, z).length() + .036 * z + .042 * up.y
+			return maxf(shell, maxf(.123 * radial + .123 * z, .067 * radial + .194 * z))
+		2:
+			var back := .142 * lateral + .123 * absf(z) + .014 * z
+			return maxf(back, .149 * lateral + .209 * z)
+	var rail := maxf(-up.x, .5 * up.x + .866 * absf(up.y))
+	return maxf(.125 * rail + .1 * z + .045, .084 * rail + .235 * z + .013)
+
+
+# If the only surviving arm has lost its fist, post on the cuff.
+# The projecting rails on the long forearm clear the floor as it tilts.
+static func cuff_depth(arm: int, axis: Vector3, side: int) -> float:
+	match arm:
+		1:
+			# The swept fin can touch before the exposed Kite socket.
+			# Use the same forearm basis and length as Chassis.link().
+			var x := X.slide(axis).normalized()
+			var z := x.cross(axis)
+			var center := .187 * z.y - .054 * x.y * side - .35 * axis.y * .998 * Spec.arm_scale[1]
+			var rim := Vector2(.077 * x.y, .131 * z.y).length()
+			return maxf(.038, center + rim + .004)
+		2:
+			return .112
+		3:
+			return clampf(.099 - .121 * axis.y, .041, .088)
+	return .086
+
+
+static func posted_hand(p, kit, j, shoulder, goal, pole, length, wrist, elbow):
+	var progress = p.rise_time
+	var rest = p.rest_pose
+	var tip = 0. if p.bare else .063
+	var point = p.floor_pose * (rest[8 * j + 2] + Basis.from_euler(rest[8 * j + 3]).z * tip)
+	var weight = smoothstep(0., .095, progress) * (1. - smoothstep(.337, .47, progress))
+	var hand = goal
+	var bearing = seat_wrist(elbow, hand, wrist, .34)
+	# Pivot the wrist about the contact while the shoulder rises.
+	for i in 2:
+		var basis = Basis.from_euler(bearing)
+		var contact = point - basis.z * tip
+		if p.bare:
+			contact.y = cuff_depth(kit[3], (elbow - hand).normalized(), 2 * j - 1)
+		else:
+			contact.y = glove_depth(kit[4], basis.transposed().y) + .003
+		var target = goal.lerp(contact, weight)
+		# On release, rotation of the knuckles can overtake the
+		# lifting forearm. Do not drive the rim back into the mat.
+		if progress > FRONT_SET:
+			target.y = maxf(target.y, contact.y)
+		hand = shoulder + (target - shoulder).limit_length(length * 1.994)
+		elbow = joint(shoulder, hand, pole, length)
+		bearing = seat_wrist(elbow, hand, wrist, .34)
+	return [elbow, hand, bearing]
+
+
 static func solve(kit, p, time):
 	var idle = p.is_empty()
 	var body = kit[1]
@@ -303,9 +376,21 @@ static func solve(kit, p, time):
 	var transfer = p.get("transfer", V)
 	var action = p.get("move", "")
 	var ram = p.get("ram", 0.)
-	var recovery = p.get("get_up", 0.)
 	var spill = p.get("fall_side", 0.) * down
-	var rise = sin(PI * recovery)
+	var rise = sin(PI * down) if down > 0. and down < 1. else 0.
+	var progress = p.get("rise_time", 0.)
+	var post_side = 2 * p.post - 1 if progress > 0. else 1
+	var weight = 0.
+	var push = 0.
+	var settle = 0.
+	if progress > 0.:
+		weight = smoothstep(0., .33, progress) * (1. - smoothstep(.35, .7, progress))
+		push = smoothstep(.277, .57, progress) * (1. - smoothstep(.61, .95, progress))
+		# The second boot takes the returning weight. Compress the struts
+		# under the load, with the upper body lagging the deceleration.
+		if p.missing < 0 and progress > REAR_SET:
+			var cycle = (progress - REAR_SET) / (1. - REAR_SET)
+			settle = p.load_mass * sin(PI * cycle) ** 2
 	var arm_len = Spec.arm_scale[kit[3]]
 	var leg_len = Spec.leg_scale[kit[5]]
 	var arc = p.get("arc", 0.)
@@ -365,12 +450,23 @@ static func solve(kit, p, time):
 		var seat = maxf([.171, .241, .191, .137][legs], [.147, .16, .186, .13][kit[2]])
 		seat = maxf(seat, [.163, .16, .192, .13][body])
 		pelvis = pelvis.lerp(Vector3(0, seat, -.06), down)
-	pelvis.y -= rise * .174
-	pelvis.z += rise * .128
+	if progress > 0.:
+		# Roll toward the supporting arm, then carry the hips over the
+		# planted boot. Stay low until the other knee can swing through.
+		var stance = p[p.first_boot]
+		var drive = Vector3(stance.x, 0, stance.z * .6).limit_length(.42)
+		pelvis += drive * (.73 * push)
+		pelvis.x += .103 * post_side * weight
+		pelvis.y -= rise * .174 + weight * .074 + settle * .033
+		pelvis.z += rise * .107
+		if p.missing >= 0:
+			# A lone boot sits under the centerline. Keep the hips
+			# behind it until the thigh has cleared the shin.
+			pelvis.z -= weight * .268 + push * .104
 	var hip_angles = Vector3(
 		-down * 1.35 - kick * .35,
 		hip_turn + spin,
-		-limp * .15 * support + side * kick * high * .64
+		-limp * .15 * support + side * kick * high * .64 - post_side * .094 * weight
 	)
 	var hip_basis = Basis.from_euler(hip_angles)
 	# Rotate about the ball of the support boot before solving leg reach.
@@ -421,12 +517,14 @@ static func solve(kit, p, time):
 		- absf(haul) * .36
 		+ p.get("press", 0.) * .19
 		- back_stop * down
-		+ rise * .85
+		+ rise * .85 - weight * .105 + push * .115 + settle * .046
 	)
 	var chest = Transform3D(
 		Basis.from_euler(
 			Vector3(
-				body_pitch, chest_turn, -tilt.x - recoil.x - slip * .34 + side * wind * .13 - kick * side * high * .42
+				body_pitch, chest_turn + post_side * .136 * weight,
+				-tilt.x - recoil.x - slip * .34 + side * wind * .13 - kick * side * high * .42
+				- post_side * .256 * weight
 			)
 		),
 		Vector3(0, .37, 0)
@@ -437,11 +535,11 @@ static func solve(kit, p, time):
 				(
 					(.08 if !idle else [-.065, -.146, .018, .014][kit[0]])
 					+ wave * .022
-					+ block * .24 - tilt.z * .59
+					+ block * .24 - tilt.z * .59 + .17 * weight - push * .116
 					+ recoil.z - recoil.y * .386
 				),
 				-turn * .79 + ([.25, .515, .101, .34][kit[0]] + .084 * sin(time * 1.6) if idle else 0.),
-				slip * .24 - recoil.x * .64 + tilt.x * .54
+				slip * .24 - recoil.x * .64 + tilt.x * .54 + post_side * .19 * weight
 			)
 		),
 		Vector3(0, Spec.neck[body], [.064, .037, .086, .013][body])
@@ -544,24 +642,31 @@ static func solve(kit, p, time):
 			if down > 0.:
 				# One palm catches the fall and posts behind the hip. The
 				# free arm reaches forward as the boots come underneath.
-				var post = j == p.get("post", 1)
+				var post = s == post_side
 				var cushion = [.159, .152, .188, .135][kit[4]]
 				if arms == 1:
 					cushion += [.03, .012, .04, .052][kit[4]]
 				elif arms == 2 and kit[4] == 3:
 					cushion += .023
 				var brace = Vector3(s * .81 - spill * .095, cushion, -.37 + spill * s * .14)
-				if post:
-					brace.z += rise * .24
+				if post and progress > 0.:
+					var release = smoothstep(.326, .927, progress)
+					var anchor = p.floor_pose * p.rest_pose[j * 8 + 2]
+					hand = anchor.lerp(hand, release)
+					# Clear the thigh on the way back to guard.
+					hand += Vector3(.154 * s, -.156, .289) * (4. * release * (1. - release))
 				else:
-					brace += Vector3(-s * .35, 1.12, 1.18) * rise
-				var reach = down
-				if post and recovery > 0.:
-					reach = 1. - smoothstep(.19, .8, recovery)
-				hand = hand.lerp(brace, reach)
-				if post:
-					# Sweep in front of the shoulder instead of through it.
-					hand += Vector3(-.103 * s, -.17, .27) * (4. * reach * (1. - reach))
+					# Raise the free hand before sweeping across the knee.
+					brace += Vector3(-s * .31, 1.12, 1.12) * rise
+					brace += Vector3(.118 * s, .21, -.58) * weight
+					if p.get("missing", -1) >= 0:
+						brace.z -= .116 * weight
+					hand = hand.lerp(brace, down)
+					# Taper extension before the free elbow locks straight.
+					var extra = hand.distance_to(shoulder) - length1 * 1.81
+					if extra > 0. and progress > 0.:
+						var soften = extra * extra / (extra + length1 * .18)
+						hand = hand.move_toward(shoulder, soften * weight)
 			if j == p.get("salute_side", 1):
 				hand = hand.lerp(Vector3(s * .68, 1.29, -.96), rest)
 			if punching:
@@ -598,9 +703,18 @@ static func solve(kit, p, time):
 				var spread = .48 if arms == 1 else -.09
 				pole = pole.lerp(Vector3(s, spread, -.62), down)
 				pole += Vector3(.71 * s, .16, .46) * rise
+				if s == post_side:
+					# Clear the shoulder as the loaded elbow folds back.
+					pole = pole.lerp(Vector3(.42 * s, -.35, -1.), push)
 			elbow = joint(shoulder, hand, pole, length1)
 			var flex = .34 - extension * .21
-			wrist = seat_wrist(elbow, hand, wrist, flex)
+			if progress > 0. and progress < .47 and s == post_side:
+				var seated = posted_hand(p, kit, j, shoulder, hand, pole, length1, wrist, elbow)
+				elbow = seated[0]
+				hand = seated[1]
+				wrist = seated[2]
+			else:
+				wrist = seat_wrist(elbow, hand, wrist, flex)
 			if s == side and p.has("stop_plane"):
 				# The aligned wrist changes the tip of an extended piston.
 				# Resolve the contact with that axis before recording the pose.
@@ -648,21 +762,33 @@ static func solve(kit, p, time):
 			)
 		var bend = Vector3(.273 * s, 0, 1)
 		if down > 0.:
-			# Set the forward boot first. Keep the rear heel in front
-			# until the pelvis has risen enough to clear the folded shin.
-			var rear = s > 0
-			var fold_leg = smoothstep(.24 if rear else .05, .86 if rear else .53, recovery)
-			var leg_extension = 1. - fold_leg
-			var gather = sin(PI * fold_leg)
-			var contact = [.187, .19, .211, .188][legs]
-			var reach = 1.19 * leg_len - [.157, .188, .128, .128][legs]
-			var heel = Vector3(.324 * s - spill * .076, contact, reach)
-			heel.z -= maxf(0., s * spill) * .135
-			foot = foot.lerp(heel, leg_extension) + Vector3(.135 * s, .098, 0) * gather
-			ankle.x -= leg_extension * .78
-			ankle.y += leg_extension * (.19 * s - spill * .21)
+			if progress > 0.:
+				# A missing front boot cannot take weight. Gather the
+				# remaining foot first and plant it before releasing the arm.
+				var rear = j != p.first_boot
+				var fold_leg = smoothstep(.379 if rear else .015, REAR_SET if rear else FRONT_SET, progress)
+				var gather = sin(PI * fold_leg)
+				var heel = p.floor_pose * p.rest_pose[6 + j * 8]
+				var start_angle = p.rest_pose[7 + j * 8]
+				start_angle.y += p.floor_pose.basis.get_euler().y
+				ankle = start_angle.lerp(ankle, fold_leg)
+				foot = heel.lerp(foot, fold_leg) + Vector3(.127 * s, .079, 0) * gather
+				# A forward pole can line up with the shin and flip
+				# the knee inside out while the pelvis is still low.
+				# Fold up and out, then point forward under load.
+				var tucked = Vector3(s * .43, .86, .06)
+				var rest_hint = bend + Y * .67
+				var folding = rest_hint.lerp(tucked, smoothstep(0., .32, fold_leg))
+				bend = folding.lerp(bend, smoothstep(.025, .43, hip.y - foot.y))
+			else:
+				var contact = [.187, .19, .211, .188][legs]
+				var reach = 1.19 * leg_len - [.157, .188, .128, .128][legs]
+				foot = Vector3(.324 * s - spill * .076, contact, reach)
+				foot.z -= maxf(0., s * spill) * .135
+				ankle.x -= .78
+				ankle.y += .19 * s - spill * .21
+				bend.y = .67
 			foot = hip + (foot - hip).limit_length(1.188 * leg_len)
-			bend += Vector3(s * .32 * gather, .67 * leg_extension, 0)
 		foot.y = maxf(.125, foot.y)
 		if chamber > 0. and s == side:
 			# Carry the knee pole around the thigh instead of projecting a

@@ -439,7 +439,7 @@ func aim_at(a, b):
 
 
 func sample(a, dt = 0.):
-	if a.down > 0. and (a.down_time <= a.fall.wake or result >= 0):
+	if a.down > 0. and !a.fall.rising:
 		return a.fall.sample(a)
 	var inv = Basis(Y, -a.yaw)
 	var p = {
@@ -459,10 +459,10 @@ func sample(a, dt = 0.):
 		"lean": inv * a.lean,
 		"lag": inv * a.lag,
 		"missing": a.broken[5],
-		"get_up": 1. - a.down if a.down > 0. else 0.,
-		"post": a.fall.post if a.down > 0. else -1,
 		"fall_side": a.fall_side
 	}
+	if a.down > 0.:
+		a.fall.recovery(a, p, inv)
 	for j in 2:
 		p[j] = inv * (a.feet[j] - a.pos) / a.height
 		p[2 + j] = Vector3(a.roll if j == a.step else 0., angle_difference(a.yaw, a.foot_yaw[j]), 0.)
