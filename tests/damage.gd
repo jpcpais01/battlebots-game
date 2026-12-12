@@ -28,7 +28,65 @@ func hit(volume, hp, t, velocity = Vector3(-6, 0, 0), power = 19.):
 	return b.wear.events.back()
 
 
+func check_floor():
+	var Part = preload("res://floor_part.gd")
+	var box = AABB(Vector3(-.14, 0, -.14), Vector3(.28, .22, .28))
+	var bounds = [[Transform3D.IDENTITY, box]]
+	var fast = Part.new(bounds, Transform3D.IDENTITY, 6.)
+	var heavy = Part.new(bounds, Transform3D.IDENTITY, 18.)
+	for body in [fast, heavy]:
+		body.touch(Vector3(-.45, .5, 0), Vector3(.45, .5, 0), .1)
+		assert(body.velocity == Vector3.ZERO)
+		# Both endpoints clear the shell, but the swept boot crosses it.
+		body.touch(Vector3(-.45, .12, .07), Vector3(.45, .12, .07), .1)
+		assert(body.velocity.x > 0. and absf(body.spin) > .1)
+	assert(fast.velocity.length() > heavy.velocity.length())
+	var rim = Part.new(bounds, Transform3D(Basis.IDENTITY, Vector3(4.64, 0, 0)), 6.)
+	rim.touch(Vector3(4.4, .11, 0), Vector3(4.5, .11, 0), .1)
+	var empty = PackedVector4Array()
+	for i in 120:
+		rim.advance(i / 60., empty, empty)
+		assert(rim.center.x + rim.offset.x + rim.reach < 4.851)
+	assert(rim.velocity == Vector3.ZERO and rim.offset.x < 0.)
+	print("PASS boot sweeps, overhead clearance, mass, spin and octagon containment")
+
+
+func walk_over(arm, side):
+	var body = arm.body
+	var k = side * 8 + 6
+	var pose = {k: Vector3.ZERO, k + 1: Vector3.ZERO}
+	var walker = {
+		"pose": pose, "height": 1., "air": 0., "yaw": 0., "pos": body.center,
+		"broken": [-1, -1, -1, -1, -1, 1 - side]
+	}
+	# An absent boot must have no contact, even inside the part.
+	var other = (1 - side) * 8 + 6
+	pose[other] = Vector3(0., .127, 0.)
+	pose[other + 1] = Vector3.ZERO
+	for i in 32:
+		pose[k] = Vector3(-1. + .05 * i, 1.8, 0.)
+		b.wear.advance_floor(3. + i / 60., [walker])
+	assert(body.samples.is_empty())
+	for i in 41:
+		pose[k] = Vector3(-1. + .05 * i, .127, 0.)
+		b.wear.advance_floor(3.6 + i / 60., [walker])
+	assert(body.offset.length() > .1)
+	var live = body.offset
+	b.wear.seek(4.22)
+	var after = arm.node.transform
+	assert(after.origin.distance_to(arm.resting.origin) > .05)
+	assert(is_equal_approx(after.origin.y, arm.resting.origin.y))
+	b.wear.seek(3.53)
+	assert(arm.node.transform.is_equal_approx(arm.resting))
+	b.wear.seek(4.22)
+	assert(arm.node.transform.is_equal_approx(after) and live == body.offset)
+	b.wear.coast(6.)
+	assert(body.velocity == Vector3.ZERO and body.spin == 0.)
+	assert(body.samples.size() <= body.HISTORY)
+
+
 func run():
+	check_floor()
 	game.set_process(false)
 	game.audio.enabled = false
 	for maker in 4:
@@ -84,13 +142,20 @@ func run():
 		var flight = arm.node.transform
 		b.wear.seek(3.)
 		var resting = arm.node.transform
-		assert(is_equal_approx(resting.origin.y, b.wear.clearance(arm.bounds, resting.basis)))
+		var low = INF
+		for bone in arm.node.get_children():
+			for mesh in bone.get_children():
+				if mesh is MeshInstance3D and mesh.visible:
+					for point in mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+						low = minf(low, mesh.to_global(point).y)
+		assert(absf(low - .005) < .001)
 		var link = arm.node.get_child(-1).position - arm.node.get_child(0).position
 		assert(absf((resting.basis * link).y) < .001)
 		b.wear.seek(.72)
 		assert(arm.node.transform.is_equal_approx(flight))
 		b.wear.seek(4.)
 		assert(arm.node.transform.is_equal_approx(resting))
+		walk_over(arm, maker % 2)
 		b.wear.seek(.51)
 		for index in [0, 1, 2, 7, 9]:
 			var e = hit(index, 0., b.sim.clock + .01)
@@ -100,5 +165,5 @@ func run():
 		assert(b.impacts.hot == 0 and b.impacts.cool == 0)
 		assert(b.wear.cursor == 9)
 		await process_frame
-	print("PASS damage tracking, all six slots on four kits, replay rewind, bounded sparks, steam and debris")
+	print("PASS grounded arm contacts, damage tracking, all six slots on four kits, replay rewind, bounded sparks, steam and debris")
 	quit()

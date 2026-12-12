@@ -268,7 +268,19 @@ func test():
 		if b.exiting > 1.65:
 			break
 	assert(b.stretch and !b.referee.visible and game.cam.transform == eye)
-	assert(game.lighting.used > 0 and game.lighting.used <= 6)
+	# Loose parts remain on the floor when the carrier rises. Verify the
+	# original carrier budget separately from their cast/contact shadows.
+	var total = game.lighting.used
+	game.lighting.redraw(game.cam, b.bots, false, false, null, staged.illumination, b.stretch)
+	var hull = game.lighting.used
+	assert(hull > 0 and hull <= 6)
+	var links = 0
+	for item in b.wear.debris:
+		if item.node.visible:
+			links += item.body.patches.size()
+	assert(total >= hull + links and total <= hull + 2 * links)
+	game.lighting.redraw(game.cam, b.bots, false, false, null, staged.illumination, b.stretch, b.wear.debris)
+	assert(game.lighting.used == total)
 	var carried = b.stretch.global_transform
 	var elapsed = b.exiting
 	await snap("carry")

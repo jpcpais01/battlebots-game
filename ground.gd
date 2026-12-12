@@ -36,8 +36,8 @@ func _init():
 	multimesh.use_custom_data = true
 	multimesh.use_colors = true
 	multimesh.mesh = QuadMesh.new()
-	# At most 4 body + 13 per side for each bot, plus one referee.
-	multimesh.instance_count = 64
+	# Two bots and the referee need 61 slots. Reserve the rest for loose links.
+	multimesh.instance_count = 104
 	multimesh.visible_instance_count = 0
 	material_override = ShaderMaterial.new()
 	material_override.shader = preload("res://ground.gdshader")
@@ -179,7 +179,26 @@ func carrier_shadow(deck, eco):
 				band(foot, mirror(foot), .39 * size, gain, .015, Color("4fdafb"))
 
 
-func redraw(cam, actors, showroom = false, eco = false, referee = null, room = null, carrier = null):
+# Follow the displayed piece through flight, floor contact and replay.
+# Reuse the collision footprint in the same transparent batch as the boots.
+func loose_shadows(debris, eco):
+	for item in debris:
+		if !item.node.visible:
+			continue
+		var frame: Transform3D = item.node.global_transform
+		for patch in item.body.patches:
+			if used + 2 > multimesh.instance_count:
+				return
+			var a: Vector3 = frame * patch[0]
+			var b: Vector3 = frame * patch[1]
+			var r: float = patch[2]
+			var low := 1. - smoothstep(r, r + .31, minf(a.y, b.y))
+			if !eco:
+				cast(a, b, r)
+			band(a, b, r * 1.35, .76 * low, .32)
+
+
+func redraw(cam, actors, showroom = false, eco = false, referee = null, room = null, carrier = null, debris = []):
 	slope = KEY
 	density = 1.
 	spread = .102
@@ -276,6 +295,7 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 	if referee and referee.visible:
 		var p = referee.position
 		band(p - Vector3.RIGHT * .12, p + Vector3.RIGHT * .12, .25 + p.y * .084, .16, .08)
+	loose_shadows(debris, eco)
 	multimesh.visible_instance_count = used
 	lamps.multimesh.visible_instance_count = count
 

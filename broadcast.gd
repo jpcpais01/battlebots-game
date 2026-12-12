@@ -503,6 +503,7 @@ func update(dt):
 			sim.tick(1. / 60)
 			for event in sim.events:
 				react(event)
+			wear.advance_floor(sim.clock, sim.fighters, foley)
 			foley.motion(sim)
 			var key = sim.frame()
 			var drone = referee.advance(sim, HEIGHTS[style])
@@ -551,5 +552,6 @@ func update(dt):
 		if !tracked_camera:
 			referee.escort(exiting, bots[1 - sim.result], cam)
 		render_time = sim.clock + exiting
+		wear.coast(render_time)
 		wear.seek(render_time)
 	impacts.render(wear, render_time, cam, sound)

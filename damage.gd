@@ -2,6 +2,7 @@ extends RefCounted
 # Per-bout journal of mesh-local wounds. The replay cursor can restore the
 # exact surface and detached parts that were present on a particular tick.
 const Forge = preload("res://forge.gd")
+const FloorPart = preload("res://floor_part.gd")
 const Y = Vector3.UP
 const Z = Vector3.BACK
 var events = []
@@ -10,6 +11,8 @@ var cursor = 0
 var triangles = {}
 var random = RandomNumberGenerator.new()
 var debris = []
+var last_boots := PackedVector4Array()
+var floor_time := 0.
 
 
 func _init():
@@ -184,6 +187,7 @@ func detach(world, bot, zone, side, when, contact, carried, outward, impulse):
 		group.global_position += bot.chest.global_basis * Vector3(0, .35, .08)
 	group.visible = false
 	var bounds = []
+	var meshes_at_rest = []
 	for part in pieces:
 		if !part.visible:
 			continue
@@ -195,6 +199,7 @@ func detach(world, bot, zone, side, when, contact, carried, outward, impulse):
 			if item is MeshInstance3D and item.visible:
 				var local = item.transform if item == copy else copy.transform * item.transform
 				bounds.append([local, item.get_aabb()])
+				meshes_at_rest.append(item.mesh)
 	# Linear momentum follows the struck link. An off-center blow
 	# contributes angular momentum about the loose assembly's center.
 	var mass = [8., 21., 0., 18., 6., 14.][zone]
@@ -241,11 +246,71 @@ func detach(world, bot, zone, side, when, contact, carried, outward, impulse):
 				rest = test
 				height = h
 		roll = (flat - up.slide(Y)) * link.length() * .42
+	# Match the end of the analytic bounce exactly, including the lateral
+	# roll and arena clamp. Floor simulation is independent of render seeks.
+	var landing_pos = start.origin + speed.slide(Y) * (flight + .245 * bounce) + roll
+	# A tilted mesh can sit centimetres above its lowest bounding-box
+	# corner. Measure its actual vertical span once in the resting pose.
+	var low := INF
+	var tops := PackedFloat32Array()
+	for i in bounds.size():
+		var frame: Transform3D = Transform3D(rest, Vector3.ZERO) * bounds[i][0]
+		var vertices: PackedVector3Array = frame * meshes_at_rest[i].surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var high := -INF
+		for point in vertices:
+			low = minf(low, point.y)
+			high = maxf(high, point.y)
+		tops.append(high)
+	if !is_finite(low):
+		group.queue_free()
+		return
+	landing_pos = landing_pos.slide(Y).limit_length(4.29) + Y * (.005 - low)
+	var resting = Transform3D(rest, landing_pos)
 	debris.append({
 		"node": group, "start": start, "speed": speed, "when": when, "bounds": bounds,
 		"spin": spin, "rate": rate, "flight": flight, "bounce": bounce,
-		"rest": rest, "roll": roll, "settled": false
+		"rest": rest, "roll": roll, "resting": resting,
+		"ready": when + flight + bounce + .31, "body": FloorPart.new(bounds, resting, mass, tops),
+		"sound": "shell" + str(bot.parts[zone])
 	})
+
+
+# Use the fixed-step joint pose, not the last rendered or replayed pose.
+func advance_floor(t: float, fighters, foley = null):
+	if debris.is_empty():
+		return
+	floor_time = t
+	var boots := PackedVector4Array()
+	for a in fighters:
+		var root := Transform3D(Basis(Y, a.yaw).scaled(Vector3.ONE * a.height), a.pos + Y * a.air)
+		for j in 2:
+			if a.broken[5] == j:
+				boots.append(Vector4.ZERO)
+				boots.append(Vector4.ZERO)
+				continue
+			var foot := root * Transform3D(Basis.from_euler(a.pose[8 * j + 7]), a.pose[8 * j + 6])
+			for z in [-.042, .162]:
+				var p: Vector3 = foot * Vector3(0., -.012, z)
+				boots.append(Vector4(p.x, p.y, p.z, .115 * a.height))
+	if !last_boots.is_empty():
+		for item in debris:
+			if t >= item.ready:
+				var body = item.body
+				var hit = body.advance(t, last_boots, boots)
+				if hit > 0. and foley:
+					foley.emit(item.sound, body.center + body.offset,
+						-23. + minf(8., hit * 2.), 1.33 - body.mass * .021)
+	last_boots = boots
+
+
+func coast(t: float):
+	if debris.is_empty():
+		return
+	while floor_time + FloorPart.DT <= t:
+		floor_time += FloorPart.DT
+		for item in debris:
+			if floor_time >= item.ready:
+				item.body.advance(floor_time, PackedVector4Array(), PackedVector4Array())
 
 
 func record(bot, hit, remaining, broken, when, world):
@@ -368,12 +433,12 @@ func seek(t):
 		var start = item.start
 		var flight = item.flight
 		var span = item.bounce
-		# Sleep settled debris until replay crosses the landing again.
-		var settle = smoothstep(0., .31, age - flight - span)
-		var settled = settle >= 1.
-		if settled and item.settled:
+		if t >= item.ready:
+			var floor_pose = item.body.pose(item.resting, t)
+			if obj.transform != floor_pose:
+				obj.transform = floor_pose
 			continue
-		item.settled = settled
+		var settle = smoothstep(0., .31, age - flight - span)
 		var dt = minf(age, flight)
 		var rebound = clampf(age - flight, 0., span)
 		# Friction slows both slide and spin during the first bounce. The
@@ -386,6 +451,8 @@ func seek(t):
 			basis = basis.slerp(item.rest, settle)
 			pos += item.roll * settle
 		var bottom = clearance(item.bounds, basis)
+		if settle > 0.:
+			bottom = lerpf(bottom, item.resting.origin.y, settle)
 		pos.y = maxf(bottom, pos.y) if age < flight else bottom + 4.905 * rebound * (span - rebound)
 		obj.transform = Transform3D(basis, pos.slide(Y).limit_length(4.29) + Y * pos.y)
 

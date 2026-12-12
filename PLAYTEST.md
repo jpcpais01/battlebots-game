@@ -1,5 +1,13 @@
 # Playtest record
 
+## 0.6.10 — Loose parts on the mat
+
+- After the original bounce and roll, both bots' heel and toe sweeps can push detached parts. Projected mesh bounds give each link its own collision area. Boot height, mass, contact position, friction and the octagon walls determine the slide and spin. Contacts are one-way and do not change fighter balance, damage or AI. Pieces do not collide with each other. Stronger nudges play a quiet shell sound. The replay stores up to 78 pose samples per moving piece.
+- On the first close-up, a detached arm looked airborne. A mesh check across ten seeds found up to 16 cm of space beneath a helmet resting on its bounding box. The resting pose now uses the lowest actual vertex with 5 mm of clearance and measures each mesh's top once. Floor shadows use the existing ground batch in the arena and simulated AR. The AR evacuation test now checks the original carrier budget separately from the additional loose-part shadows.
+- In seed 2 a boot moved a loose lower leg 0.64 m. In seed 6 an arm slid 1.59 m and turned about 133°. The arm matched at all 61 replay times checked at 30, 60 and 120 Hz. Captured both examples with a fixed close-up camera in build/Loose-parts-0.6.10.mp4 (115 frames at 30 fps, silent, 864×486, desktop software rendering).
+- Passed damage, lighting, audio, referee, career, contact, knockdown, framing and simulated AR on disposable profiles. Damage tests cover all four factory arms, missing and raised boots, fast sweeps, mass, spin, fence, rest and replay. Repeated the damage suite against assets extracted from the signed APK.
+- Verified games.battlebots.pit, code 26, BattleAR, 16 KiB alignment, v2/v3 and v4 with the signature file, and the same certificate as 0.6.9. No physical device testing. APK SHA-256 is `0fbd0d2302f766a66ca7e16de0d03728bbfb12527904851c09e01a12074c1715`.
+
 ## 0.6.9 — Impact-driven falls and weight transfer
 
 - In matched arena footage the feet lifted together too early and both arms followed similar paths. The fall now carries joint velocity and uses hit height, off-center impulse and support to drive torso rotation. Angular motion advances at 120 Hz within the simulation. The loaded ankle can hold as the body tips, hands and heels land separately, and friction responds to support and impact. Resting contact accounts for the long Vector back plates. Replay waits for the 0.32 s settling interval. Joint limits and guided recovery still constrain the motion.

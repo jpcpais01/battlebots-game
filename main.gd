@@ -549,8 +549,8 @@ func _process(dt):
 	if garage.visible:
 		lighting.redraw(cam, [hero], true, scale_3d < 1.)
 	elif ar and bout.visible:
-		lighting.redraw(cam, bout.bots, false, scale_3d < 1., null, ar.illumination, bout.stretch)
+		lighting.redraw(cam, bout.bots, false, scale_3d < 1., null, ar.illumination, bout.stretch, bout.wear.debris)
 	elif arena.visible and bout and !paused:
-		lighting.redraw(cam, bout.bots, false, scale_3d < 1., bout.referee, null, bout.stretch)
+		lighting.redraw(cam, bout.bots, false, scale_3d < 1., bout.referee, null, bout.stretch, bout.wear.debris)
 	if redraw:
 		hud.queue_redraw()
