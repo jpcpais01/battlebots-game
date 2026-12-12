@@ -44,8 +44,8 @@ func check_path(kit, move, side):
 		assert((drive[limb].x - back[limb].x) * side > .23, move)
 	if move == "Uppercut":
 		assert(back[limb].y > drive[limb].y + .26)
-	# A short interception and a full extension must both be able to
-	# hand off to the next attack at the earliest legal transition.
+	# Both short interceptions and full extensions should settle back
+	# into guard if the fighter opts out of an early combination.
 	for stop in [.28, 1.]:
 		a.connected = true
 		a.strike_stop = stop

@@ -130,7 +130,8 @@ static func smoother(x: float) -> float:
 	return x * x * x * (10. + x * (6. * x - 15.))
 
 
-# Return to guard before the earliest legal follow-up on contact.
+# End of an uninterrupted return. Ordinary punches can pass the
+# remaining motion into a new preparation before this point.
 static func reset_time(a):
 	return a.duration * CHAIN_AT if a.connected else a.duration - .018
 

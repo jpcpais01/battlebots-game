@@ -243,6 +243,10 @@ func arena():
 			for s in [-1, 1]:
 				b.ribbon(Vector3(2 * s, j * .1, 0), Vector3((2 - 1.92 + j * .1) * s, 1.92, 0), .005, "243240")
 		fence.append(b.finish(self, links))
+		# Batch the fixtures with the removable fence section. On high
+		# tracking shots these lamps can pass directly in front of the lens.
+		var barrier = Forge.new()
+		barrier.trans = b.trans
 		var beam = Forge.new()
 		beam.trans = b.trans
 		for x in [-1.43, 1.43]:
@@ -259,18 +263,16 @@ func arena():
 				beam.st.set_uv(Vector2(idx % 2, idx / 2))
 				beam.st.set_normal(Vector3.UP)
 				beam.st.add_vertex(beam.trans * vertex)
-			f.box(loc, Vector3(.391, .214, .421), "223449", .053)
-			f.box(
+			barrier.box(loc, Vector3(.391, .214, .421), "223449", .053)
+			barrier.box(
 				loc + Vector3(0, -.11, -.108), Vector3(.314, .125, .274), "a1e5ff", 0, Vector3.ZERO, 1, true
 			)
 			mist(fence[-1], b.trans * loc, "60c3ffa1", 2.4, 1.49)
 		for x in [-1.52, 1.52]:
 			for cell in range(5):
 				var lamp = Vector3(x + (cell - 2) * .103, 2.76, 1.86)
-				f.box(lamp, Vector3(.069, .049, .169), "caf0ff", 0, Vector3.ZERO, 1, true)
+				barrier.box(lamp, Vector3(.069, .049, .169), "caf0ff", 0, Vector3.ZERO, 1, true)
 		beam.finish(fence[-1], haze_mat)
-		var barrier = Forge.new()
-		barrier.trans = b.trans
 		f.trans = b.trans
 		barrier.box(Vector3(0, .081, 0), Vector3(4.01, .16, .13), "101622", 0, Vector3.ZERO, 1, true)
 		barrier.box(

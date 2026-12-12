@@ -1,5 +1,27 @@
 # Playtest record
 
+## Motion pass 5 of 5 — Combinations, spacing and replay continuity
+
+- Compared against `bf6c666` on 12 December 2026 in Godot 4.7.2. In Cape Masters (game seed 78, bout seed 0), Kite returned to guard between a hook, jab and cross. Both bots repeatedly closed to the same range. A stagger could leave a combo bonus active. The local `build/Motion-5-combinations.mp4` compares the opening at normal and quarter speed. Outcomes diverge after the first exchange. The full local `build/BattleBots-Motion-5.mp4` includes game audio, replays, Pip and the exit.
+- A balanced fighter can prepare the next move during recovery from a clean ordinary punch. The solved pose carries forward and fades before the new hit window. Changing hands uses the preceding shoulder turn. Kicks still land and powered hands still retract. A stagger or knockdown clears the chain. The AI weighs the opponent’s projected distance and guard, the available hand and affordable moves. It adjusts spacing after short interceptions and misses, takes guarded exits toward the open side and covers the approach against longer arms.
+- Replays choose a camera arc from the closest approach in the highlight. Live tracking limits angular drift continuously, and returning from replay holds the latest pose until another simulation tick. In the first recording, five overhead lights crossed the fighters during a high camera move. The lights now share the existing fence section that hides on the camera side.
+- `tests/combinations.gd` follows seeds 711–734 through the result across four factory sets and two hybrids. Punch links count a jab, cross, hook or uppercut followed directly by another of those moves after the first or second scoring contact. Gaps measure contact to the next preparation. Spacing excludes falls and active grips. Samples change as the same seeds diverge.
+
+| Observation | Pass 4 | Pass 5 |
+| --- | ---: | ---: |
+| Median gap between linked punches at 60 Hz | 18 ticks | 12 ticks |
+| Punch links overlapping the previous return | 0 / 121 | 101 / 114 |
+| Punch links switching hands | 79 / 121 | 96 / 114 |
+| Interruptions retaining a chain | 118 | 0 |
+| Starts below 18 energy | 270 / 1,070 | 99 / 1,088 |
+| Samples within 0.018 units of the 1.598 spacing limit | 9.8% | 6.9% |
+| Samples between 1.96 and 2.4 units apart | 21.9% | 32.5% |
+
+- Contact, defense, footwork, strikes, combinations, grappling, damage, audio, voice, career, factory and referee checks used disposable saves. No unsupported kick in 3,225 samples, no punch overlap or gap over 0.08 in 243 contacts, and no jump over 0.15 units in 304 transitions. Toe drift exceeded 1 mm in 110 of 34,337 samples. The throw replay checked for one landing cue at touchdown and no backward step at 120 Hz.
+- The referee bout matched the fixed-step result, time and part health at 24, 30, 60 and 120 render updates per second. All 16 moves landed in 200 seeded bouts averaging 25.53 seconds with 94–106 wins, 466 counters, 82 clashes and no decisions. In 72 factory bouts Forge, Kite, Bastion and Vector won 27, 11, 15 and 19 respectively.
+- In a separate reach check (seeds 910–945, alternating corners), Kite won 15 of 36 bouts against Vector before this pass. An early version left shorter builds backing into the longer arm’s range and Kite won only six. Covering the approach and measuring exits against both fighters’ reach brought it back to 12. Long reach still gives Vector an advantage. No manufacturer-specific styles or damage adjustments were added.
+- Five interleaved desktop runs of 4,200 simulation ticks per version measured medians of 201 and 187 microseconds per tick, with considerable run-to-run variation. The 960 × 540 llvmpipe octagon measured 124.1 ms median, 152 draw calls and 68,264 primitives. The 40.2-second sample is an offline 720p capture at 30 fps with stereo audio. Verified the previously obscured camera move frame by frame. No physical Android measurements. Close armor overlap and occasional foot drift remain.
+
 ## Motion pass 4 of 5 — Clinches, throws and landings
 
 - Compared against `ee5aca2` on 12 December 2026. In Cape Masters, Forge touched Kite’s glove and Kite immediately took off. Forge’s hands continued rising after Kite fell away. The loser could also finish rotating well above the mat. The local silent clip `build/Motion-4-grappling.mp4` shows bout seeds 48 (throw), 25 (clinch and reversal) and 22 (hook knockdown and recovery) at normal and quarter speed. Exchanges diverge after the first catch.

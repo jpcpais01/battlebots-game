@@ -28,6 +28,7 @@ var banner = 0.
 var highlight = []
 var history = []
 var slow = -1.
+var replay_width = 0.
 var replay_cooldown = 5.
 var replay_delay = -1.
 var stretch
@@ -136,7 +137,10 @@ func camera(dt):
 	if delay > 0:
 		angle = heading + .35 * delay
 	elif slow >= 0:
-		angle = heading - .61 + .25 * slow / 60.
+		# Stay nearly side-on for a tie-up. Choose one arc for the
+		# whole highlight so a sudden change of range cannot whip the lens.
+		var sweep = smoothstep(0., float(highlight.size()), slow)
+		angle = heading - .24 - .28 * replay_width + .21 * sweep
 	else:
 		cut -= dt
 		if (
@@ -148,14 +152,15 @@ func camera(dt):
 			cut = randf_range(4., 6.)
 			angle = heading + [.27, -.28, .05, .38][style]
 		angle = lerp_angle(angle, heading + [.31, -.23, -.16, .22][style], minf(1., dt * 2.7))
-		if abs(angle_difference(angle, heading)) > .66:
-			angle = heading
+		# Constrain the drift continuously when the fighters pivot past
+		# the camera. Snapping straight to the new heading hides the turn.
+		angle = heading + clampf(angle_difference(heading, angle), -.66, .66)
 	var dist = diff.length()
 	var radius = maxf(6.09, 4.23 + dist * .86) + delay * .83
 	var h = [1.24, 1.91, 3.14, 1.04][style]
 	if slow >= 0:
-		h = 1.43
-		radius = 5.64
+		h = lerpf(1.96, 1.57, replay_width)
+		radius = 5.87
 	if exiting > 0:
 		mid = bots[1 - sim.result].position
 		radius = 5.42
@@ -284,6 +289,12 @@ func update(dt):
 				replay_delay -= 1. / 60
 				if replay_delay < 0:
 					highlight = history.duplicate()
+					var closest = INF
+					for sample in highlight:
+						var poses_at_tick = sample[0]
+						var gap = poses_at_tick[0][0].distance_squared_to(poses_at_tick[1][0])
+						closest = minf(closest, gap)
+					replay_width = smoothstep(1.10, 1.94, sqrt(closest))
 					slow = 0.
 					sound.replay = true
 					sound.play("replay", -9., 1., 0., 3)
@@ -291,7 +302,9 @@ func update(dt):
 					break
 		if slow >= 0:
 			show_frame(highlight[0], highlight[0], 0.)
-		elif history.size() > 1:
+		elif history.size() > 1 and sim.clock > render_time:
+			# Replay ends on the last complete pose. At high refresh rates
+			# hold it until the next tick instead of blending backward.
 			show_frame(history[-2], history[-1], accumulator * 60.)
 		elif history:
 			show_frame(history.back(), history.back(), 0.)

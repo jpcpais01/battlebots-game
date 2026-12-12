@@ -132,4 +132,13 @@ func throw_replay(game):
 				assert(bout.highlight[k - 1][0][1][0].y > 0.)
 				assert(frame[0][1][0].y == 0.)
 				landing = k
+	# A close throw should play side-on. Skipping at a high refresh rate
+	# must hold the final recorded pose until another simulation tick.
+	assert(bout.replay_width < .1)
+	bout.end_replay()
+	var resume = bout.render_time
+	var ref = bout.referee.transform
+	bout.accumulator = 0.
+	bout.update(1. / 120.)
+	assert(bout.render_time == resume and bout.referee.transform == ref)
 	return grip >= 0 and landing > grip and landing < bout.highlight.size() - 1

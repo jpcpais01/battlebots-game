@@ -23,6 +23,7 @@ const MOVES = {
 	"Comet Heel": [.345, .194, .471, 19, 1.94, .188, .18, 0.]
 }
 const KICKS = ["Low kick", "High kick", "Rocket Knee", "Cyclone Kick", "Quake Stomp", "Comet Heel"]
+const PUNCHES = ["Jab", "Cross", "Hook", "Uppercut"]
 const GRABS = ["Clinch", "Throw"]
 var fighters = []
 var seconds = 0.
@@ -80,6 +81,9 @@ func _init(pair, game_seed):
 			"prev_guard": 0.,
 			"slip": 0.,
 			"chain": 0,
+			"range_bias": 0.,
+			"link_at": INF,
+			"flow": false,
 			"momentum": 0.,
 			"knocks": 0,
 			"hits": 0,
@@ -148,6 +152,11 @@ func pick(actions):
 func transition(a, name1, length):
 	# Keep the interrupted pose as the start of the flinch. The collision
 	# volumes and replay use the same blended frame as the renderer.
+	a.flow = false
+	a.link_at = INF
+	if name1 in ["Stagger", "Down"]:
+		a.chain = 0
+		a.counter = 0.
 	a.blend_kick = false
 	a.blend_start = 0.
 	if MOVES.has(a.state) and a.clock < a.duration and name1 in ["Stagger", "Down"]:
@@ -179,6 +188,13 @@ func arm_range(a, distance):
 	return minf(distance * a.height * scale, (distance + scale - 1.) * a.height)
 
 
+# Read the space the opponent is giving up, with a short prediction
+# horizon. Neither fighter knows the other's next decision.
+func projected_gap(a, b, d):
+	var retreat = (b.pos - a.pos).normalized().dot(b.vel - a.vel)
+	return d + clampf(retreat * .094, -.19, .24)
+
+
 func choose(i, d):
 	var a = fighters[i]
 	var b = fighters[1 - i]
@@ -195,10 +211,35 @@ func choose(i, d):
 	var length = rand.randf_range(.19, .41)
 	var range1 = arm_range(a, 1.96)
 	var advantage = range1 - arm_range(b, 1.96)
+	var gap = projected_gap(a, b, d)
+	var tired = a.energy < 17. or a.balance < .31
+	var finish = a.chain >= 3
+	if finish:
+		a.chain = 0
 	if rand.randf() < .27:
 		a.orbit *= -1
+	if a.pos.length_squared() > 2.47 * 2.47:
+		# Take the open side when backing toward the fence.
+		var outside = (b.pos - a.pos).normalized().cross(Y).dot(a.pos)
+		if absf(outside) > .38:
+			a.orbit = -signf(outside)
 	if b.down > .1 or b.rest > 0:
 		option = "Circle"
+	elif (
+		!threat and !answer and gap < 2.48
+		and (tired or (finish and rand.randf() > .24 * pressure))
+	):
+		# Breathe behind a moving guard. A fresh threat can interrupt
+		# this exit through the same sensor delay as an approach.
+		option = "Angle"
+		length = rand.randf_range(.29, .48) + (.17 if tired else 0.)
+		# Giving ground against much longer arms leaves the shorter bot
+		# in a one-sided striking lane. Sometimes smother the return.
+		if advantage < -.24 and d < 1.9 and rand.randf() < .58:
+			option = "Block"
+		if b.state == "Angle" and a.energy > b.energy and a.balance > .54:
+			option = "Step"
+			length *= .62
 	elif (
 		d < 2.41
 		and (
@@ -225,8 +266,11 @@ func choose(i, d):
 				a.side = outside if rand.randf() < .74 else -outside
 			else:
 				a.side = 1 if rand.randf() < .5 else -1
-	elif d < maxf(2.15, range1 + .14) and (answer or follow or rand.randf() < .83 * pressure):
-		var close = d < 1.891
+	elif (
+		a.energy >= MOVES["Jab"][3] and d < maxf(2.15, range1 + .14)
+		and (answer or follow or rand.randf() < .83 * pressure)
+	):
+		var close = gap < 1.891
 		var fast = s[1] / 68.
 		var strength = s[0] / 75.
 		var mobility = 0. if a.parts[5] <= 0 else 1.
@@ -253,12 +297,23 @@ func choose(i, d):
 			pool["Low kick"] *= 1.65
 		if abs(b.slip) > .3:
 			pool["Hook"] *= 1.7
-		if a.last_move == "Jab" and follow:
-			pool["Cross"] *= 2.6
-		if a.last_move == "Cross" and follow:
-			pool["Hook"] *= 2.45
-		if a.last_move == "Clinch" and follow:
-			pool["Throw"] *= 4.
+		# Choose the next line from reach, guard, weight and the free
+		# hand. Loaded hips can drive a cut inside or a long straight.
+		if follow:
+			if gap > range1 - .12:
+				pool["Cross"] *= 1.85
+				pool["High kick"] *= 1.46
+			else:
+				pool["Hook"] *= 1.42 + absf(b.slip)
+				pool["Uppercut"] *= 1.33 + b.guard
+			if a.side < 0 and a.broken[3] < 0:
+				pool["Jab"] *= .32
+			if a.last_move == "Clinch":
+				pool["Throw"] *= 2.8
+		if gap > range1 + .07:
+			pool["Hook"] *= .32
+			pool["Uppercut"] *= .24
+			pool["Low kick"] *= 1.6
 		if a.last_move in pool:
 			pool[a.last_move] *= .38
 		if a.parts[3] <= 0 or a.parts[4] <= 0:
@@ -274,9 +329,13 @@ func choose(i, d):
 				and d < MOVES[special][4] + .51
 			):
 				pool[special] = (61. if !follow else 74.) * (1.15 if b.energy < 28 else 1.)
+		# Sample only affordable strokes. Redirecting every expensive
+		# choice to a jab made late exchanges mechanically repetitive.
+		if a.energy < 22.:
+			for move in pool:
+				if MOVES[move][3] > a.energy:
+					pool[move] = 0.
 		option = pick(pool)
-		if MOVES[option][3] > a.energy:
-			option = "Jab"
 		attack(i, option, active and advice == "Head")
 		return
 	elif d < range1 and rand.randf() < .56:
@@ -297,8 +356,14 @@ func attack(i, option, head_call = false):
 	if a.is_counter:
 		pace *= .857
 		a.counter = 0.
-	transition(a, option, (m[0] + m[1] + m[2]) * pace)
-	a.entry = m[0] * pace
+	var entry = m[0] * pace
+	if a.state in PUNCHES and a.connected and a.chain in [1, 2] and option in PUNCHES:
+		# A change of hand uses the outgoing shoulder turn as its load.
+		# Reusing the lead hand still requires a full windup.
+		if (option != "Jab" or a.side > 0) and a.broken[3] < 0 and a.broken[4] < 0:
+			entry *= lerpf(1., .82, a.balance)
+	transition(a, option, entry + (m[1] + m[2]) * pace)
+	a.entry = entry
 	a.exit = m[1] * pace
 	a.recover = m[2] * pace
 	a.side = -a.side if option != "Jab" else -1
@@ -310,6 +375,11 @@ func attack(i, option, head_call = false):
 	if !is_kick and a.broken[3] >= 0:
 		a.side = 1 - a.broken[3] * 2
 	var weights = {0: 41. if head_call else 28., 1: 23., 2: 16.}
+	if a.chain > 0 and option in ["Jab", "Cross"]:
+		# Change levels around a raised guard, without ignoring coaching.
+		weights[2] += 24. * b.guard
+		if a.last in weights:
+			weights[a.last] *= .72
 	for j in 3:
 		if b.parts[j] < 23:
 			weights[j] *= 1.44
@@ -413,10 +483,16 @@ func sample(a):
 		var age = a.clock - a.blend_start
 		if age >= a.blend_time:
 			a.blend_from = {}
+			a.flow = false
 		else:
 			var free_leg = int(a.side > 0) if a.blend_kick else -1
 			var blend = 1. - smoothstep(0., a.blend_time, age)
-			if a.air > 0.:
+			if a.flow:
+				# Start with a moving hand, then reach the new pose with
+				# zero residual speed before the next strike can score.
+				var x = age / a.blend_time
+				blend = (1. - x) * (1. - x) * (1. + .92 * x)
+			elif a.air > 0.:
 				blend = pow(1. - age / a.blend_time, 2.)
 			Rig.mix_pose(pose, a.blend_from, blend, a.state != "Down", free_leg)
 	return pose
@@ -473,25 +549,33 @@ func motion(i, dt):
 		a.balance = minf(1., a.balance + dt * (.174 if moving else .39))
 		# Read a windup once, with a sensor delay. Committed attacks cannot
 		# be cancelled into a perfect block after the fact.
-		if a.state in ["Step", "Circle"] and b.strikes > a.seen and MOVES.has(b.state) and d < 2.35:
+		if a.state in ["Step", "Circle", "Angle"] and b.strikes > a.seen and MOVES.has(b.state) and d < 2.35:
 			if b.clock >= [.136, .084, .173, .108][a.kit[0]]:
 				a.seen = b.strikes
 				if b.clock < b.entry and rand.randf() < .62:
 					a.duration = a.clock
-		if (
-			a.clock >= a.duration
-			or (
-				moving
-				and a.connected
-				and a.chain in [1, 2]
-				and a.energy > 18
-				and a.clock > a.duration * Rig.CHAIN_AT
-			)
-		):
+		var ready = a.clock >= a.duration
+		var link = a.connected and a.chain in [1, 2] and a.energy > 18.
+		if link and a.clock >= a.link_at and a.balance > .43 and b.rest <= 0.:
+			ready = projected_gap(a, b, d) < arm_range(a, 2.02) + .14
+		if ready or (link and a.clock >= a.duration * Rig.CHAIN_AT):
+			# Only ordinary punches can overlap the next preparation.
+			# Kicks keep their full landing and powered hands fully retract.
+			var carry = 0.
 			if moving and !a.connected:
 				a.chain = 0
+			elif link and a.state in PUNCHES:
+				carry = Rig.reset_time(a) - a.clock
 			choose(i, d)
 			moving = MOVES.has(a.state)
+			if carry > 0.:
+				a.blend_from = a.pose
+				a.blend_start = -dt
+				a.blend_time = minf(.14, carry + dt)
+				if moving:
+					var limit = a.entry * Rig.LIFT_START if a.state in KICKS else a.entry
+					a.blend_time = minf(a.blend_time, dt + limit)
+				a.flow = true
 	var walk = 0.
 	var circle = 0.
 	var tracking = false
@@ -522,10 +606,18 @@ func motion(i, dt):
 				# Angle off after landing a straight to preserve the reach advantage.
 				walk = clampf((d - 1.96 * a.height) * 3., -1.64, 0.)
 				circle = .92 * a.orbit
+			elif a.connected and a.state in PUNCHES:
+				# Follow a retreat or turn off a jammed line during recovery.
+				walk = clampf((d - arm_range(a, 1.78) - a.range_bias) * 3.4, -.96, 1.4)
+				circle = a.orbit * (.46 + 2.4 * maxf(a.range_bias, 0.))
 		elif a.state == "Step":
-			var pocket = arm_range(a, 1.715)
+			var pocket = arm_range(a, 1.715) + a.range_bias
 			walk = clampf((d - pocket) * 4.3, -1.62, 2.25)
 			circle = .71 * a.orbit
+		elif a.state == "Angle":
+			var room = minf(2.62, maxf(arm_range(a, 2.17) + .16, arm_range(b, 1.96) + .13))
+			walk = clampf((d - room) * 4.7, -1.76, .32)
+			circle = a.orbit * (1.22 + .62 * smoothstep(2., 3.26, a.pos.length()))
 		elif a.state == "Circle":
 			walk = clampf((d - 2.21) * 2.5, -1.21, .68)
 			circle = 1.38 * a.orbit
@@ -568,7 +660,12 @@ func motion(i, dt):
 		a.drive = Vector3.ZERO
 	a.pos += a.vel * dt
 	a.prev_guard = a.guard
-	a.guard = move_toward(a.guard, 1. if !busy and a.state == "Block" else 0., dt * 6.86)
+	var cover = 1. if a.state == "Block" else .46 if a.state == "Angle" else 0.
+	if a.state in ["Step", "Angle"] and d < 2.67:
+		# Cover the exposed approach when the opponent has a long reach.
+		var deficit = arm_range(b, 1.96) - arm_range(a, 1.96)
+		cover = maxf(cover, .79 * smoothstep(.24, .44, deficit))
+	a.guard = move_toward(a.guard, 0. if busy else cover, dt * 6.86)
 	a.slip = move_toward(
 		a.slip, a.side if !busy and a.state == "Slip" else 0., dt * (6.9 if a.kit[1] == 1 else 5.77)
 	)
@@ -831,6 +928,15 @@ func impact(i, hit, dt, clash = false):
 	)
 	a.hits += int(!block and !clash)
 	a.chain = 0 if block or clash else mini(3, a.chain + 1)
+	if a.state in PUNCHES:
+		# Short interceptions call for space on the next approach.
+		# A clean extension lets the learned offset decay.
+		var room = clampf((.6 - a.strike_stop) * .57, -.08, .23)
+		a.range_bias = lerpf(a.range_bias, room, .66)
+		if a.chain in [1, 2]:
+			var contact = a.entry + a.exit * a.strike_stop
+			var fraction = .73 - .13 * a.balance + .08 * (1. - a.energy / 100.)
+			a.link_at = lerpf(contact, Rig.reset_time(a), fraction)
 	b.parts[zone] -= damage * (1.32 if zone in [3, 4] else 1.61)
 	if b.parts[zone] <= 0 and b.broken[zone] < 0:
 		b.broken[zone] = maxi(0, b.vol[3][hit[4]])
@@ -942,7 +1048,12 @@ func resolve_strikes(dt):
 		if !MOVES.has(a.state) or a.connected or a.held or a.grabbed:
 			continue
 		var past = a.clock - (a.entry + a.exit)
-		if past >= 0. and past < dt and b.down == 0. and a.pos.distance_to(b.pos) < 2.42:
+		if past < 0. or past >= dt:
+			continue
+		var gap = a.pos.distance_to(b.pos)
+		if a.state in PUNCHES and gap > arm_range(a, 1.81):
+			a.range_bias = lerpf(a.range_bias, -.17, .72)
+		if b.down == 0. and gap < 2.42:
 			b.counter = maxf(b.counter, .36)
 			if b.state == "Slip" and absf(b.slip) > .55:
 				b.duration = minf(b.duration, b.clock + .06)
