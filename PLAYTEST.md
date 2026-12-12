@@ -1,5 +1,22 @@
 # Playtest record
 
+## Motion pass 1 of 5 — Footwork and balance
+
+- Compared Godot 4.7.2 against `64e595b` on 12 December 2026. In the Cape Masters opening (game seed 78, bout seed 2362381467), boots turned with the torso and followed the moving fighter right up to touchdown. During Kite’s high kick against Forge in bout seed 27 the support foot took another step under the kick. The local comparison `build/Motion-1-footwork.mp4` shows both versions at 1× and 0.4× for the approach and 0.25× for the kick.
+- Both the position and heading of a planted foot now stay fixed in world space. The stepping foot predicts a landing, adjusts early, then rolls and eases into contact. The hips follow the supporting leg and compress to keep joints within reach. A kick pivots the loaded boot around its contact point. Staggers retain the planted anchors while an interrupted kick unwinds. Acceleration and turn rate build with mass-dependent limits. Steering brakes into the fence while allowing travel along it.
+- `tests/footwork.gd` samples the first 12 simulation seconds or until the result for seeds 711–734 across four factory sets and two hybrids. It excludes downed fighters and detached legs. These are samples at 60 Hz, not counts of distinct attacks. Identical seeds can diverge when contact changes.
+
+| Observation | Baseline | Pass 1 |
+| --- | ---: | ---: |
+| Toe moved over 1 mm between grounded samples outside kicks | 12,261 / 36,154 | 108 / 36,785 |
+| Stepping ankle moved over 16.7 mm horizontally on its landing tick | 1,234 / 1,810 | 34 / 1,952 |
+| Both ankles above 0.135 local units during a kick | 412 / 3,214 | 0 / 2,860 |
+| Hip to ankle distance above 1.215 times leg scale | 273 | 0 |
+
+- Footwork, contact, damage, factory, career, audio and referee tests passed with disposable saves. Running the referee check at 24, 30, 60 and 120 render updates per second matched the fixed-step winner, fight time and part health. The 200-bout simulation averaged 20.53 seconds, with 121–79 wins and all 16 moves landing. The 72 factory bouts gave Forge, Kite, Bastion and Vector 21, 10, 26 and 15 wins. These results warrant more balance sampling, particularly for Kite.
+- With Forge versus Kite, the median of three headless runs rose from 141 to 164 microseconds per simulation tick (4,200 timed ticks per run). At 960 × 540 on llvmpipe, the opening averaged 152 draws in both versions. Median software frame time changed from 106.4 to 116.6 ms in the arena and from 98.8 to 110.8 ms in the unchanged garage. The software timings varied across runs and do not measure Android performance.
+- Remaining issues include some toe travel during pivot recovery and abrupt transitions out of strikes. Support is a procedural constraint. The measurements do not cover one-legged motion, knockdown landings or sustained phone performance.
+
 ## Version 0.4.1
 
 - Compared the referee's position during the opening camera sweep, several strikes, a throw, a replay and evacuation at 1280 × 720. The entrance now follows the centre of the moving camera. Pip patrols the far side and can briefly pass behind a fighter or outside a tight replay shot.

@@ -52,6 +52,8 @@ func _init(pair, game_seed):
 			"vel": Vector3.ZERO,
 			"yaw": PI * .5 if !i else -PI * .5,
 			"spin_vel": 0.,
+			"turn_rate": 0.,
+			"drive": Vector3.ZERO,
 			"twist": 0.,
 			"air": 0.,
 			"vy": 0.,
@@ -97,6 +99,7 @@ func _init(pair, game_seed):
 			"seen": 0,
 			"blend_from": {},
 			"blend_time": 0.,
+			"blend_kick": false,
 			"fall_speed": 0.,
 			"down_time": 0.,
 			"grabbed": false,
@@ -133,8 +136,13 @@ func pick(actions):
 func transition(a, name1, length):
 	# Keep the interrupted pose as the start of the flinch. The collision
 	# volumes and replay use the same blended frame as the renderer.
+	a.blend_kick = false
 	if MOVES.has(a.state) and a.clock < a.duration and name1 in ["Stagger", "Down"]:
 		a.blend_from = a.pose
+		a.blend_kick = a.state in KICKS and a.clock > a.entry and name1 == "Stagger"
+		if a.blend_kick:
+			var j = 0 if a.side > 0 else 1
+			a.blend_pivot = angle_difference(a.foot_yaw[j], a.yaw + a.pose[j * 8 + 7].y)
 		a.blend_time = .15
 	else:
 		a.blend_from = {}
@@ -326,11 +334,14 @@ func sample(a):
 		"recoil": a.impact,
 		"limp": float(a.parts[5] <= 0),
 		"stride": minf(1., a.vel.length()),
+		"transfer": a.transfer,
+		"missing": a.broken[5],
 		"rise": sin(PI * a.down) if a.rest <= .39 else 0.,
 		"toss": a.throws * sin(PI * minf(1., a.down_time / .62))
 	}
 	for j in 2:
 		p[j] = inv * (a.feet[j] - a.pos) / a.height
+		p[2 + j] = Vector3(a.roll if j == a.step else 0., angle_difference(a.yaw, a.foot_yaw[j]), 0.)
 	if MOVES.has(a.state):
 		var m = MOVES[a.state]
 		var t = a.clock
@@ -367,12 +378,16 @@ func sample(a):
 			p.dip = m[7]
 			if a.effect in [0, 3]:
 				p.ram = (.24 if a.effect == 0 else .385) * smoothstep(.19, .89, reach)
+	if a.blend_kick and a.clock < a.blend_time:
+		p.pivot = a.blend_pivot * (1. - smoothstep(0., a.blend_time, a.clock))
 	var pose = Rig.solve(a.kit, p, clock)
 	if !a.blend_from.is_empty():
 		if a.clock >= a.blend_time:
 			a.blend_from = {}
 		else:
-			Rig.mix_pose(pose, a.blend_from, 1. - smoothstep(0., a.blend_time, a.clock))
+			var free_leg = int(a.side > 0) if a.blend_kick else -1
+			var blend = 1. - smoothstep(0., a.blend_time, a.clock)
+			Rig.mix_pose(pose, a.blend_from, blend, a.state == "Stagger", free_leg)
 	return pose
 
 
@@ -432,6 +447,7 @@ func motion(i, dt):
 			moving = MOVES.has(a.state)
 	var walk = 0.
 	var circle = 0.
+	var tracking = false
 	if !busy:
 		if moving:
 			var m = MOVES[a.state]
@@ -474,13 +490,31 @@ func motion(i, dt):
 		elif a.state == "Slip":
 			circle = .91 * a.side
 		if !moving or a.clock < a.entry or a.clock > a.entry + a.exit:
-			a.yaw = rotate_toward(a.yaw, atan2(dir.x, dir.z), dt * 4.85)
+			tracking = true
+	# A torque-limited turn settles onto the line to the opponent. Keep
+	# the existing commitment window during the actual strike.
+	var error = angle_difference(a.yaw, atan2(dir.x, dir.z))
+	var turn = clampf(error * 13., -4.85, 4.85)
+	a.turn_rate = move_toward(a.turn_rate, turn, dt * 42. * 135. / a.mass) if tracking else 0.
+	a.yaw += a.turn_rate * dt
 	var desired = (
 		(dir * walk + dir.cross(Y) * circle) * (.55 + a.stats[1] * .006) * (1. if a.parts[5] > 0 else .57)
 	)
+	# Brake before the octagon edge and keep the tangential component.
+	# External impulses still resolve against the physical wall in constrain().
+	if a.pos.length_squared() > 2.7 * 2.7:
+		for j in 8:
+			var angle = j * PI * .25
+			var normal = Vector3(sin(angle), 0, cos(angle))
+			var approach = smoothstep(2.81, 3.31, a.pos.dot(normal))
+			desired -= normal * maxf(0., desired.dot(normal)) * approach
 	var accel = (6.1 if busy else 16.8) * (135. / a.mass)
 	if a.air == 0:
-		a.vel = a.vel.move_toward(desired, dt * accel)
+		var force = ((desired - a.vel) * 14.).limit_length(accel)
+		a.drive = a.drive.move_toward(force, dt * accel * 14.)
+		a.vel += a.drive * dt
+	else:
+		a.drive = Vector3.ZERO
 	a.pos += a.vel * dt
 	a.guard = move_toward(a.guard, 1. if !busy and a.state == "Block" else 0., dt * 6.86)
 	a.slip = move_toward(
@@ -655,7 +689,7 @@ func tick(dt):
 		motion(i, dt)
 	constrain()
 	for a in fighters:
-		Rig.plant(a, dt)
+		Rig.plant(a, dt, a.state in KICKS)
 		a.prev = a.vol
 		a.pose = sample(a)
 		a.vol = Rig.shapes(a)

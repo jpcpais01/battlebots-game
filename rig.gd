@@ -16,48 +16,114 @@ static func joint(a: Vector3, b: Vector3, hint: Vector3, len: float) -> Vector3:
 	return p
 
 
-static func plant(a, dt):
-	# A foot stays in world space while bearing weight. Step the trailing
-	# foot toward a predicted landing point, keeping the other one planted.
+# World-space anchors hold both position and heading. The first foot opens
+# the stance in the travel direction, then the trailing foot catches up.
+static func plant(a, dt, kicking = false):
 	var rot = Basis(Y, a.yaw)
-	var targets = []
-	var speed = a.vel.length()
-	for j in 2:
-		var s = 2 * j - 1
-		var legs = a.kit[5]
-		var goal = (
-			a.pos
-			+ (
-				rot
-				* Vector3([.31, .246, .396, .238][legs] * s, .125, -[.32, .37, .229, .406][legs] * s)
-				* a.height
-			)
-		)
-		if a.parts[5] <= 0:
-			goal = a.pos + rot * Vector3(.186 * s, .125, .02) * a.height
-		goal += a.vel.limit_length(1.9) * .113
-		goal.y = .125 * a.height
-		targets.append(goal)
+	var legs = a.kit[5]
+	var stance = Vector3([.31, .246, .396, .238][legs], 0, -[.32, .37, .229, .406][legs])
+	if a.parts[5] <= 0:
+		stance = Vector3(.186, 0, 0)
+	var center = a.pos + Y * (.125 * a.height)
+	var spread = rot * stance * a.height
 	if a.feet.is_empty() or a.down > .05 or a.air > 0:
-		a.feet = targets
+		a.feet = [center - spread, center + spread]
+		a.foot_yaw = [a.yaw - .255, a.yaw + .255]
 		a.step = -1
+		a.last_step = -1
+		a.roll = 0.
+		a.transfer = V
 		return
-	if a.step < 0:
-		var d0 = targets[0].distance_to(a.feet[0])
-		var d1 = targets[1].distance_to(a.feet[1])
-		if maxf(d0, d1) < .145:
-			return
-		a.step = 0 if d0 > d1 else 1
-		a.start_foot = a.feet[a.step]
-		a.phase = 0.
-	a.phase = minf(1., a.phase + dt * ([4.8, 6.45, 4.2, 5.3][a.kit[5]] + speed * 1.7))
-	var x = a.phase
-	a.feet[a.step] = (
-		a.start_foot.lerp(targets[a.step], smoothstep(0, 1, x))
-		+ Y * sin(PI * x) * ([.066, .093, .047, .052][a.kit[5]] + .034 * speed)
-	)
-	if x >= 1:
-		a.step = -1
+
+	# A missing boot cannot request a catch-up step or constrain the hips.
+	if a.broken[5] >= 0:
+		var absent = a.broken[5]
+		a.feet[absent] = center + spread * (2 * absent - 1)
+		if a.step == absent:
+			a.step = -1
+	var speed = a.vel.length()
+	var duration = [.211, .164, .235, .193][legs] / (1. + speed * .39)
+	var until_drive = a.entry - a.clock if kicking else INF
+	var locked = kicking and until_drive < duration + .025
+	var recovering = a.blend_kick and a.clock < a.blend_time
+	if a.step < 0 and !locked and !recovering:
+		var lead = a.vel.limit_length(2.2) * .092
+		var left = (center - spread + lead).distance_to(a.feet[0])
+		var right = (center + spread + lead).distance_to(a.feet[1])
+		if a.broken[5] == 0:
+			left = 0.
+		elif a.broken[5] == 1:
+			right = 0.
+		var threshold = (.147 if speed > .22 else .109) * a.height
+		if maxf(left, right) > threshold:
+			var opening = clampf(a.vel.dot(spread.normalized()) * .052, -.067, .067)
+			# Favour a fresh support leg without forcing alternating steps
+			# during a sudden change of direction or a one-legged recovery.
+			var bias = .081 * (1 - 2 * a.last_step) if a.last_step >= 0 else 0.
+			a.step = int(right - left + opening + bias > 0.)
+			if a.broken[5] >= 0:
+				a.step = 1 - a.broken[5]
+			a.start_foot = a.feet[a.step]
+			a.start_yaw = a.foot_yaw[a.step]
+			a.step_time = duration
+			a.phase = 0.
+
+	var load = V
+	if a.step >= 0:
+		var j = a.step
+		var side = 2 * j - 1
+		var x = a.phase
+		# Correct for braking and changing direction early. Commit the last
+		# third of the arc so the moving root cannot drag the landing.
+		if x < .67:
+			var horizon = (1. - x) * a.step_time + .057
+			var turn = clampf(a.turn_rate * horizon, -.24, .24)
+			var goal = center + spread.rotated(Y, turn) * side + a.vel.limit_length(2.45) * horizon
+			var yaw = a.yaw + turn + side * .255
+			if x == 0.:
+				a.landing = goal
+				a.landing_yaw = yaw
+			else:
+				a.landing = a.landing.move_toward(goal, dt * 2.7 * (1. - x))
+				a.landing_yaw = rotate_toward(a.landing_yaw, yaw, dt * 3.2)
+		# A short counter can start during an existing step.
+		var remaining = minf((1. - x) * a.step_time, until_drive + dt)
+		a.phase = 1. if remaining <= dt else x + dt * (1. - x) / remaining
+		x = a.phase
+		var swing = smoother(x)
+		var lift = 16. * x * x * (1. - x) * (1. - x)
+		var length_factor = clampf(a.start_foot.distance_to(a.landing) * 2.3, .44, 1.)
+		var clearance = [.113, .133, .084, .101][legs] * length_factor
+		var path = a.start_foot.lerp(a.landing, swing)
+		a.feet[j] = path + (Y * clearance + rot.x * side * .029) * lift * a.height
+		a.foot_yaw[j] = lerp_angle(a.start_yaw, a.landing_yaw, swing)
+		a.roll = lift * (.24 - x * .41) * length_factor
+		# Compress on weight acceptance, rise as the free leg passes.
+		load = Vector3(-side * .079, .041, side * .053) * lift * length_factor
+		if x >= 1.:
+			a.last_step = j
+			a.step = -1
+	elif locked:
+		var reach = smoothstep(a.entry, a.entry + a.exit, a.clock)
+		var release = smoothstep(a.entry + a.exit, a.duration - .025, a.clock)
+		var support = (a.feet[0 if a.side > 0 else 1] - center) / a.height
+		load = (rot.inverse() * support).limit_length(.54) * .28
+		load.y = -.033
+		load *= smoothstep(.0, a.entry, a.clock) * (1. - release)
+		# Let only the airborne boot find a new landing under the body.
+		if reach > .2 and release < .58:
+			var j = 1 if a.side > 0 else 0
+			a.feet[j] = a.feet[j].move_toward(center + spread * a.side, dt * 2.8)
+			a.foot_yaw[j] = rotate_toward(a.foot_yaw[j], a.yaw + a.side * .255, dt * 4.)
+
+	var drive = rot.inverse() * a.drive
+	load += Vector3(drive.x, -.27 * drive.length(), drive.z) * .0046
+	a.transfer = a.transfer.lerp(load, 1. - exp(-dt * 21.))
+
+
+static func smoother(x: float) -> float:
+	# Zero velocity and acceleration at toe-off and landing.
+	return x * x * x * (10. + x * (6. * x - 15.))
 
 
 static func solve(kit, p, time):
@@ -89,6 +155,7 @@ static func solve(kit, p, time):
 	var support = p.get("support", 1.)
 	var limp = p.get("limp", 0.) * (1. - down)
 	var step = p.get("stride", 0.)
+	var transfer = p.get("transfer", V)
 	var action = p.get("move", "")
 	var ram = p.get("ram", 0.)
 	var rise = p.get("rise", 0.)
@@ -96,6 +163,7 @@ static func solve(kit, p, time):
 	var leg_len = Spec.leg_scale[kit[5]]
 	var load = wind * (.085 + .123 * p.get("dip", 0.))
 	var low = limp * .115 + load + abs(slip) * .155 + block * .05 + grab * .123 + step * .028
+	bounce *= 1. - .76 * step
 	var rhythm = sin(time * 5.31 + p.get("stride", 0.) * .47)
 	var sway = (1. - down) * (1. - block) * (1. - kick) * (1. - punch) * (1. - grab) if !idle else 0.
 	var turn = (
@@ -127,6 +195,7 @@ static func solve(kit, p, time):
 	var pelvis = Vector3(
 		shift, (Spec.idle_height[legs] if idle else 1.119) * leg_len + bounce - low + kick * high * .138, lean
 	)
+	pelvis += transfer
 	pelvis = pelvis.lerp(Vector3(0, .307, -.06), down)
 	pelvis.y -= rise * .125
 	var hip_angles = Vector3(
@@ -134,7 +203,34 @@ static func solve(kit, p, time):
 		turn * .38 + spin,
 		-limp * .15 * support + side * kick * high * .64 + p.get("toss", 0.) * .83
 	)
-	var hips = Transform3D(Basis.from_euler(hip_angles), pelvis)
+	var hip_basis = Basis.from_euler(hip_angles)
+	# Rotate about the ball of the support boot before solving leg reach.
+	var pivot = -side * kick * (.31 + high * .53) + p.get("pivot", 0.)
+	var support_index = 0 if side > 0 else 1
+	var pivot_offset = V
+	if pivot != 0.:
+		var yaw = p.get(2 + support_index, Vector3(0, -.255 * side, 0)).y
+		pivot_offset = (Basis(Y, yaw).z - Basis(Y, yaw + pivot).z) * .14
+	# Bend into long steps rather than stretching the links to reach a
+	# planted boot. The free leg during a kick has its own solve below.
+	if p.has("transfer") and down == 0.:
+		for j in 2:
+			var s = 2 * j - 1
+			if (kick > 0. and s == side) or j == p.get("missing", -1):
+				continue
+			var offset = (pelvis + hip_basis.x * (.166 * s)) - p[j]
+			if j == support_index:
+				offset -= pivot_offset
+			var span = 1.18 * leg_len
+			var limit = sqrt(maxf(.36, span * span - offset.x * offset.x - offset.z * offset.z))
+			var compression = clampf(offset.y - limit, 0., .18)
+			pelvis.y -= compression
+			if kick > 0. and compression >= .18:
+				# A long driving knee can run out of support reach.
+				# Let the torso trail the root instead of lengthening the shin.
+				offset.y -= compression
+				pelvis += offset.limit_length(span) - offset
+	var hips = Transform3D(hip_basis, pelvis)
 	var body_pitch = (
 		(
 			[.169, .234, .054, -.074][body]
@@ -217,6 +313,7 @@ static func solve(kit, p, time):
 			)
 			var guard_depth = .628 if p.get("deep_guard", false) else .527
 			hand = hand.lerp(Vector3(s * .144, 2.135 - low, guard_depth + .025 * s), block)
+			hand += transfer
 			hand += Vector3(slip * .31, .072 * step, -recoil * .19)
 			hand = hand.lerp(Vector3(.543 * s, 1.723 + haul * .445, .967), grab)
 			hand = hand.lerp(Vector3(s * .85, 1.53, .1 - s * side * .275), kick)
@@ -253,13 +350,16 @@ static func solve(kit, p, time):
 			if idle
 			else p.get(j, Vector3(.34 * s, .125, -s * .322))
 		)
-		var ankle = Vector3(0, .255 * s, 0)
+		var ankle = p.get(2 + j, Vector3(0, .255 * s, 0))
+		if j == support_index:
+			ankle.y += pivot
+			foot += pivot_offset
 		var knee_pos
 		if s == side and kick > 0:
 			var chamber = sin(PI * kick)
 			var lateral = p.get("sweep", 0.) * chamber
 			foot = foot.lerp(target, kick) + Vector3(s * lateral, .41 * chamber, 0)
-			foot = hip + (foot - hip).limit_length(1.22 * leg_len)
+			foot = hip + (foot - hip).limit_length(1.188 * leg_len)
 			ankle += Vector3(-.79 * kick, -s * .67 * high * kick, side * high * .97 * kick)
 		foot = foot.lerp(Vector3(.31 * s, .15, 1.02 - rise * .52), down)
 		foot.y = maxf(.125, foot.y)
@@ -280,8 +380,13 @@ static func solve(kit, p, time):
 	return frame
 
 
-static func mix_pose(pose, other, fraction):
+static func mix_pose(pose, other, fraction, anchored = false, free_leg = -1):
 	for k in pose:
+		# A stagger can interrupt a running step. Its frozen local foot
+		# coordinates belong to the old root, never drag them with the new one.
+		if anchored:
+			if (k in [6, 7] and free_leg != 0) or (k in [14, 15] and free_leg != 1):
+				continue
 		if k in ["side", "effect"]:
 			continue
 		pose[k] = (
