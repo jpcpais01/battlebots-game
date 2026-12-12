@@ -1,0 +1,24 @@
+config_version=5
+[application]
+config/name="BattleBots"
+run/main_scene="res://main.tscn"
+config/icon="res://badge.svg"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.018,0.03,0.05,1)
+config/features=PackedStringArray("4.7", "GL Compatibility")
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=0
+window/vsync/vsync_mode=1
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+anti_aliasing/quality/msaa_3d=1
+textures/default_filters/use_nearest_mipmap_filter=false
+environment/defaults/default_clear_color=Color(0.018,0.03,0.05,1)
+textures/vram_compression/import_etc2_astc=true
+[audio]
+driver/enable_input=true

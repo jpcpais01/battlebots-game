@@ -1,0 +1,702 @@
+extends Control
+const Spec = preload("res://spec.gd")
+const ORANGE = Color("ff682e")
+const WHITE = Color("f4f8fc")
+const SKY = Color("71ebff")
+const DIM = Color("a7bbcd")
+const LINE = Color("52677893")
+const DARK = Color("09111bf2")
+const GOLD = Color("ffbc50")
+const INK = Color("0a1018")
+var game
+var w = 1280.
+var h = 720.
+var mx = 54.
+var my = 0.
+var mid = 640.
+var regions = {}
+var pressed = ""
+var hover = ""
+var drag_at = Vector2.ZERO
+var dragged = false
+var normal = FontVariation.new()
+var heavy = FontVariation.new()
+var thick = FontVariation.new()
+
+
+func _ready():
+	for f in [normal, heavy, thick]:
+		f.base_font = ThemeDB.fallback_font
+	heavy.variation_embolden = .74
+	thick.variation_embolden = 1.46
+	normal.variation_embolden = .2
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func txt(label, x, y, sz, col = WHITE, align = 0, weight = 1, italic = false, width = 1.):
+	var f = [normal, heavy, thick][weight]
+	var text = str(label)
+	var ext = f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz)
+	var a = Vector2(x - ext.x * width * align * .5, y + sz * .347)
+	var tr = Transform2D(Vector2(width, 0), Vector2(-.18 if italic else 0., 1), a)
+	draw_set_transform_matrix(tr)
+	draw_string(f, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+func rect(x, y, dx, dy, col):
+	draw_rect(Rect2(x, y, dx, dy), col)
+
+
+func path(pts, col, width = 2.):
+	var v = PackedVector2Array()
+	for i in range(0, pts.size(), 2):
+		v.append(Vector2(pts[i], pts[i + 1]))
+	draw_polyline(v, col, width, true)
+
+
+func fade(x, y, dx, dy, c1, c2, vertical = false):
+	var v = PackedVector2Array(
+		[Vector2(x, y), Vector2(x + dx, y), Vector2(x + dx, y + dy), Vector2(x, y + dy)]
+	)
+	draw_polygon(v, PackedColorArray([c1, c1 if vertical else c2, c2, c2 if vertical else c1]))
+
+
+func gradient_sides():
+	var edge = Color("030911f8")
+	var clear = Color("03091100")
+	fade(0, 0, w * .352, h, edge, clear)
+	fade(w, 0, -w * .352, h, edge, clear)
+	fade(w, 0, -w * .295, h, edge, clear)
+	fade(0, 0, w, 118, Color("020814ed"), clear, true)
+	fade(0, h, w, -110, Color("040916a5"), clear, true)
+
+
+func region(id, x, y, dx, dy):
+	regions[id] = Rect2(x, y, dx, dy)
+
+
+func under(p):
+	var keys = regions.keys()
+	keys.reverse()
+	for id in keys:
+		if regions[id].has_point(p):
+			return id
+	return ""
+
+
+func _input(e):
+	if e is InputEventKey and e.pressed and !e.echo and e.keycode == KEY_ESCAPE:
+		game.back()
+	if e is InputEventMouseMotion:
+		var target = under(e.position)
+		if target != hover:
+			queue_redraw()
+		hover = target
+		if e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			if drag_at.distance_to(e.position) > 10.:
+				dragged = true
+			if dragged and pressed == "" and game.garage.visible:
+				game.rotation_target += e.relative.x * .012
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		queue_redraw()
+		if e.pressed:
+			pressed = under(e.position)
+			drag_at = e.position
+			dragged = false
+		else:
+			if pressed != "" and pressed == under(e.position) and !dragged:
+				game.action(pressed)
+			pressed = ""
+
+
+func panel(x, y, dx, dy, color, border = LINE, cut = 11.):
+	var v = PackedVector2Array(
+		[
+			Vector2(x, y),
+			Vector2(x + dx - cut, y),
+			Vector2(x + dx, y + cut),
+			Vector2(x + dx, y + dy),
+			Vector2(x + cut, y + dy),
+			Vector2(x, y + dy - cut),
+			Vector2(x, y)
+		]
+	)
+	draw_colored_polygon(v, color)
+	if border.a > 0:
+		draw_polyline(v, border, 1.3, true)
+
+
+func icon(kind, x, y, size, color = WHITE):
+	draw_set_transform(Vector2(x, y), 0., Vector2.ONE * (size / 32.))
+	match kind:
+		"garage":
+			path(
+				[-14, -2, -14, -8, 0, -15, 14, -8, 14, 12, 9, 12, 9, -3, -9, -3, -9, 12, -14, 12, -14, -3],
+				color,
+				2.4
+			)
+			for i in 3:
+				rect(-6, i * 5, 12, 2.4, color)
+		"shop":
+			path([-15, -8, -7, -8, -4, -12, 5, -12, 8, -8, 15, -8, 14, 12, -14, 12, -15, -8], color, 2.3)
+			path([-14, -1, -3, 1, -3, 5, 3, 5, 3, 1, 14, -1], color, 2.3)
+		"world":
+			draw_arc(Vector2.ZERO, 14, 0, TAU, 40, color, 2, true)
+			path([-13, -5, 13, -5], color)
+			path([-13, 5, 13, 5], color)
+			for s in [-1, 1]:
+				path([0, -14, 5 * s, -8, 7 * s, 0, 5 * s, 8, 0, 14], color)
+		"gear":
+			draw_arc(Vector2.ZERO, 10, 0, TAU, 32, color, 3., true)
+			draw_arc(Vector2.ZERO, 4, 0, TAU, 24, color, 2., true)
+			for i in 8:
+				var p = Vector2.from_angle(i * PI / 4.)
+				draw_line(p * 10, p * 14, color, 4., true)
+		"credit":
+			path([-13, -7, 0, -14, 13, -7, 13, 7, 0, 14, -13, 7, -13, -7], color, 2.7)
+			path([5, -5, -3, -5, -6, 0, -3, 5, 5, 5], color, 3.3)
+		"next":
+			path([-4, -8, 4, 0, -4, 8], color, 3)
+		"back":
+			path([3, -9, -6, 0, 3, 9], color, 3)
+		"pause":
+			rect(-9, -11, 6, 22, color)
+			rect(3, -11, 6, 22, color)
+		"play":
+			draw_colored_polygon(
+				PackedVector2Array([Vector2(-9, -13), Vector2(12, 0), Vector2(-9, 13)]), color
+			)
+		"sound":
+			path([-13, -5, -7, -5, 0, -11, 0, 11, -7, 5, -13, 5, -13, -5], color, 2.4)
+			if game.quiet:
+				path([6, -4, 14, 4], color, 2.4)
+				path([6, 4, 14, -4], color, 2.4)
+			else:
+				for j in 2:
+					draw_arc(Vector2.ZERO, 7 + j * 6, -.84, .84, 20, color, 2.5, true)
+		"edit":
+			path([-10, 5, 6, -11, 11, -6, -5, 10, -11, 11, -10, 5], color, 2.5)
+			path([3, -8, 8, -3], color, 2.)
+		"power":
+			path([2, -13, -10, 2, -1, 2, -3, 13, 10, -3, 1, -3, 2, -13], color, 2.3)
+		"speed":
+			path([-12, 9, 0, -8, 12, 9], color, 2.6)
+			path([-6, 11, 0, 2, 6, 11], color, 2.6)
+		"armor":
+			path([-10, -8, 0, -12, 10, -8, 9, 4, 0, 12, -9, 4, -10, -8], color, 2.5)
+		"reach":
+			path([-7, -6, -13, 0, -7, 6], color, 2.3)
+			path([7, -6, 13, 0, 7, 6], color, 2.3)
+			path([-12, 0, 12, 0], color, 2.3)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+func button(id, label, x, y, dx, dy, primary = false, symbol = "", active = false):
+	region(id, x, y, dx, dy)
+	var hot = hover == id or active
+	var color = (
+		(Color("ff854e") if hot else ORANGE) if primary else (Color("1a3043f9") if hot else Color("0d1926ed"))
+	)
+	if pressed == id:
+		color = color.lightened(.19)
+	panel(x, y, dx, dy, color, Color.TRANSPARENT if primary else (SKY if hot else LINE))
+	var ink = INK if primary else WHITE
+	if !label:
+		icon(symbol, x + dx * .5, y + dy * .5, 28, ink)
+		return
+	if symbol:
+		icon(symbol, x + 37, y + dy * .5, 32, ink if primary else ORANGE)
+		txt(label, x + 71, y + dy * .5 - 1, 26 if primary else 23, ink, 0, 2, true, .96)
+		icon("next", x + dx - 26, y + dy * .5, 24, ink if primary else DIM)
+	else:
+		txt(label, x + dx * .5 - 2, y + dy * .5 - 1, 22 if primary else 19, ink, 1, 2, true, .95)
+
+
+func brand():
+	var x = mx
+	var y = my + 51
+	draw_set_transform(Vector2(x, y - 22), 0., Vector2(.75, .75))
+	draw_colored_polygon(
+		PackedVector2Array(
+			[
+				Vector2(12, 0),
+				Vector2(61, 0),
+				Vector2(72, 10),
+				Vector2(70, 23),
+				Vector2(61, 29),
+				Vector2(67, 36),
+				Vector2(63, 50),
+				Vector2(52, 58),
+				Vector2(0, 58),
+				Vector2(6, 31),
+				Vector2(22, 23),
+				Vector2(18, 43),
+				Vector2(46, 43),
+				Vector2(50, 36),
+				Vector2(26, 36),
+				Vector2(29, 22),
+				Vector2(53, 22),
+				Vector2(56, 15),
+				Vector2(9, 15)
+			]
+		),
+		ORANGE
+	)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	txt("BATTLEBOTS", x + 67, y - 2, 34, WHITE, 0, 2, true, 1.025)
+
+
+func bar(title = ""):
+	if !title:
+		brand()
+	else:
+		button("back", "", mx, my + 22, 61, 58, false, "back")
+		txt(title, mx + 83, my + 49, 32, WHITE, 0, 2, true)
+	var end = w - mx
+	if !title:
+		button("settings", "", end - 56, my + 24, 56, 54, false, "gear")
+		button("sound", "", end - 123, my + 24, 56, 54, false, "sound")
+		end -= 146
+	icon("credit", end - 125, my + 51, 27, GOLD)
+	txt(comma(game.coins), end - 95, my + 50, 23, WHITE, 0, 1)
+
+
+func comma(amount):
+	if amount < 1000:
+		return str(amount)
+	return "%d,%03d" % [amount / 1000, amount % 1000]
+
+
+func stats(x, y, dx):
+	var s = game.hero.stats
+	for i in 4:
+		var cy = y + i * 57
+		icon(Spec.focus[i].to_lower(), x + 11, cy, 23, DIM)
+		txt(Spec.focus[i].to_upper(), x + 33, cy, 16, WHITE, 0, 1)
+		txt(mini(100, s[i]), x + dx, cy - 1, 19, WHITE, 2, 2, true)
+		var unit = dx / 20.
+		for j in 20:
+			rect(x + unit * j, cy + 18, unit - 2, 5, ORANGE if s[i] > 5 * j else Color("304153"))
+	txt("HEIGHT", x, y + 241, 16, DIM)
+	txt("WEIGHT", x + dx * .54, y + 241, 16, DIM)
+	txt("%.2f m" % (s[5] / 100.), x, y + 271, 23, WHITE, 0, 2, true)
+	txt("%d kg" % s[4], x + dx * .54, y + 271, 23, WHITE, 0, 2, true)
+
+
+func home():
+	gradient_sides()
+	bar()
+	var y = h * .5 - 114
+	var x = mx
+	var dx = clampf(w * .228, 288., 347.)
+	for j in 3:
+		var id = ["garage", "shop", "world"][j]
+		button(id, ["GARAGE", "PARTS SHOP", "WORLD TOUR"][j], x, y + j * 87, dx, 73, false, id)
+	button("fight", "QUICK FIGHT", x, h - my - 124, dx, 82, true, "play")
+	var rx = w - mx - 218
+	var top = h * .5 - 187
+	draw_circle(Vector2(rx + 5, top), 4.6, SKY)
+	txt("ACTIVE BOT", rx + 21, top, 17, SKY)
+	txt(Spec.names[game.bot_name], rx - 3, top + 47, 42, WHITE, 0, 2, true, .95)
+	region("name", rx - 5, top + 16, 231, 63)
+	icon("edit", rx + 208, top + 49, 24, DIM)
+	rect(rx, top + 88, 218, 1, LINE)
+	stats(rx, top + 122, 218)
+	var cy = h - my - 36
+	var cx = mid
+	draw_arc(Vector2(cx, cy), 11, .4, 5.3, 25, DIM, 2, true)
+	path([cx + 2, cy - 13, cx + 8, cy - 9, cx + 2, cy - 6], DIM)
+	path([cx - 26, cy, cx - 66, cy], LINE, 1.)
+	path([cx + 26, cy, cx + 66, cy], LINE, 1.)
+
+
+func customize():
+	gradient_sides()
+	var shop = game.page == "shop"
+	bar("PARTS SHOP" if shop else "GARAGE")
+	var x = mx
+	var top = h * .5 - 218
+	var dx = 267
+	for i in 6:
+		var y = top + i * 74
+		var sel = game.slot == i
+		region("slot/" + str(i), x, y, dx, 65)
+		panel(x, y, dx, 65, Color("1a2e3e") if sel else DARK, ORANGE if sel else LINE)
+		if sel:
+			rect(x, y + 7, 4, 46, ORANGE)
+		txt(Spec.slots[i].to_upper(), x + 21, y + 21, 18, WHITE, 0, 2, true)
+		txt(Spec.makers[game.parts[i]], x + 22, y + 45, 16, DIM)
+		icon("next", x + dx - 26, y + 32, 23, ORANGE if sel else DIM)
+	var rx = w - mx - 273
+	txt(Spec.slots[game.slot].to_upper(), rx, top + 10, 23, WHITE, 0, 2, true)
+	for j in 4:
+		var y = top + 43 + j * 87
+		var id = ("preview/" if shop else "equip/") + str(j)
+		region(id, rx, y, 273, 76)
+		var active = game.parts[game.slot] == j
+		var sel = game.preview == j if shop else active
+		panel(rx, y, 273, 76, Color("182a3bf4") if sel else DARK, SKY if sel else LINE)
+		rect(rx + 13, y + 15, 4, 46, Color(Spec.colors[j]))
+		txt(Spec.makers[j], rx + 29, y + 24, 18, WHITE, 0, 2, true)
+		txt(Spec.focus[j], rx + 29, y + 51, 16, DIM)
+		if game.has_part(game.slot, j):
+			txt("EQUIPPED" if active else "OWNED", rx + 257, y + 38, 14, SKY if active else DIM, 2)
+		else:
+			icon("credit", rx + 196, y + 38, 20, GOLD)
+			txt(Spec.price(game.slot, j), rx + 257, y + 38, 17, GOLD, 2)
+	if shop:
+		var owned = game.has_part(game.slot, game.preview)
+		button(
+			"buy",
+			("EQUIPPED" if game.preview == game.parts[game.slot] else "EQUIP") if owned else "BUY & EQUIP",
+			rx,
+			top + 403,
+			273,
+			66,
+			true
+		)
+	else:
+		button("shop", "PARTS SHOP", rx, top + 403, 273, 66, true, "shop")
+	if shop:
+		var old = Spec.stats(game.parts)
+		var fresh = game.hero.stats
+		var changes = []
+		for j in 6:
+			var diff = fresh[j] - old[j]
+			if diff != 0:
+				changes.append([["PWR", "SPD", "ARM", "RCH", "kg", "cm"][j], diff])
+		if changes:
+			var width1 = changes.size() * 100.
+			panel(mid - width1 * .5 - 10, my + 26, width1 + 20, 50, DARK)
+			for j in changes.size():
+				var p = changes[j]
+				var x1 = mid - width1 * .5 + j * 100. + 50
+				txt(p[0] + "  %+d" % p[1], x1, my + 50, 16, SKY if p[1] > 0 else ORANGE, 1)
+	var py = h - my - 52
+	panel(mid - 207, py - 33, 414, 66, DARK)
+	for i in Spec.paints.size():
+		var px = mid + (i - 3) * 56
+		region("paint/" + str(i), px - 27, py - 28, 54, 56)
+		draw_circle(Vector2(px, py), 17, Color(Spec.paints[i]), true, -1, true)
+		if i == game.paint:
+			draw_arc(Vector2(px, py), 22, 0, TAU, 40, WHITE, 2.4, true)
+	txt("PAINT", mid - 223, py, 17, DIM, 2)
+
+
+func world():
+	bar("WORLD TOUR")
+	var x = w * .634
+	var dx = w - x - mx
+	var top = h * .5 - 229
+	for i in 5:
+		var pos = game.globe.pin(i)
+		if (pos - game.globe.position).dot(game.cam.position - pos) > 0:
+			var p = game.cam.unproject_position(pos)
+			draw_circle(p, 7, ORANGE if i == game.cup else WHITE)
+			draw_arc(p, 11 + 3 * sin(game.time * 4.), 0., TAU, 40, ORANGE, 2., true)
+			panel(p.x - 64, p.y + 22, 128, 34, DARK)
+			txt(Spec.venues[i], p.x, p.y + 38, 16, WHITE, 1)
+			region("venue/" + str(i), p.x - 57, p.y - 22, 114, 80)
+		var y = top + i * 79
+		var active = i == game.cup
+		panel(x, y, dx, 69, Color("15293b") if active else DARK, ORANGE if active else LINE)
+		txt("%02d" % (i + 1), x + 29, y + 34, 20, ORANGE if active else DIM, 1, 2, true)
+		txt(Spec.cups[i].to_upper(), x + 63, y + 22, 20, WHITE, 0, 2, true)
+		txt(
+			(
+				Spec.venues[i]
+				+ "    /    "
+				+ str(game.cups[i])
+				+ " titles"
+				+ ("    /    %d of 3 wins" % game.runs[i] if game.runs[i] else "")
+			),
+			x + 63,
+			y + 48,
+			15,
+			DIM
+		)
+		icon("next", x + dx - 29, y + 35, 24)
+		region("venue/" + str(i), x, y, dx, 69)
+	button("cup", "RESUME CUP" if game.runs[game.cup] else "ENTER CUP", x, top + 422, dx, 73, true, "play")
+	txt("WIN 3 IN A ROW TO TAKE THE CUP", x + dx * .5, top + 406, 15, DIM, 1, 1)
+
+
+func settings():
+	rect(0, 0, w, h, Color("040a12d9"))
+	var x = mid - 265
+	var y = h * .5 - 249
+	panel(x, y, 530, 498, DARK)
+	txt("SETTINGS", x + 36, y + 54, 29, WHITE, 0, 2, true)
+	button("back", "", x + 439, y + 25, 59, 57, false, "back")
+	for i in 3:
+		var cy = y + 104 + i * 85
+		var id = ["sound", "quality", "unlock"][i]
+		txt(["Sound", "Resolution", "Unlock all parts"][i], x + 35, cy + 32, 22)
+		button(
+			id,
+			[
+				"OFF" if game.quiet else "ON",
+				"NATIVE" if game.scale_3d == 1. else "ECO",
+				"ON" if game.unlock else "OFF"
+			][i],
+			x + 326,
+			cy,
+			169,
+			61,
+			false,
+			"",
+			i == 2 and game.unlock
+		)
+	txt("Test parts return to stock when disabled.", mid, y + 365, 17, DIM, 1, 0)
+	rect(x + 34, y + 397, 462, 1, LINE)
+	button("voice", "VOICE COACH", x + 35, y + 417, 221, 58)
+	txt("WINS %d  /  FIGHTS %d" % [game.wins, game.fights], x + 376, y + 446, 16, SKY, 1, 2, true)
+
+
+func voice_settings():
+	var mic = game.voice
+	rect(0, 0, w, h, Color("040a12d9"))
+	var x = mid - 330
+	var y = h * .5 - 296
+	panel(x, y, 660, 592, DARK)
+	txt("VOICE COACH", x + 36, y + 51, 28, WHITE, 0, 2, true)
+	button("back", "", x + 563, y + 23, 61, 57, false, "back")
+	txt("Train each call once in a quiet room. Use headphones in fights.", mid, y + 110, 18, WHITE, 1, 0)
+	txt("The mic runs during training and enabled bouts. Only sound", mid, y + 148, 17, DIM, 1, 0)
+	txt("patterns are saved, on this device. No recordings are kept.", mid, y + 171, 17, DIM, 1, 0)
+	for i in 3:
+		var top = y + 200 + i * 76
+		txt(mic.PROMPTS[i], x + 44, top + 29, 22, WHITE, 0, 1)
+		var status = "TRAIN" if mic.templates[i].is_empty() else "RETRAIN"
+		button(
+			"train/" + str(i),
+			"LISTENING" if mic.training == i else status,
+			x + 423,
+			top,
+			190,
+			58,
+			false,
+			"",
+			mic.training == i
+		)
+	txt(mic.hint, mid, y + 455, 18, SKY, 1)
+	button("clear", "CLEAR SAMPLES", x + 44, y + 499, 241, 61)
+	if mic.complete():
+		button("listen", "VOICE ON" if mic.enabled else "VOICE OFF", x + 371, y + 499, 241, 61, mic.enabled)
+	else:
+		txt("Train all 3 to enable", x + 492, y + 529, 17, DIM, 1)
+
+
+func live():
+	var b = game.bout
+	var sim = b.sim
+	if b.exiting > 0 and !game.paused:
+		return
+	var top = my + 23
+	fade(0, 0, w, 166, Color("020814fa"), Color("05091000"), true)
+	fade(0, h, w, -128, Color("020611d6"), Color("05091000"), true)
+	for i in 2:
+		var s = sim.fighters[i]
+		var col = Color(b.bots[i].paint).lightened(.1)
+		var dx = w * .32
+		var x = mid - 94 - dx if i == 0 else mid + 94
+		var label = Spec.names[game.bot_name if !i else game.foe]
+		txt(label, x if !i else x + dx, top + 14, 24, WHITE, i * 2, 2, true)
+		var stamina_x = x + dx if i == 0 else x
+		txt("HP  %d%%" % ceili(s.hp / 1.55), stamina_x, top + 16, 18, col, 2 - i * 2)
+		var hp = dx * maxf(0, s.hp / 155.)
+		rect(x, top + 38, dx, 12, Color("233042"))
+		rect(x if !i else x + dx - hp, top + 38, hp, 12, col)
+		var energy = (dx - 87) * minf(1, s.energy / 100.)
+		txt("ENERGY", stamina_x, top + 64, 16, DIM, 2 - i * 2)
+		rect(x if !i else x + 87, top + 62, dx - 87, 5, Color("263544"))
+		rect(x if !i else x + dx - energy, top + 62, energy, 5, WHITE)
+		var offset = 0.
+		for j in 6:
+			var v = s.parts[j]
+			if v < 17:
+				var dx1 = [64, 74, 65, 66, 67, 62][j]
+				rect(x + offset, top + 78, dx1, 26, DARK)
+				var badge = Spec.slots[j].to_upper()
+				txt(
+					badge + (" ×" if v <= 0 else " !"),
+					x + offset + dx1 * .5,
+					top + 90,
+					17,
+					Color("ff704a") if v <= 0 else GOLD,
+					1,
+					1,
+					false,
+					.86
+				)
+				offset += dx1 + 3
+	panel(mid - 74, top, 148, 69, DARK)
+	var remain = ceili(90. - sim.seconds)
+	txt("%d:%02d" % [remain / 60, remain % 60], mid, top + 23, 26, WHITE, 1, 2, true)
+	txt(
+		"1 V 1" if game.match_type == "quick" else "BOUT " + str(game.round_no + 1), mid, top + 52, 16, DIM, 1
+	)
+	button("back", "", w - mx - 43, top, 55, 55, false, "pause")
+	if b.slow >= 0:
+		panel(mid - 104, h - my - 87, 208, 54, DARK)
+		draw_circle(Vector2(mid - 81, h - my - 60), 5, ORANGE)
+		txt("REPLAY   ×0.4", mid + 7, h - my - 61, 19, WHITE, 1, 2, true)
+		button("skip", "SKIP", w - mx - 124, h - my - 91, 125, 62)
+	elif b.delay > 0:
+		txt(
+			"QUICK FIGHT" if game.match_type == "quick" else Spec.cups[game.cup].to_upper(),
+			mid,
+			h - my - 75,
+			29,
+			WHITE,
+			1,
+			2,
+			true
+		)
+		txt("Watch your bot fight. Tap a call to guide it.", mid, h - my - 36, 18, WHITE, 1)
+	elif b.exiting <= 0 and sim.result == -1:
+		if b.banner > 0 and b.caption:
+			txt(b.caption, mid, top + 99, 21, GOLD, 1, 2, true)
+		var active = sim.seconds < sim.until
+		var recovering = sim.fighters[0].down > .18 or sim.fighters[0].rest > .1
+		if recovering:
+			panel(mid - 174, h - my - 83, 348, 58, DARK)
+			txt("RECOVERING", mid, h - my - 57, 21, ORANGE, 1, 2, true)
+			rect(mid - 146, h - my - 33, 292 * (1. - sim.fighters[0].rest / 1.49), 3, ORANGE)
+		for i in 0 if recovering else 3:
+			var x = mid - 310 + i * 211
+			var sel = active and sim.advice == ["Attack", "Defend", "Head"][i]
+			button(
+				"coach/" + str(i),
+				["ATTACK", "DEFEND", "TARGET HEAD"][i],
+				x,
+				h - my - 86,
+				198,
+				62,
+				false,
+				"",
+				sel
+			)
+			if sel:
+				rect(x + 11, h - my - 28, 176 * (sim.until - sim.seconds) / 5., 4, SKY)
+		if !recovering:
+			var title = (
+				("MIC ON" if game.voice.listening else "COACH")
+				if !active
+				else "%ds" % ceili(sim.until - sim.seconds)
+			)
+			txt(title, mid - 330, h - my - 55, 17, SKY if active else WHITE, 2, 2, true)
+			if sim.seconds < 4 and !active:
+				txt("Calls influence your bot for 5 seconds", mid, h - my - 104, 17, WHITE, 1)
+	if game.paused:
+		regions.clear()
+		rect(0, 0, w, h, Color("020711d7"))
+		txt("PAUSED", mid, h * .5 - 184, 39, WHITE, 1, 2, true)
+		txt(
+			"Your bot fights on its own. Calls guide its choices for 5 seconds.",
+			mid,
+			h * .5 - 111,
+			19,
+			WHITE,
+			1,
+			0
+		)
+		txt("!   Damaged part", mid - 112, h * .5 - 70, 17, GOLD, 1)
+		txt("×   Broken part", mid + 112, h * .5 - 70, 17, Color("ff704a"), 1)
+		button("back", "RESUME", mid - 146, h * .5 - 42, 292, 69, true)
+		button("home", "LEAVE FIGHT", mid - 146, h * .5 + 46, 292, 69)
+
+
+func results():
+	rect(0, 0, w, h, Color("040916ba"))
+	var b = game.bout
+	var won = b.sim.result == 0
+	var cup = game.match_type == "cup"
+	var next = cup and won and game.round_no < 3
+	var top = h * .5 - 212
+	panel(mid - 293, top, 586, 424, DARK)
+	txt(
+		(
+			(
+				Spec.cups[game.cup].to_upper()
+				+ ("    /    %d OF 3 WINS" % game.round_no if won else "    /    RUN OVER")
+			)
+			if cup
+			else "QUICK FIGHT"
+		),
+		mid,
+		top + 42,
+		19,
+		DIM,
+		1,
+		2,
+		true
+	)
+	txt(
+		("CUP WON" if cup and game.round_no == 3 else "VICTORY") if won else "DEFEAT",
+		mid - 5,
+		top + 105,
+		58,
+		SKY if won else ORANGE,
+		1,
+		2,
+		true
+	)
+	txt(b.sim.cause + "    /    %.1f s" % b.sim.seconds, mid, top + 164, 20, WHITE, 1)
+	var s = b.sim.fighters[0]
+	txt(
+		"%d HITS     %d STRIKES     %d KNOCKDOWNS" % [s.hits, s.strikes, b.sim.fighters[1].knocks],
+		mid,
+		top + 219,
+		17,
+		DIM,
+		1
+	)
+	icon("credit", mid - 58, top + 278, 31, GOLD)
+	txt("+" + str(game.payout), mid + 22, top + 277, 28, GOLD, 1, 2, true)
+	button("back", "WORLD TOUR" if cup else "HOME", mid - 254, top + 330, 223, 63)
+	button(
+		"again" if next or !cup else "cup",
+		"NEXT BOUT" if next else "NEW CUP" if cup else "FIGHT AGAIN",
+		mid - 12,
+		top + 330,
+		265,
+		63,
+		true
+	)
+
+
+func _draw():
+	var size1 = get_viewport_rect().size
+	w = size1.x
+	h = size1.y
+	mid = w * .5
+	mx = maxf(52., w * .042)
+	my = maxf(0., (h - 720) * .32)
+	if OS.has_feature("mobile"):
+		var safe = DisplayServer.get_display_safe_area()
+		var screen = DisplayServer.screen_get_size()
+		mx = maxf(mx, maxf(safe.position.x, screen.x - safe.end.x) * w / screen.x + 14.)
+		my = maxf(my, maxf(safe.position.y, screen.y - safe.end.y) * h / screen.y)
+	regions.clear()
+	match game.page:
+		"home":
+			home()
+		"garage", "shop":
+			customize()
+		"world":
+			world()
+		"settings":
+			settings()
+		"voice":
+			voice_settings()
+		"fight":
+			live()
+		"result":
+			results()
+	if game.bubble > 0:
+		panel(mid - 153, my + 24, 306, 52, DARK, SKY)
+		txt(game.notice, mid, my + 50, 17, WHITE, 1)
+	if game.fade > 0:
+		rect(0, 0, w, h, Color(.018, .034, .057, game.fade))

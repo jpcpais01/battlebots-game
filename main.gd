@@ -1,0 +1,369 @@
+extends Node3D
+const Hall = preload("res://hall.gd")
+const Chassis = preload("res://chassis.gd")
+const Spec = preload("res://spec.gd")
+const Broadcast = preload("res://broadcast.gd")
+const Globe = preload("res://globe.gd")
+const UI = preload("res://hud.gd")
+const Voice = preload("res://voice.gd")
+var voice = Voice.new()
+const Sound = preload("res://audio.gd")
+var cam = Camera3D.new()
+var hero
+var garage
+var arena
+var globe
+var hud
+var audio
+var time = 0.
+var page = "home"
+var shop_from = "home"
+var slot = 0
+var preview = 0
+var paint = 0
+var bot_name = 0
+var coins = 1200
+var wins = 0
+var fights = 0
+var parts = Spec.standard.duplicate()
+var owned = [1, 1, 1, 1, 1, 1]
+var unlock = false
+var runs = [0, 0, 0, 0, 0]
+var cups = [0, 0, 0, 0, 0]
+var cup = 0
+var round_no = 0
+var match_type = ""
+var foe = 1
+var bout
+var paused = false
+var payout = 0
+var fade = 1.
+var rotation_target = -.46
+var notice = ""
+var bubble = 0.
+var rng_seed = 0
+var scale_3d = 1.
+var quiet = false
+
+const SAVE = "user://career.cfg"
+
+
+func _ready():
+	get_tree().auto_accept_quit = false
+	audio = Sound.new()
+	add_child(audio)
+	add_child(voice)
+	voice.recognized.connect(
+		func(index):
+			if page == "fight" and !paused and bout.slow < 0 and bout.delay <= 0 and bout.sim.result == -1:
+				action("coach/" + str(index))
+	)
+	voice.learned.connect(func(): audio.play("call", -12))
+	var cfg = ConfigFile.new()
+	if cfg.load(SAVE) == OK:
+		for key in cfg.get_section_keys("pilot"):
+			if key in fields:
+				set(key, cfg.get_value("pilot", key))
+	audio.enabled = !quiet
+	AudioServer.set_bus_mute(0, quiet)
+	audio.crowd(false)
+	get_viewport().scaling_3d_scale = scale_3d
+	add_child(cam)
+	garage = Hall.new().hangar()
+	add_child(garage)
+	arena = Hall.new().arena()
+	add_child(arena)
+	globe = Globe.new()
+	add_child(globe)
+	rebuild()
+	hud = UI.new()
+	hud.game = self
+	get_viewport().size_changed.connect(hud.queue_redraw)
+	add_child(hud)
+	go("home")
+	fade = 1.
+
+
+const fields = [
+	"paint",
+	"bot_name",
+	"coins",
+	"wins",
+	"fights",
+	"parts",
+	"owned",
+	"unlock",
+	"runs",
+	"cups",
+	"cup",
+	"quiet",
+	"scale_3d"
+]
+
+
+func save():
+	var cfg = ConfigFile.new()
+	for key in fields:
+		cfg.set_value("pilot", key, get(key))
+	cfg.save(SAVE)
+
+
+func rebuild():
+	if hero:
+		hero.visible = false
+		hero.queue_free()
+	hero = Chassis.new()
+	garage.add_child(hero)
+	var kit = parts.duplicate()
+	if page == "shop":
+		kit[slot] = preview
+	hero.build(kit, paint)
+	hero.rotation.y = rotation_target
+	Hall.mist(hero.head, Vector3(0, .047, .31), "2cfaff85", .72, .25)
+	for bones in hero.limbs:
+		Hall.mist(bones[5], Vector3(0, -.116, 0), "000206fa", 1.01, 1.05, false, false)
+
+
+func go(next):
+	if next == "shop" and page != "shop":
+		shop_from = page
+	voice.stop()
+	if page == "shop" and next != "shop":
+		page = next
+		rebuild()
+	page = next
+	fade = .54
+	bubble = 0.
+	paused = false
+	garage.visible = page in ["home", "garage", "shop", "settings", "voice"]
+	arena.visible = page in ["fight", "result"]
+	globe.visible = page == "world"
+	audio.crowd(page == "fight")
+	if page != "fight" and page != "result" and bout:
+		bout.queue_free()
+		bout = null
+	if garage.visible:
+		cam.fov = 31.
+		cam.position = Vector3(0, 1.87, 6.3)
+		cam.look_at(Vector3(0, 1.26, 0))
+		rotation_target = -.46
+	elif globe.visible:
+		cam.fov = 34.
+		cam.position = Vector3(0, 0, 5.91)
+		cam.look_at(Vector3.ZERO)
+
+
+func tell(msg):
+	notice = msg
+	bubble = 2.15
+
+
+func has_part(i, j):
+	return unlock or (owned[i] & (1 << j)) != 0
+
+
+func start(kind):
+	match_type = kind
+	if bout:
+		bout.visible = false
+		bout.queue_free()
+	foe = (bot_name + 1 + randi() % (Spec.names.size() - 1)) % Spec.names.size()
+	var ink = (paint + 1 + randi() % (Spec.paints.size() - 1)) % Spec.paints.size()
+	if paint in [0, 4] and ink in [0, 4]:
+		ink = 1
+	var opponent = Spec.random_kit()
+	if kind == "cup":
+		foe = (cup * 2 + round_no + 1) % Spec.names.size()
+		if foe == bot_name:
+			foe = (foe + 1) % Spec.names.size()
+		for j in range(2 + round_no):
+			opponent[j] = (cup + round_no) % 4
+	arena.set_event(
+		Spec.venues[cup] if kind == "cup" else "1 V 1",
+		["28b2e8", "e56d21", "df2950", "1dbd92", "714eef"][cup] if kind == "cup" else "41729d"
+	)
+	rng_seed = randi()
+	bout = Broadcast.new(cam, audio, arena, [parts, opponent], [paint, ink], rng_seed)
+	add_child(bout)
+	go("fight")
+	bout.update(0.)
+	if voice.enabled:
+		voice.begin(-1)
+
+
+func finish():
+	var won = bout.sim.result == 0
+	fights += 1
+	if won:
+		wins += 1
+	payout = 185 if won else 65
+	if match_type == "cup" and won:
+		round_no += 1
+		payout += 105 + cup * 25
+		if round_no == 3:
+			cups[cup] += 1
+			payout += 500
+	if match_type == "cup":
+		runs[cup] = round_no if won and round_no < 3 else 0
+	coins += payout
+	save()
+	go("result")
+	audio.play("win" if won else "bell")
+
+
+func back():
+	match page:
+		"fight":
+			paused = !paused
+			audio.crowd(!paused)
+			if paused:
+				voice.stop()
+			elif voice.enabled:
+				voice.begin(-1)
+		"voice":
+			go("settings")
+		"shop":
+			go(shop_from)
+		"result":
+			go("world" if match_type == "cup" else "home")
+		"home":
+			go("settings")
+		_:
+			go("home")
+
+
+func action(id):
+	hud.queue_redraw()
+	audio.play("tap", -9)
+	var idx = int(id.get_slice("/", 1)) if "/" in id else 0
+	match id.get_slice("/", 0):
+		"back":
+			back()
+		"home", "world", "garage", "settings", "voice":
+			go(id)
+		"train":
+			voice.begin(idx)
+		"clear":
+			voice.remove()
+		"listen":
+			voice.stop()
+			voice.enabled = !voice.enabled and voice.complete()
+			voice.save()
+		"shop":
+			preview = parts[slot]
+			go("shop")
+		"fight":
+			start("quick")
+		"again":
+			start(match_type)
+		"cup":
+			round_no = runs[cup]
+			start("cup")
+		"venue":
+			cup = idx
+			save()
+		"slot":
+			slot = idx
+			preview = parts[slot]
+			if page == "shop":
+				rebuild()
+		"equip":
+			if has_part(slot, idx):
+				parts[slot] = idx
+				save()
+				rebuild()
+				tell("Part equipped")
+			else:
+				preview = idx
+				go("shop")
+				rebuild()
+		"preview":
+			preview = idx
+			rebuild()
+		"buy":
+			if !has_part(slot, preview):
+				var cost = Spec.price(slot, preview)
+				if cost > coins:
+					tell("Fight to earn more credits")
+					return
+				coins -= cost
+				owned[slot] |= 1 << preview
+			parts[slot] = preview
+			save()
+			tell("Part equipped")
+		"paint":
+			paint = idx
+			rebuild()
+			save()
+		"name":
+			bot_name = (bot_name + 1) % Spec.names.size()
+			save()
+		"sound":
+			quiet = !quiet
+			audio.enabled = !quiet
+			AudioServer.set_bus_mute(0, quiet)
+			save()
+		"quality":
+			scale_3d = 1. if scale_3d < 1. else .77
+			get_viewport().scaling_3d_scale = scale_3d
+			save()
+		"unlock":
+			unlock = !unlock
+			if !unlock:
+				for j in 6:
+					if !has_part(j, parts[j]):
+						parts[j] = 0
+				rebuild()
+			save()
+		"coach":
+			if !bout or bout.sim.fighters[0].down > .18 or bout.sim.fighters[0].rest > .1:
+				return
+			bout.sim.call_coach(["Attack", "Defend", "Head"][idx])
+			audio.play("call", -12, 1. + idx * .12)
+		"skip":
+			bout.slow = -1.
+			bout.replay_cooldown = 14.
+			bout.apply(bout.sim.frame(), bout.elapsed)
+
+
+func _notification(what):
+	if (
+		what == NOTIFICATION_APPLICATION_PAUSED
+		or what == NOTIFICATION_WM_GO_BACK_REQUEST
+		or what == NOTIFICATION_WM_CLOSE_REQUEST
+	):
+		if hud:
+			if what == NOTIFICATION_APPLICATION_PAUSED:
+				voice.stop()
+			save()
+			if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+				back()
+			elif what == NOTIFICATION_APPLICATION_PAUSED and page == "fight":
+				paused = true
+				audio.crowd(false)
+		if what == NOTIFICATION_WM_CLOSE_REQUEST:
+			get_tree().quit()
+
+
+func _process(dt):
+	# Idle hangar menus keep their draw commands until state changes.
+	var redraw = fade > 0 or bubble > 0 or page in ["fight", "world", "voice"]
+	dt = minf(dt, .12)
+	time += dt
+	bubble -= dt
+	fade = move_toward(fade, 0., dt * 2.7)
+	if garage.visible:
+		hero.rotation.y = lerp_angle(hero.rotation.y, rotation_target, minf(1, dt * 11.))
+		hero.pose({}, time)
+	elif page == "world":
+		var size = get_viewport().get_visible_rect().size
+		globe.position.x = -.166 * size.x / size.y * 3.59
+		globe.orient(cup, dt)
+	elif page == "fight" and !paused:
+		bout.update(dt)
+		if bout.sim.result >= 0 and voice.listening:
+			voice.stop()
+		if bout.completed:
+			finish()
+	if redraw:
+		hud.queue_redraw()

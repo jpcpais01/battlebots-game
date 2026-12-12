@@ -1,0 +1,149 @@
+extends RefCounted
+# Build an entire rigid assembly in one vertex-colored surface.
+const shader = preload("res://metal.gdshader")
+static var alloy: ShaderMaterial
+var st = SurfaceTool.new()
+var tint: Color
+var trans := Transform3D.IDENTITY
+var vertices := 0
+
+
+func _init():
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if !alloy:
+		alloy = ShaderMaterial.new()
+		alloy.shader = shader
+
+
+func tri(a: Vector3, b: Vector3, c: Vector3):
+	var n = (b - a).cross(c - a).normalized()
+	st.set_normal(n)
+	st.add_vertex(a)
+	st.add_vertex(b)
+	st.add_vertex(c)
+	vertices += 3
+
+
+func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3):
+	tri(a, b, c)
+	tri(a, c, d)
+
+
+func paint(col, lit = false):
+	tint = Color(col)
+	tint.a = 1.0 if lit else 0.0
+	st.set_color(tint)
+
+
+# Chamfered armor with inset rims and optional taper.
+func box(p: Vector3, size: Vector3, col, b = .0, rot := Vector3.ZERO, taper = 1.0, lit = false):
+	paint(col, lit)
+	var t = trans * Transform3D(Basis.from_euler(rot), p)
+	var x = size.x * .5
+	var y = size.y * .5
+	var z = size.z * .5
+	b = minf(b, minf(x, minf(y, z)) * .91)
+	if b <= 0:
+		var v = []
+		for j in [-1, 1]:
+			for i in [Vector2(-1, -1), Vector2(-1, 1), Vector2(1, 1), Vector2(1, -1)]:
+				v.append(t * Vector3(i.x * x * (taper if j == 1 else 1.), j * y, i.y * z))
+		quad(v[3], v[2], v[1], v[0])
+		quad(v[4], v[5], v[6], v[7])
+		for i in 4:
+			var k = (i + 1) % 4
+			quad(v[i], v[k], v[k + 4], v[i + 4])
+		return
+	var rings = []
+	for j in 4:
+		var inset = b * .58 if j == 0 or j == 3 else 0.
+		var a = x * (taper if j >= 2 else 1.) - inset
+		var d = z - inset
+		var h = [-y, -y + b * .58, y - b * .58, y][j]
+		var f = b - inset * .76
+		var pts = []
+		for q in [
+			Vector2(-a, -d + f),
+			Vector2(-a, d - f),
+			Vector2(-a + f, d),
+			Vector2(a - f, d),
+			Vector2(a, d - f),
+			Vector2(a, -d + f),
+			Vector2(a - f, -d),
+			Vector2(-a + f, -d)
+		]:
+			pts.append(t * Vector3(q.x, h, q.y))
+		rings.append(pts)
+	for i in 8:
+		var k = (i + 1) % 8
+		for j in 3:
+			quad(rings[j][i], rings[j][k], rings[j + 1][k], rings[j + 1][i])
+		tri(t * Vector3(0, y, 0), rings[3][i], rings[3][k])
+		tri(t * Vector3(0, -y, 0), rings[0][k], rings[0][i])
+
+
+func rod(a: Vector3, b: Vector3, r: float, col, n = 10, lit = false, r2 = -1.):
+	paint(col, lit)
+	var axis = (b - a).normalized()
+	var x = axis.cross(Vector3.UP if abs(axis.y) < .96 else Vector3.FORWARD).normalized()
+	var z = axis.cross(x)
+	var u = trans * (a + x * r)
+	var v = trans * (b + x * (r if r2 < 0 else r2))
+	for i in range(1, n + 1):
+		var dir = x * cos(i * TAU / n) + z * sin(i * TAU / n)
+		var m = trans * (a + dir * r)
+		var l = trans * (b + dir * (r if r2 < 0 else r2))
+		quad(u, m, l, v)
+		tri(trans * a, m, u)
+		tri(trans * b, v, l)
+		u = m
+		v = l
+
+
+func ring(
+	p: Vector3, r: float, width: float, col, lit = true, vertical = false, start = 0., span = TAU, n = 96
+):
+	paint(col, lit)
+	var prev
+	var outer
+	for i in n + 1:
+		var a = start + span * i / n
+		var d = Vector3(cos(a), sin(a), 0) if vertical else Vector3(cos(a), 0, sin(a))
+		var u = trans * (p + d * r)
+		var v = trans * (p + d * (r + width))
+		if i:
+			quad(prev, u, v, outer)
+		prev = u
+		outer = v
+
+
+func finish(parent, material = null):
+	var m = MeshInstance3D.new()
+	m.mesh = st.commit()
+	m.material_override = material if material else alloy
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(m)
+	return m
+
+
+# Flat ribbons are used on sub-pixel geometry such as chain links.
+func ribbon(a: Vector3, b: Vector3, r, col):
+	var normal = (b - a).cross(Vector3.BACK).normalized() * r
+	paint(col, true)
+	quad(trans * (a - normal), trans * (a + normal), trans * (b + normal), trans * (b - normal))
+
+
+# The audience faces the ring. Only the front half of each curved profile
+# is visible from the broadcast camera. Omit the rear and internal caps.
+func profile(a: Vector3, b: Vector3, r: float, col, r2: float):
+	var width = (b - a).cross(Vector3.BACK).normalized()
+	paint(col, true)
+	var back = Vector3.FORWARD
+	var u = trans * (a - width * r)
+	var v = trans * (b - width * r2)
+	for d in [back * .82 - width * .67, back * .82 + width * .67, width]:
+		var m = trans * (a + d * r)
+		var l = trans * (b + d * r2)
+		quad(u, m, l, v)
+		u = m
+		v = l

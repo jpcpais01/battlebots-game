@@ -1,0 +1,99 @@
+extends SceneTree
+# Run with a separate XDG_DATA_HOME so career tests cannot alter a real save.
+const Main = preload("res://main.tscn")
+var game
+
+
+func _initialize():
+	if not OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/bb-test-"):
+		printerr("Please run using XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX)")
+		quit(2)
+		return
+	test.call_deferred()
+
+
+func open():
+	game = Main.instantiate()
+	root.add_child(game)
+	game.set_process(false)
+	game.audio.enabled = false
+
+
+func test():
+	open()
+	game.action("shop")
+	game.action("back")
+	assert(game.page == "home")
+	game.action("garage")
+	game.action("paint/3")
+	game.action("equip/2")
+	assert(game.page == "shop")
+	game.action("buy")
+	game.action("buy")
+	assert(game.coins == 960 and game.parts[0] == 2)
+	game.action("back")
+	game.action("back")
+	game.action("settings")
+	game.action("unlock")
+	game.action("back")
+	game.action("garage")
+	game.action("slot/3")
+	game.action("equip/3")
+	assert(game.parts[3] == 3)
+	game.action("back")
+	game.action("settings")
+	game.action("unlock")
+	assert(game.parts[3] == 0 and game.parts[0] == 2)
+	game.action("back")
+	game.action("world")
+	game.action("venue/2")
+	game.action("cup")
+	game.action("back")
+	assert(game.paused)
+	game.action("back")
+	game.action("coach/0")
+	assert(game.bout.sim.advice == "Attack")
+	# Inject outcomes to deterministically exercise each tournament branch.
+	game.bout.sim.result = 0
+	game.finish()
+	assert(game.runs[2] == 1 and game.coins == 1300)
+	game.action("back")
+	game.action("venue/4")
+	game.queue_free()
+	await process_frame
+	open()
+	assert(game.cup == 4 and game.parts[0] == 2 and game.paint == 3)
+	game.action("world")
+	game.action("venue/2")
+	game.action("cup")
+	assert(game.round_no == 1)
+	game.bout.sim.result = 0
+	game.finish()
+	game.action("again")
+	assert(game.round_no == 2)
+	game.bout.sim.result = 0
+	game.finish()
+	assert(game.cups[2] == 1 and game.runs[2] == 0 and game.payout == 840)
+	game.action("cup")
+	game.bout.sim.result = 1
+	game.finish()
+	assert(game.runs[2] == 0 and game.cups[2] == 1 and game.payout == 65)
+	game.action("home")
+	game.action("fight")
+	var saw_replay = false
+	var salute = false
+	for i in 2000:
+		game._process(.06)
+		if game.bout.slow >= 0:
+			saw_replay = true
+		if game.bout.exiting > 1.3:
+			salute = true
+		if game.page == "result":
+			break
+	assert(saw_replay and salute and game.page == "result" and game.fights == 5)
+	print(
+		"PASS purchases, test mode, restart, cup rewards, loss, pause, coach, full fight, replay, stretcher"
+	)
+	game.queue_free()
+	await create_timer(.14).timeout
+	quit()
