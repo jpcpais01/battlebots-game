@@ -35,8 +35,9 @@ jobs:
           curl -fsSL --retry 3 "https://raw.githubusercontent.com/$repo/$ref/BattleBots.apk" -o BattleBots.apk
           grep -Fq "$(sha256sum BattleBots.apk | cut -d' ' -f1)" notes
           sdk=$(find -H "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$sdk" verify --print-certs BattleBots.apk > signer
-          grep -Fx 'Signer #1 certificate SHA-256 digest: abe6a0035004cdabb50506a533adb5f96b851525bc7e07219e7b652d5137998e' signer
+          "$sdk" verify --print-certs-pem BattleBots.apk > signer
+          openssl x509 -in signer -outform DER -out cert.der
+          echo "abe6a0035004cdabb50506a533adb5f96b851525bc7e07219e7b652d5137998e  cert.der" | sha256sum --check
           "$(dirname "$sdk")/aapt" dump badging BattleBots.apk > manifest
           grep "^package: name='games.battlebots.pit' " manifest | grep -F "versionName='${tag#v}'"
           gh release upload "$tag" BattleBots.apk -R "$repo"
