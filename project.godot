@@ -23,6 +23,18 @@ textures/vram_compression/import_etc2_astc=true
 [audio]
 driver/enable_input=true
 [shader_globals]
+room_key={
+"type": "vec4",
+"value": Vector4(-0.396, 0.867, 0.301, 0)
+}
+room_fill={
+"type": "mat4",
+"value": Projection(1, 1, 1, 0.5, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1)
+}
+room_field={
+"type": "mat4",
+"value": Projection(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+}
 room_light={
 "type": "vec3",
 "value": Vector3(1, 1, 1)

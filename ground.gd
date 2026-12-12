@@ -4,6 +4,10 @@ extends MultiMeshInstance3D
 const DIM = Color("050919")
 const UP = Vector3.UP
 const KEY = Vector3(.456, 0, -.347)
+var slope = KEY
+var density = 1.
+var spread = .102
+var floor_light = null
 var used = 0
 var eye: Vector3
 var garage = false
@@ -58,8 +62,12 @@ func band(a: Vector3, b: Vector3, r: float, opacity: float, inner: float = 0., c
 
 func cast(a: Vector3, b: Vector3, r: float):
 	var h = maxf(0., (a.y + b.y) * .5)
-	var strength = .51 / (1. + .74 * h)
-	band(a + KEY * a.y, b + KEY * b.y, r + .102 * h, strength, .27 / (1. + h))
+	var strength = .51 * density / (1. + .74 * h)
+	var start = a + slope * a.y
+	var end = b + slope * b.y
+	if floor_light:
+		strength *= floor_light.at((start + end) * .5)
+	band(start, end, r + spread * h, strength, .27 / (1. + h))
 
 
 func mirror(p: Vector3):
@@ -131,7 +139,17 @@ func footprint(limb, size, maker, paint, eco):
 	band(mirror(toe), mirror(toe + UP * .22 * size), width, .47 * gain, .09, cap)
 
 
-func redraw(cam, actors, showroom = false, eco = false, referee = null):
+func redraw(cam, actors, showroom = false, eco = false, referee = null, room = null):
+	slope = KEY
+	density = 1.
+	spread = .102
+	floor_light = null
+	if room and room.weight > 0.:
+		floor_light = room
+		var ray = Vector3(-.396, .867, .301).lerp(room.direction, room.weight)
+		slope = -Vector3(ray.x, 0., ray.z) / maxf(.36, ray.y)
+		density = lerpf(1., .23 + room.strength * 1.18, room.weight)
+		spread = lerpf(.102, .178 - room.strength * .144, room.weight)
 	garage = showroom
 	eye = cam.global_position
 	used = 0

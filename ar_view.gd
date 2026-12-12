@@ -19,7 +19,7 @@ var started = false
 var bridge
 var external: ExternalTexture
 var screen: MeshInstance3D
-var light = Vector3.ONE
+var illumination = preload("res://ar_illumination.gd").new()
 var waiting = 0.
 var scanning = 0.
 var top_left = Vector2.INF
@@ -81,7 +81,7 @@ func guidance():
 	return MESSAGE.get(state, "Finding a surface…")
 
 
-func open():
+func open(full = true):
 	if !Engine.has_singleton("BattleAR"):
 		state = -1
 		return
@@ -89,7 +89,7 @@ func open():
 	external = ExternalTexture.new()
 	external.size = Vector2(get_window().size)
 	make_screen(external)
-	bridge.begin()
+	bridge.begin(full)
 
 
 func make_screen(feed: Texture2D):
@@ -114,7 +114,7 @@ func close():
 		bridge.end()
 		bridge = null
 	visible = false
-	RenderingServer.global_shader_parameter_set(&"room_light", Vector3.ONE)
+	illumination.clear()
 
 
 func _exit_tree():
@@ -127,7 +127,7 @@ func poll(cam, dt):
 	var size = get_window().size
 	var data = bridge.sample(external.get_external_texture_id(), size.x, size.y, WIDTHS[size_index], place)
 	place = false
-	if data == null or data.size() != 31:
+	if data == null or data.size() != 50:
 		state = -4
 		close()
 		return
@@ -182,5 +182,5 @@ func apply_frame(cam, data, size, dt):
 		eye = far_target.inverse() * eye
 	eye.origin *= units
 	cam.transform = eye
-	light = light.lerp(Vector3(data[10], data[11], data[12]), 1. - exp(-dt * 3.))
-	RenderingServer.global_shader_parameter_set(&"room_light", light)
+	illumination.update(cam, data, far_target.basis.inverse() if distant else Basis.IDENTITY,
+			dt, bridge if state == State.LOCKED else null)

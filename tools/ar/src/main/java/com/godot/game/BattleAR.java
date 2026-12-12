@@ -12,15 +12,18 @@ import org.godotengine.godot.plugin.GodotPlugin;
 import org.godotengine.godot.plugin.UsedByGodot;
 
 /** One rear-camera session. Lifecycle callbacks run on Android's UI thread,
- * sample() runs on Godot's GLES thread. No CPU camera images cross JNI. */
+ * sample() runs on Godot's GLES thread. No camera images are copied into Godot. */
 public final class BattleAR extends GodotPlugin {
     private static final int REQUEST = 4206;
     private static final int BUSY = 0, LOST = 5, DARK = 7, FAST = 8, FEATURES = 9;
     private static final int UNSUPPORTED = -1, DENIED = -2, INSTALL = -3, CAMERA = -4, STOPPED = -5;
     private static final float[] CORNERS = {-1, 1, 1, 1, -1, -1};
-    private final float[] uv = new float[6], projection = new float[16], tint = new float[4];
+    private final float[] uv = new float[6], projection = new float[16];
     // State, 3 UV corners, focal Y + principal point, light RGB, 4x4 view pose, two 16-bit footprint masks.
-    private final float[] out = new float[31];
+    // HDR validity, local key direction, power, average and XYZ gradients.
+    private final float[] out = new float[50];
+    private final RoomLight room = new RoomLight();
+    private boolean highQuality;
     private Session session;
     private Anchor anchor;
     private boolean wanted, running, installing, requesting, background;
@@ -32,8 +35,9 @@ public final class BattleAR extends GodotPlugin {
     public BattleAR(Godot godot) { super(godot); }
     @Override public String getPluginName() { return "BattleAR"; }
 
-    @UsedByGodot public synchronized void begin() {
+    @UsedByGodot public synchronized void begin(boolean full) {
         if (wanted) return;
+        highQuality = full;
         wanted = true;
         status = BUSY;
         runOnUiThread(this::open);
@@ -64,9 +68,21 @@ public final class BattleAR extends GodotPlugin {
                 Config config = new Config(session);
                 config.setPlaneFindingMode(Config.PlaneFindingMode.HORIZONTAL);
                 config.setUpdateMode(Config.UpdateMode.LATEST_CAMERA_IMAGE);
-                config.setLightEstimationMode(Config.LightEstimationMode.AMBIENT_INTENSITY);
                 config.setFocusMode(Config.FocusMode.AUTO);
-                session.configure(config);
+                boolean hdr = highQuality;
+                if (hdr) {
+                    try {
+                        config.setLightEstimationMode(Config.LightEstimationMode.ENVIRONMENTAL_HDR);
+                        session.configure(config);
+                    } catch (UnsupportedConfigurationException | IllegalArgumentException e) {
+                        hdr = false;
+                    }
+                }
+                if (!hdr) {
+                    config.setLightEstimationMode(Config.LightEstimationMode.AMBIENT_INTENSITY);
+                    session.configure(config);
+                }
+                room.start(hdr);
             }
             session.resume();
             running = true;
@@ -102,6 +118,7 @@ public final class BattleAR extends GodotPlugin {
     @Override public synchronized void onMainPause() {
         background = true;
         search.reset();
+        room.reset();
         if (running) {
             running = false;
             session.pause();
@@ -113,6 +130,7 @@ public final class BattleAR extends GodotPlugin {
     @UsedByGodot public synchronized void end() {
         wanted = installing = false;
         search.reset();
+        room.reset();
         if (anchor != null) anchor.detach();
         anchor = null;
         if (running) session.pause();
@@ -134,6 +152,10 @@ public final class BattleAR extends GodotPlugin {
     private float[] state(int value) {
         out[0] = value;
         return out;
+    }
+
+    @UsedByGodot public synchronized float[] floorLight(float[] ndc) {
+        return room.floor(ndc);
     }
 
     @UsedByGodot public synchronized float[] sample(int id, int w, int h, int diameterCm, boolean place) {
@@ -192,12 +214,9 @@ public final class BattleAR extends GodotPlugin {
                 if (anchor.getTrackingState() != TrackingState.TRACKING) return state(LOST);
                 origin = anchor.getPose();
             }
-            LightEstimate light = frame.getLightEstimate();
-            boolean valid = light.getState() == LightEstimate.State.VALID;
-            if (valid) light.getColorCorrection(tint, 0);
-            for (int i = 0; i < 3; i++)
-                out[10+i] = valid ? Math.max(.6f, Math.min(1.35f, tint[i] * tint[3] / .466f)) : 1f;
-            origin.inverse().compose(eye).toMatrix(out, 13);
+            Pose inverse = origin.inverse();
+            inverse.compose(eye).toMatrix(out, 13);
+            room.observe(frame, inverse, anchor != null, out);
             return state(anchor == null ? search.previewState : LOCKED);
         } catch (NotTrackingException e) {
             search.reset();

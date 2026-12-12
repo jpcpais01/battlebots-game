@@ -15,26 +15,36 @@ varying vec3 wn;
 
 global uniform bool economy;
 global uniform vec3 room_light;
+global uniform vec4 room_key;
+global uniform mat4 room_fill;
+global uniform mat4 room_field;
 global uniform mat4 fighter_a;
 global uniform mat4 fighter_b;
 varying float visibility;
+varying float sunlit;
 const vec3 KEY=vec3(-.396,.867,.301);
+
+// Four bilinear weights per axis. The field stays on the floor when
+// the spectator moves. Extend each patch up along the estimated light.
+vec4 weights(float p){
+	return max(vec4(0.),1.-abs(clamp(p*.5+1.5,0.,3.)-vec4(0.,1.,2.,3.)));
+}
 
 // Project the head, torso and gloves along the same key as the deck
 // shadows. Penumbra grows with separation. A zero radius disables a hand.
-float shadow(vec3 p,vec4 sphere){
+float shadow(vec3 p,vec4 sphere,vec3 source){
 	vec3 d=sphere.xyz-p;
-	float h=dot(d,KEY);
-	vec3 offset=d-KEY*h;
+	float h=dot(d,source);
+	vec3 offset=d-source*h;
 	float width=sphere.w+.39*max(0.,h);
 	float axial=clamp((h-.008)*8.,0.,1.);
 	float lateral=max(0.,1.-dot(offset,offset)/(.0001+width*width));
 	return axial*lateral*sphere.w/(.001+sphere.w+.29*max(0.,h));
 }
 
-float shade(vec3 p,mat4 body){
-	float core=max(shadow(p,body[0]),shadow(p,body[1]));
-	float guard=max(shadow(p,body[2]),shadow(p,body[3]));
+float shade(vec3 p,mat4 body,vec3 source){
+	float core=max(shadow(p,body[0],source),shadow(p,body[1],source));
+	float guard=max(shadow(p,body[2],source),shadow(p,body[3],source));
 	return max(core,guard);
 }
 
@@ -48,9 +58,16 @@ void vertex(){
 	}
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 	wn=MODEL_NORMAL_MATRIX*NORMAL;
+	vec3 source=KEY;
+	sunlit=1.;
+	if(room_key.w>0.){
+		source=normalize(mix(KEY,room_key.xyz,room_key.w));
+		vec2 foot=wp.xz-source.xz*(wp.y/max(.36,source.y));
+		sunlit=mix(1.,dot(weights(foot.y),room_field*weights(foot.x)),room_key.w);
+	}
 	visibility=1.;
-	if(fighter_a[0].w>0.) visibility-=.91*shade(wp,fighter_a);
-	if(fighter_b[0].w>0.) visibility=min(visibility,1.-.91*shade(wp,fighter_b));
+	if(fighter_a[0].w>0.) visibility-=.91*shade(wp,fighter_a,source);
+	if(fighter_b[0].w>0.) visibility=min(visibility,1.-.91*shade(wp,fighter_b,source));
 }
 
 vec3 environment(vec3 d, float blur){
@@ -124,7 +141,9 @@ void fragment(){
 			+.27*powder+1.06*matte-1.04*pearl-.62*anodized;
 	rough=clamp(rough+grain*1.28-finish.a*.94+.73*recess-1.09*lip,.65,5.);
 	vec3 spec=environment(r,rough);
-	float key=max(0.,dot(n,KEY))*visibility;
+	float ar=room_key.w;
+	vec3 source=mix(KEY,room_key.xyz,ar);
+	float key=max(0.,dot(n,source))*visibility*sunlit;
 	float soft=max(0.,dot(n,vec3(.75,.16,.64)));
 	vec3 c;
 	if(economy){
@@ -132,12 +151,44 @@ void fragment(){
 		c=base*(vec3(.064,.101,.161)+vec3(1.,.88,.75)*key*1.21+vec3(.14,.29,.45)*soft);
 		c+=spec*(.043+.36*fresnel+base*bare*.55)+vec3(.19,.42,.71)*fresnel;
 	}else{
-		float edge=max(0.,dot(n,vec3(.55,.48,-.68)));
-		float amber=max(0.,dot(n,vec3(-.86,.11,-.49)));
 		float sky=clamp(n.y*.5+.5,0.,1.);
-		vec3 ambient=mix(vec3(.021,.026,.043),vec3(.123,.167,.251),sky*sky);
-		vec3 illumination=ambient*cavity+vec3(1.,.867,.737)*key*1.24
-				+vec3(.17,.31,.53)*soft*soft;
+		vec3 illumination=vec3(0.);
+		vec3 rim=vec3(0.);
+		vec3 kick=vec3(0.);
+		vec3 direct=vec3(1.,.853,.69);
+		float bulb=max(0.,dot(r,mix(vec3(-.407,.778,.479),room_key.xyz,ar)));
+		float lobe=bulb*bulb;
+		lobe*=lobe;
+		lobe*=lobe;
+		// Once the AR estimate has settled, skip the staged arena lights.
+		if(ar<1.){
+			float edge=max(0.,dot(n,vec3(.55,.48,-.68)));
+			float amber=max(0.,dot(n,vec3(-.86,.11,-.49)));
+			vec3 ambient=mix(vec3(.021,.026,.043),vec3(.123,.167,.251),sky*sky);
+			illumination=ambient*cavity+vec3(1.,.867,.737)*key*1.24
+					+vec3(.17,.31,.53)*soft*soft;
+			rim=edge*edge*edge*edge*edge*vec3(.12,.53,1.14)+fresnel*vec3(.056,.114,.21);
+			rim+=vec3(.96,.174,.031)*amber*amber*amber*amber*amber*amber;
+			rim+=vec3(.17,.48,.97)*smoothstep(.80,.995,r.x)*(.29+fresnel);
+			kick=vec3(.25,.55,.91)*fresnel*edge*edge;
+		}
+		if(ar>0.){
+			// Approximate broad reflections with the measured RGB sky gradient.
+			// Polished metal gets a tighter image of the brightest source.
+			vec3 sky_mean=room_fill[0].xyz;
+			mat3 sky_slope=mat3(room_fill[1].xyz,room_fill[2].xyz,room_fill[3].xyz);
+			float power=room_fill[0].w;
+			vec3 lamp=vec3(room_fill[1].w,room_fill[2].w,room_fill[3].w)*power;
+			direct=mix(direct,lamp*1.65*sunlit,ar);
+			vec3 bounce=max(.16*sky_mean,sky_mean+sky_slope*n);
+			vec3 diffuse=bounce*(.24+.14*sky-.13*power)*cavity;
+			illumination=mix(illumination,diffuse*(.52+.48*sunlit)+lamp*key*1.86,ar);
+			vec3 reflected=max(.08*sky_mean,sky_mean+(sky_slope*r)*(1.55-.16*rough));
+			vec3 reflection=reflected*(.15+.46*max(0.,r.y))+lamp*lobe*sunlit*1.62;
+			spec=mix(spec,(reflection+spec*.24*sky_mean)*(.49+.51*sunlit),ar);
+			rim=mix(rim,sky_mean*fresnel*.14,ar);
+			kick*=1.-ar;
+		}
 		vec3 albedo=mix(COLOR.rgb,vec3(.72,.76,.8),lip*.84);
 		float composite=1.-step(.05,COLOR.a);
 		albedo*=1.+grain*(.21+.21*cast-.11*pearl)+finish.b*(composite*.86+slate*.39);
@@ -151,24 +202,18 @@ void fragment(){
 		c+=spec*mix(f0*tint,vec3(.79),fresnel)*(1.-matte*.48)*visibility;
 		// Narrow, long strip reflections separate dark mechanisms from the far wall.
 		float strip=smoothstep(.53,.87,r.y)*(1.-smoothstep(.88,.97,r.y));
-		c+=vec3(.59,.82,1.)*strip*visibility*tint*(.088+.21*bare+.094*slate);
-		c+=edge*edge*edge*edge*edge*vec3(.12,.53,1.14)+fresnel*vec3(.056,.114,.21);
-		c+=vec3(.96,.174,.031)*amber*amber*amber*amber*amber*amber;
+		c+=vec3(.59,.82,1.)*strip*visibility*tint*(.088+.21*bare+.094*slate)*(1.-ar*.8);
+		c+=rim;
 		c+=vec3(.035,.094,.16)*pearl*fresnel+vec3(.065,.021,.19)*anodized*(1.-facing);
 		// Curved clearcoat gets a broad softbox and a tighter hotspot
 		// from the warm bank. Suppress the brightest glints on rough metal.
-		float bulb=max(0.,dot(r,vec3(-.407,.778,.479)));
-		float hot=bulb*bulb;
-		hot*=hot;
-		hot*=hot;
-		hot*=hot;
+		float hot=lobe*lobe;
 		float gleam=hot*hot*hot*hot;
-		c+=(.13*hot+.92*gleam)*vec3(1.,.853,.69)*visibility*(1.-.78*matte);
-		c+=vec3(.17,.48,.97)*smoothstep(.80,.995,r.x)*(.29+fresnel);
+		c+=(.13*hot+.92*gleam)*direct*visibility*(1.-.78*matte);
 		c*=cavity*(.61+.39*visibility)*(1.-.925*recess);
 		c+=lip*(spec*.19+vec3(.12,.16,.22));
 		// Narrow, cool kick along the silhouette, including dark underframes.
-		c+=vec3(.25,.55,.91)*fresnel*edge*edge;
+		c+=kick;
 		c+=max(0.,finish.a)*(.19+key)*vec3(.29,.34,.41);
 	}
 	c=sqrt(max(c,vec3(0.)));

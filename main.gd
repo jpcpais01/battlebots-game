@@ -236,7 +236,7 @@ func start(kind, in_room = false):
 		bout.visible = false
 		lighting.visible = false
 		audio.pause_match(true)
-		ar.open()
+		ar.open(scale_3d >= 1.)
 	bout.update(0.)
 	if !in_room:
 		walkout()
@@ -401,7 +401,7 @@ func action(id):
 				ar.queue_free()
 				ar = AR.new()
 				add_child(ar)
-				ar.open()
+				ar.open(scale_3d >= 1.)
 		"venue", "pin":
 			cup = idx
 			save()
@@ -551,7 +551,7 @@ func _process(dt):
 	if garage.visible:
 		lighting.redraw(cam, [hero], true, scale_3d < 1.)
 	elif ar and bout.visible:
-		lighting.redraw(cam, bout.bots, false, scale_3d < 1.)
+		lighting.redraw(cam, bout.bots, false, scale_3d < 1., null, ar.illumination)
 	elif arena.visible and bout and !paused:
 		lighting.redraw(cam, bout.bots, false, scale_3d < 1., bout.referee)
 	if redraw:

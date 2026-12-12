@@ -38,6 +38,8 @@ func far_view():
 	game.action("augmented")
 	staged = game.ar
 	var saved = pose.duplicate()
+	pose.append_array(PackedFloat32Array([1, -.59,.8,.13, 5.,3.55,2.1, .77,.91,1.12,
+		.12,.06,-.09, .28,.33,.41, -.18,-.11,-.03]))
 	pose[25] = 0.
 	pose[26] = 0.
 	pose[27] = 0.
@@ -81,7 +83,10 @@ func far_view():
 	game.action("height/1")
 	assert(AR.HEIGHTS[staged.height_index] == 5)
 	for i in 110:
+		sample_frame(AR.State.LOCKED)
 		game._process(1. / 30.)
+	assert(staged.illumination.weight == 1.)
+	var shadow_axis = game.lighting.slope
 	await snap("far-live")
 	sample_frame(AR.State.LOST)
 	var elapsed = b.elapsed
@@ -98,6 +103,7 @@ func far_view():
 	game._process(.05)
 	assert(b.visible and b.elapsed > elapsed and !game.audio.paused)
 	assert(staged.far_target == target and target.basis.y.is_equal_approx(Vector3.UP))
+	assert(game.lighting.slope.distance_to(shadow_axis) < .001)
 	assert(is_equal_approx(cam.position.distance_to(preview.origin), .5 * 2.4 / 5.))
 	assert(cam.unproject_position(Vector3.ZERO).distance_to(aim) > 30.)
 	await snap("far-pan")
