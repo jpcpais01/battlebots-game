@@ -1,6 +1,6 @@
 # BattleBots
 
-[Download the Android APK](https://github.com/jpcpais01/battlebots-game/releases/download/v0.1.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.1.0)
+[Download the Android APK](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.1.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.1.0)
 
 Version 0.1.0 is a test build for ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
