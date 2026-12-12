@@ -652,7 +652,8 @@ func motion(i, dt):
 			if carry > 0.:
 				a.blend_from = a.pose
 				a.blend_start = -dt
-				a.blend_time = minf(.14, carry + dt)
+				# Leave the outgoing glove time to fold, even on a late link.
+				a.blend_time = clampf(carry + dt, .108, .14)
 				if moving:
 					var limit = a.entry * Rig.LIFT_START if a.state in KICKS else a.entry
 					a.blend_time = minf(a.blend_time, dt + limit)
@@ -1054,6 +1055,9 @@ func impact(i, hit, dt, clash = false):
 	b.parts[zone] -= damage * (1.32 if zone in [3, 4] else 1.61)
 	if b.parts[zone] <= 0 and b.broken[zone] < 0:
 		b.broken[zone] = maxi(0, b.vol[3][hit[4]])
+		# A second sweep this tick must see the exposed wrist or missing limb.
+		if zone >= 3:
+			b.vol = Rig.shapes(b)
 	b.hp = maxf(0., b.hp - damage * (1.21 if zone == 0 else .964))
 	if clash:
 		a.impact_vel -= n * minf(4., impulse / a.mass * 3.)

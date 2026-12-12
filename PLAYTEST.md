@@ -1,5 +1,12 @@
 # Playtest record
 
+## Android 0.5.3 — Fist alignment
+
+- Recreated the three Parts Shop examples from the screenshots on 12 December 2026 in Godot 4.7.2. The rear knuckle axis differed from the forearm by 131° for Vector arms with Arc Flash, 144° with Pile Driver and 146° for Kite arms with Piston Punch. The shop had independent hand positions and fixed fist angles. The new idle pose builds the upper arm from its shoulder and points the knuckles along the forearm. All three builds now align on both sides. The comparison in `build/Wrists-0.5.3.jpg` shows 0.5.2 above 0.5.3.
+- Guard and punch poses limit wrist flex. The solver uses the fitted knuckle offset for a piston stop or shoulder grip, blends rotations along the shortest arc and gives the outgoing hand time to fold in a combination. Detached limbs now update the contact shapes within the same tick. Reviewing intermediate poses caught the free elbow reversing during a low kick. The balancing hand now sweeps around the shoulder.
+- Sampled both arms across all 4,096 kits in the shop and guard poses. The idle fists cleared the trunk, thighs and knees in the sphere tests. Across 69,120 half-tick wrist samples from 24 matchups, maximum bend was 24.1°. Peak change in orientation between ticks was 45.8°. All 306 sampled strike transitions stayed under 15 cm of travel. None of the 211 recorded punch contacts had more than 8 cm of separation or overlap. Both clinches and throws landed in 35 of 36 controlled pairs with two hands in contact. The broadcast test covered 12,184 frames including 2,598 replay frames.
+- All 17 tests passed with temporary saves. The 200 simulations averaged 22.57 seconds without decisions. Factory wins across 72 pairings were Forge 24, Kite 8, Bastion 25 and Vector 15. Factory balance and one overextended leg sample in the footwork test remain open. The ARM64 APK (code 12) passed signature, ZIP and 16 KB alignment checks and has the same certificate as 0.5.2. Visual checks used desktop software rendering. No physical phone test.
+
 ## Android 0.5.2 — Foot pressure and strike inertia
 
 - Compared with `ddddc1c` in Godot 4.7.2 on 12 December 2026. At one third of a second, both fighters moved in the same lateral direction in all 24 openings (seeds 711–734 across four factory sets and two hybrids). The robots also kept correcting toward a fixed separation and aimed at a world point through extension.

@@ -249,6 +249,19 @@ static func actuate(p, goal: Vector3, socket: Vector3, span: float, tip = V) -> 
 	return m.pos
 
 
+# The cuff is on the -Z end of every fist. Preserve twist about the
+# knuckle axis while allowing only a small bend at the wrist bearing.
+static func seat_wrist(elbow: Vector3, hand: Vector3, pose: Vector3, flex: float) -> Vector3:
+	var axis = (hand - elbow).normalized()
+	var mount = Basis.from_euler(pose)
+	var angle = mount.z.angle_to(axis)
+	if angle <= flex:
+		return pose
+	var turn = Quaternion(mount.z, axis)
+	var swing = Quaternion.IDENTITY.slerp(turn, 1. - flex / angle)
+	return (Basis(swing) * mount).get_euler()
+
+
 static func solve(kit, p, time):
 	var idle = p.is_empty()
 	var body = kit[1]
@@ -446,24 +459,31 @@ static func solve(kit, p, time):
 		var s = 2 * j - 1
 		var lead = 1. if s < 0 else 0.
 		var shoulder = torso * Vector3(Spec.span[body] * s, Spec.socket_y[body], 0)
-		var hand = (
-			Vector3(
-				[.58, .44, .49, .695][arms] * s,
-				[1.18, 1.21, 1.48, .995][arms] + lead * [.122, .392, .078, .143][arms] + wave * .036,
-				[.428, .174, .521, .135][arms] - s * [.087, .48, .086, .23][arms]
+		var hand: Vector3
+		var wrist: Vector3
+		var length1 = arm_len * .499
+		var elbow: Vector3
+		if idle:
+			# Pose each link from its actual socket. The lead elbow opens
+			# farther and the trailing fist hangs just ahead of the hip.
+			var flare = [.33, .24, .39, .29][arms] + .024 * wave + (1. - lead) * .12
+			var reach = [-.21, -.34, -.19, -.29][arms] + lead * .33 - (1. - lead) * .28
+			elbow = shoulder + Vector3(s * flare, -1., reach).normalized() * length1
+			var pitch = [.63, .49, .29, .47][arms] - lead * [.44, .76, .33, .54][arms]
+			pitch += [.045, -.06, .087, -.015][kit[4]] + wave * .043
+			var inward = .12 + lead * .18
+			wrist = Vector3(pitch, -s * inward, s * (.14 + lead * .16))
+			hand = elbow + Basis.from_euler(wrist).z * length1
+		else:
+			hand = Vector3(s * .285, 1.967 + bounce - low - .132 * lead, .403 + .21 * lead)
+			hand += Vector3(s * .027 * wave, 0, -wave * .028)
+			var extension = 0.
+			# The resting position accommodates each assembly's mass and reach.
+			hand += Vector3(
+				[.03, .024, -.023, .014][kit[4]] * s,
+				[-.061, -.106, .037, -.024][kit[4]],
+				[.015, .065, -.028, .137][kit[3]] * lead
 			)
-			if idle
-			else Vector3(s * .285, 1.967 + bounce - low - .132 * lead, .403 + .21 * lead)
-		)
-		hand += Vector3(s * .027 * wave, 0, -wave * .028)
-		var extension = 0.
-		# The resting position accommodates each assembly's mass and reach.
-		hand += Vector3(
-			[.03, .024, -.023, .014][kit[4]] * s,
-			[-.061, -.106, .037, -.024][kit[4]],
-			[.015, .065, -.028, .137][kit[3]] * lead
-		)
-		if !idle:
 			hand += Vector3(.034 * rhythm, .059 * sin(time * 6.13 + s), .077 * rhythm * s) * sway
 			hand += (
 				Vector3(
@@ -485,7 +505,11 @@ static func solve(kit, p, time):
 				var balance = (
 					Vector3(s * .82, 1.48, -.16) if side == s else Vector3(s * .29, 2.04, .51)
 				)
-				hand = hand.lerp(balance, .5 * chamber + .5 * kick)
+				var open = .5 * (chamber + kick)
+				hand = hand.lerp(balance, open)
+				if s == side:
+					# Sweep around the shoulder rather than through its socket.
+					hand += Vector3(.21 * s, -.17, .18) * (4. * open * (1. - open))
 			elif punching:
 				if side == s:
 					extension = punch
@@ -527,40 +551,53 @@ static func solve(kit, p, time):
 				hand = hand.lerp(brace, reach)
 			if j == p.get("salute_side", 1):
 				hand = hand.lerp(Vector3(s * .68, 1.29, -.96), rest)
-		if punching:
-			# During the windup the shoulder can advance past a drawn-back
-			# hand. Keep the forearm folded in front of its socket.
-			var room = .32 * arm_len
-			hand.z += maxf(0., shoulder.z + room - hand.z) * smoothstep(0., .42, p.charge)
-		var wrist = Vector3(
-			[-.3, -.48, -.78, -.056][kit[4]] if idle else -.82 + .83 * extension + grab * .68,
-			-.193 * s * (1. - extension),
-			s * extension * (.17 + .54 * arc)
-		)
-		if extension > 0.:
-			wrist.y -= s * arc * extension
-			wrist.x -= dip * extension
-		var length1 = arm_len * .499
-		if punching and s == side:
-			var tip = Basis.from_euler(wrist).z * p.get("tip", 0.)
-			hand = actuate(p, hand, shoulder, length1 * 1.994, tip)
-		if s == side and p.has("stop_plane"):
-			# Limit the striking surface, including any piston extension.
-			# Do this before the joint solve so the elbow absorbs the stop.
-			var tip = hand + Basis.from_euler(wrist).z * p.tip
-			var depth = p.stop_plane.distance_to(tip)
-			hand -= p.stop_plane.normal * clampf(depth, 0., .245) * p.stop_weight
-		hand = shoulder + (hand - shoulder).limit_length(length1 * 1.994)
-		var pole = Vector3(s * (.6 + wind * .25), -1, -.48)
-		if side == s and punching:
-			# A hooking elbow opens level with the fist. A straight stays tucked.
-			var flare = clampf(arc * 1.56, 0., 1.) * shoulder_drive
-			pole = pole.lerp(Vector3(s, -.09, -.2), flare)
-			# A jammed punch can fold almost back to the shoulder. Keep
-			# the bend hint away from the line of the forearm in that case.
-			if p.has("stop_plane"):
-				pole.z *= smoothstep(.04, .32, hand.z - shoulder.z)
-		var elbow = joint(shoulder, hand, pole.lerp(Vector3(s, .16, .51), down), length1)
+			if punching:
+				# During the windup the shoulder can advance past a drawn-back
+				# hand. Keep the forearm folded in front of its socket.
+				var room = .32 * arm_len
+				hand.z += maxf(0., shoulder.z + room - hand.z) * smoothstep(0., .42, p.charge)
+			wrist = Vector3(
+				-.82 + .83 * extension + grab * .68,
+				-.193 * s * (1. - extension),
+				s * extension * (.17 + .54 * arc)
+			)
+			if extension > 0.:
+				wrist.y -= s * arc * extension
+				wrist.x -= dip * extension
+			if punching and s == side:
+				var tip = Basis.from_euler(wrist).z * p.get("tip", 0.)
+				hand = actuate(p, hand, shoulder, length1 * 1.994, tip)
+			hand = shoulder + (hand - shoulder).limit_length(length1 * 1.994)
+			var pole = Vector3(s * (.6 + wind * .25), -1, -.48)
+			if chamber > 0. and side == s:
+				# When the counterweight hand swings back during a kick,
+				# keep the elbow behind it through the vertical position.
+				pole = pole.lerp(Vector3(-.2 * s, -.24, -1.), chamber)
+			if side == s and punching:
+				# A hooking elbow opens level with the fist. A straight stays tucked.
+				var flare = clampf(arc * 1.56, 0., 1.) * shoulder_drive
+				pole = pole.lerp(Vector3(s, -.09, -.2), flare)
+				# A jammed punch can fold almost back to the shoulder. Keep
+				# the bend hint away from the line of the forearm in that case.
+				if p.has("stop_plane"):
+					pole.z *= smoothstep(.04, .32, hand.z - shoulder.z)
+			pole = pole.lerp(Vector3(s, .16, .51), down)
+			elbow = joint(shoulder, hand, pole, length1)
+			var flex = .34 - extension * .21
+			wrist = seat_wrist(elbow, hand, wrist, flex)
+			if s == side and p.has("stop_plane"):
+				# The aligned wrist changes the tip of an extended piston.
+				# Resolve the contact with that axis before recording the pose.
+				var tip = Basis.from_euler(wrist).z * p.tip
+				if p.motor.has("contact"):
+					hand = p.motor.contact - tip
+				else:
+					var depth = p.stop_plane.distance_to(hand + tip)
+					hand -= p.stop_plane.normal * clampf(depth, 0., .245) * p.stop_weight
+				hand = shoulder + (hand - shoulder).limit_length(length1 * 1.994)
+				p.motor.pos = hand
+				elbow = joint(shoulder, hand, pole, length1)
+				wrist = seat_wrist(elbow, hand, wrist, flex)
 		var hip = hips * Vector3(.166 * s, 0, 0)
 		var foot = (
 			Vector3(s * [.341, .208, .444, .228][legs], .125, -s * [.22, .398, .129, .229][legs])
@@ -650,13 +687,20 @@ static func bind_arms(a, b, weight, pulling):
 		var wrap = Vector3(s * .63, -.16, 0.) if pulling else Vector3(-s * .61, -.54, 0.)
 		var normal = ((shoulder - target).normalized() + wrap).normalized()
 		var radius = (a.vol[1][7 + j * 9] + b.vol[1][slot]) / a.height
-		var wrist = a.pose[k + 3].lerp(Vector3(-.12, -s * .52, s * .39), weight)
-		var tip = V if a.broken[4] == j else Basis.from_euler(wrist).z * .063
-		var hand = a.pose[k + 2].lerp(target + normal * radius - tip, weight)
-		hand = shoulder + (hand - shoulder).limit_length(length * 1.994)
+		var grab = Basis.from_euler(Vector3(-.12, -s * .52, s * .39))
+		var wrist = Basis.from_euler(a.pose[k + 3]).slerp(grab, weight).get_euler()
 		var pole = Vector3(s * (.84 if pulling else .21), -1., -.34)
-		var elbow = joint(shoulder, hand, pole, length)
-		a.pose[k + 1] = a.pose[k + 1].lerp(elbow, weight)
+		# Refine the offset from the fitted knuckle so wide grips stay
+		# seated on the shoulder when the elbow changes the wrist angle.
+		var hand: Vector3
+		var elbow: Vector3
+		for pass_index in 2:
+			var tip = V if a.broken[4] == j else Basis.from_euler(wrist).z * .063
+			hand = a.pose[k + 2].lerp(target + normal * radius - tip, weight)
+			hand = shoulder + (hand - shoulder).limit_length(length * 1.994)
+			elbow = a.pose[k + 1].lerp(joint(shoulder, hand, pole, length), weight)
+			wrist = seat_wrist(elbow, hand, wrist, .42)
+		a.pose[k + 1] = elbow
 		a.pose[k + 2] = hand
 		a.pose[k + 3] = wrist
 
@@ -670,11 +714,20 @@ static func mix_pose(pose, other, fraction, anchored = false, free_leg = -1):
 				continue
 		if k in ["side", "effect"]:
 			continue
+		if k in [3, 11]:
+			# Blend the whole bearing across the vertical guard and replay
+			# wrap-around, where Euler interpolation can spin the glove.
+			pose[k] = Basis.from_euler(pose[k]).slerp(Basis.from_euler(other[k]), fraction).get_euler()
+			continue
 		pose[k] = (
 			pose[k].interpolate_with(other[k], fraction)
 			if pose[k] is Transform3D
 			else lerp(pose[k], other[k], fraction)
 		)
+	# Interpolated elbow and hand positions can shorten the forearm
+	# during a flinch. Keep the cuff on its new axis, including in replay.
+	for j in [3, 11]:
+		pose[j] = seat_wrist(pose[j - 2], pose[j - 1], pose[j], .42)
 
 
 # Compound hit volumes are centered on the same solved joints as the meshes.

@@ -19,6 +19,15 @@ func check_rigs():
 			kit.append((code >> (2 * i)) & 3)
 		var pose = Rig.solve(kit, {}, .52)
 		var guard = Rig.solve(kit, {"guard": 1.}, .73)
+		var volumes = Rig.shapes({
+			"kit": kit, "pose": pose, "pos": Vector3.ZERO, "air": 0., "height": 1.,
+			"yaw": 0., "broken": [-1, -1, -1, -1, -1, -1]
+		})
+		# A long trailing arm must clear even the widest knee and hip.
+		for fist in [7, 16]:
+			for bone in [1, 2, 8, 9, 17, 18]:
+				var gap = volumes[0][fist].distance_to(volumes[0][bone])
+				assert(gap >= volumes[1][fist] + volumes[1][bone])
 		for frame in [pose, guard]:
 			var chest = frame.hip * frame.chest
 			assert(is_equal_approx(frame.head.origin.y, Spec.neck[kit[1]]))
@@ -28,12 +37,18 @@ func check_rigs():
 				assert(frame[k].is_equal_approx(socket))
 				for m in 8:
 					assert(frame[k + m].is_finite())
+				var forearm = frame[k + 2] - frame[k + 1]
+				var axis = Basis.from_euler(frame[k + 3]).z
+				assert(axis.angle_to(forearm) < (.0001 if frame == pose else .341))
 				assert(frame[k].distance_to(frame[k + 2]) <= Spec.arm_scale[kit[3]])
 				assert(is_equal_approx(frame[k + 6].y, .125))
+	return true
 
 
 func test():
-	check_rigs()
+	if !check_rigs():
+		quit(1)
+		return
 	seed(43)
 	for maker in 4:
 		for stage in 3:

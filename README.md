@@ -2,9 +2,13 @@
 
 [Download BattleBots 0.5.0 for Android](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.5.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.5.0)
 
-The local 0.5.2 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+The local 0.5.3 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the release template and a local test signing identity. It has not been submitted to a store.
+
+## Local 0.5.3 update
+
+Fists line up with the forearm in the shop and garage. During combat the wrist can flex in guard and straightens as a punch extends. The collision shapes follow the fitted knuckles and switch to the exposed wrist when a fist comes off.
 
 ## Local 0.5.2 update
 
@@ -22,7 +26,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The local 0.5.2 package uses Android version code 11 and the same signing certificate as 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The local 0.5.3 package uses Android version code 12 and the same signing certificate as 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 

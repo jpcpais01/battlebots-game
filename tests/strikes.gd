@@ -8,6 +8,8 @@ var largest = 0.
 var jumps = 0
 var joint_ticks = 0
 var joint_flips = 0
+var max_bend = 0.
+var max_turn = 0.
 
 
 func check_path(kit, move, side):
@@ -59,6 +61,16 @@ func check_path(kit, move, side):
 
 
 func observe(a, old):
+	# A kick can flip the balancing elbow even when the attacking leg
+	# follows its intended arc. Check both wrists at replay half-ticks.
+	var half = old.pose.duplicate()
+	Bout.Rig.mix_pose(half, a.pose, .5)
+	for k in [3, 11]:
+		var forearm = half[k - 1] - half[k - 2]
+		max_bend = maxf(max_bend, forearm.angle_to(Basis.from_euler(half[k]).z))
+		var from = Basis.from_euler(old.pose[k]).get_rotation_quaternion()
+		var to = Basis.from_euler(a.pose[k]).get_rotation_quaternion()
+		max_turn = maxf(max_turn, from.angle_to(to))
 	if old.state not in Bout.MOVES or old.state in Bout.GRABS:
 		return
 	var i = (8 if old.side > 0 else 0) + (4 if old.state in Bout.KICKS else 0)
@@ -112,5 +124,7 @@ func _init():
 	)
 	assert(transitions > 100 and travel / transitions < .045 and jumps < transitions * .02)
 	assert(joint_flips < joint_ticks * .001)
+	print("Peak wrist bend ", rad_to_deg(max_bend), " degrees, peak tick turn ", rad_to_deg(max_turn))
+	assert(max_bend < .421 and max_turn < PI * .5)
 	print("PASS strike sequencing, distinct returns and recovery on four sets and two hybrids")
 	quit()
