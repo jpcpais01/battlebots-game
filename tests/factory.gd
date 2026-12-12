@@ -56,6 +56,11 @@ func mesh_stats(bot):
 		var indices = mesh.surface_get_array_index_len(0)
 		count += (indices if indices > 0 else mesh.surface_get_array_len(0)) / 3
 		var arrays = mesh.surface_get_arrays(0)
+		if node.has_meta("part_key"):
+			var shade = arrays[Mesh.ARRAY_TEX_UV2]
+			assert(shade != null and shade.size() == arrays[Mesh.ARRAY_VERTEX].size())
+			for pair in shade:
+				assert(pair.is_finite() and pair.x >= pair.y and pair.x <= 1. and pair.y >= 0.)
 		for point in arrays[Mesh.ARRAY_VERTEX]:
 			assert(point.is_finite())
 		for normal in arrays[Mesh.ARRAY_NORMAL]:
@@ -64,10 +69,16 @@ func mesh_stats(bot):
 
 
 func check_detail():
+	var keys = {}
 	for maker in 4:
 		var kit = [maker, maker, maker, maker, maker, maker]
 		var eco = preload("res://chassis.gd").new().build(kit, 0, false)
 		var full = preload("res://chassis.gd").new().build(kit, 0, true)
+		for node in full.find_children("*", "MeshInstance3D", true, false):
+			if node.has_meta("part_key"):
+				var key = node.get_meta("part_key")
+				assert(!keys.has(key))
+				keys[key] = node.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]
 		var low = mesh_stats(eco)
 		var high = mesh_stats(full)
 		print("Factory ", maker, " Eco ", low[0], " full ", high[0], " in ", high[1], " meshes")
@@ -77,6 +88,19 @@ func check_detail():
 				assert(full.limbs[side][bone].transform == eco.limbs[side][bone].transform)
 		full.free()
 		eco.free()
+	assert(keys.size() == 85)
+	# Paint and neighboring parts must never select another assembly's bake.
+	for color in Spec.paints.size():
+		var pair = [0, 1, 2, 3, 0, 1]
+		for i in pair.size():
+			pair[i] = (pair[i] + color) % 4
+		var mixed = preload("res://chassis.gd").new().build(pair, color, true)
+		for node in mixed.find_children("*", "MeshInstance3D", true, false):
+			if node.has_meta("part_key"):
+				var shade = node.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]
+				assert(shade == keys[node.get_meta("part_key")])
+		mixed.free()
+	print("PASS 85 baked assemblies and seven painted hybrids")
 	return true
 
 

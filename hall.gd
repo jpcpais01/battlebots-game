@@ -53,6 +53,7 @@ func deck(arena):
 	var g = ShaderMaterial.new()
 	g.shader = preload("res://deck.gdshader")
 	g.set_shader_parameter("arena", arena)
+	g.set_shader_parameter("finish_map", preload("res://finish.png"))
 	if arena:
 		surface = g
 	f.box(Vector3(0, -.106, 0), Vector3(32, .2, 32), "080f18")
@@ -109,7 +110,24 @@ func hangar():
 	wall.position = Vector3(0, 1.81, -2.61)
 	wall.material_override = ShaderMaterial.new()
 	wall.material_override.shader = preload("res://backdrop.gdshader")
+	wall.material_override.set_shader_parameter("finish_map", preload("res://finish.png"))
 	add_child(wall)
+	# Recess the service carousel behind the illuminated ring. A dark
+	# baffle on each rib separates the work lamps at grazing angles.
+	for i in 24:
+		var theta = TAU * i / 24.
+		var turn = Vector3(0, 0, theta)
+		var radial = Vector3(cos(theta), sin(theta), 0)
+		var center = p + radial * 2.17
+		f.box(center - Vector3.BACK * .117, Vector3(.66, .114, .148), "1c2f40", .024, turn)
+		f.box(center - Vector3.BACK * .039, Vector3(.535, .071, .019), "0a1620", 0., turn)
+		f.box(center + radial * .227, Vector3(.119, .061, .041), "486579", 0., turn)
+		f.box(center - radial * .234, Vector3(.083, .041, .023), "344859", 0., turn)
+		if i % 3 == 0:
+			f.box(center - radial * .235 + Vector3.BACK * .016,
+				Vector3(.043, .014, .012), "81e6ff", 0., turn, 1., true)
+	f.ring(p - Vector3.BACK * .08, 1.88, .036, "22384a", true, true)
+	f.ring(p - Vector3.BACK * .04, 1.923, .009, "506f80", true, true)
 	f.ring(p, 2.1, .29, "101c29", true, true)
 	f.ring(p, 2.13, .025, "55849f", true, true)
 	f.ring(p, 2.4, .016, "3e637d", true, true)
@@ -384,6 +402,16 @@ func arena(detailed := true):
 				true
 			)
 	f.trans = Transform3D.IDENTITY
+	# Track markers are flush with the mat and share the floor batch.
+	for index in 72:
+		var a = index * TAU / 72.
+		var tick = index % 3 == 0
+		f.ring(Vector3.UP * .002, 1.508, .032 if tick else .016,
+			"8a9eb0" if tick else "516375", true, false, a, .015, 1)
+	for sector in 8:
+		var a = TAU * sector / 8.
+		f.ring(Vector3.UP * .001, 1.581, .012,
+			"9eb7c9", true, false, a - .16, .32, 9)
 	f.ring(Vector3.ZERO, 1.46, .033, "425165")
 	f.ring(Vector3.ZERO, 1.55, .013, "495968")
 	f.finish(self, mat)

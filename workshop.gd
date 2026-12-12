@@ -19,6 +19,7 @@ var kit
 var actuator
 var j
 var fine: bool
+var sequence = [0, 0, 0, 0, 0, 0]
 
 
 func _init(spec, paint, detailed := true):
@@ -30,6 +31,8 @@ func _init(spec, paint, detailed := true):
 func start(slot):
 	j = kit[slot]
 	f = Forge.new(j, fine)
+	f.part_key = j * 1000 + slot * 100 + sequence[slot]
+	sequence[slot] += 1
 	glow = ["ff922e", "19faff", "ffcd48", "b788ff"][j]
 	trim = [CU, W, BR, "b2bed1"][j]
 
@@ -49,8 +52,11 @@ func optic(pos, r, axis = Z):
 	f.rod(pos, pos + axis * .022, r, D, 12)
 	f.rod(pos + axis * .022, pos + axis * .029, r * .81, trim, 12)
 	f.rod(pos + axis * .029, pos + axis * .038, r * .65, K, 12)
-	f.rod(pos + axis * .038, pos + axis * .041, r * .51, glow, 12, true)
-	f.rod(pos + axis * .041, pos + axis * .043, r * .28, "f2ffff", 10, true)
+	if fine:
+		f.lens(pos + axis * .039, axis, r * .61, glow)
+	else:
+		f.rod(pos + axis * .038, pos + axis * .041, r * .51, glow, 12, true)
+		f.rod(pos + axis * .041, pos + axis * .043, r * .28, "f2ffff", 10, true)
 	if fine:
 		# Index marks sit on the annular bearing, outside the lens.
 		var old = f.trans
@@ -266,6 +272,13 @@ func head(parent):
 	match j:
 		0:
 			# Riveted foundry hood, twin glass eyepieces and breather hoses.
+			if fine:
+				# Folded crown over the respirator, with a split heat shield.
+				f.box(Vector3(0, .175, .023), Vector3(.136, .066, .239), IRON, .014, X * -.13)
+				for s in [-1, 1]:
+					f.box(Vector3(s * .111, .162, .027), Vector3(.075, .053, .189), p, .016, Z * -.34 * s)
+					f.box(Vector3(s * .117, -.017, .154), Vector3(.035, .109, .058), BRONZE, .01, Z * -.56 * s)
+				f.print_plate(Vector3(0, .185, .145), .069, X * -.13, .26, .36)
 			f.shell([[-.061, .158, .165, .016], [.132, .188, .18, 0], [.196, .115, .126, -.031]], p, 10)
 			f.box(Vector3(0, .123, .131), Vector3(.34, .056, .159), IRON, .019, Vector3(-.16, 0, 0))
 			for s in [-1, 1]:
@@ -279,6 +292,9 @@ func head(parent):
 				)
 				bolt(Vector3(s * .125, .122, .231), .015)
 				f.rod(X * s * .141, X * s * .196, .082, BRONZE, 10)
+				if fine:
+					f.rod(X * s * .196, X * s * .209, .066, IRON, 12)
+					f.lens(X * s * .21, X * s, .041, glow)
 				tube(
 					[
 						Vector3(.039 * s, -.082, .16),
@@ -290,6 +306,9 @@ func head(parent):
 					CU
 				)
 			f.plate([-.097, -.011, .097, -.011, .066, -.153, -.066, -.153], .105, .109, IRON)
+			if fine:
+				for y in [-.135, -.024]:
+					f.box(Vector3(0, y, .218), Vector3(.129, .012, .018), CU)
 			for i in 5:
 				f.box(
 					Vector3((i - 2) * .027, -.083, .217),
@@ -337,8 +356,21 @@ func head(parent):
 					p
 				)
 			f.plate([-.052, -.014, .052, -.014, 0, -.15], .165, .117, IVORY)
+			if fine:
+				# A carbon keel separates the white ceramic cheek surfaces.
+				f.plate([-.014, -.019, .014, -.019, 0, -.132], .278, .009, CARBON, .002)
+				for s in [-1, 1]:
+					f.rod(Vector3(s * .04, -.043, .225), Vector3(s * .158, .016, .169), .016, TITANIUM, 6, false, .007)
+					f.rod(Vector3(s * .144, .031, -.042), Vector3(s * .21, .152, -.258), .026, CARBON, 6, false, .008)
 		2:
 			# Low pillbox head with a recessed horizontal sensor trench.
+			if fine:
+				f.box(Vector3(0, .17, -.042), Vector3(.244, .042, .221), IRON)
+				f.print_plate(Vector3(0, .12, .236), .093, Vector3.ZERO, .265, .337)
+				for s in [-1, 1]:
+					f.box(Vector3(s * .169, -.021, .133), Vector3(.068, .132, .14), SLATE, .014, Z * s * -.29)
+					for i in 3:
+						f.box(Vector3(s * .169, -.046 + i * .023, .204), Vector3(.042, .01, .012), BR)
 			f.box(Vector3(0, .045, -.022), Vector3(.393, .283, .338), SLATE, .056)
 			f.box(Vector3(0, .117, .061), Vector3(.413, .098, .346), p, .033)
 			f.box(Vector3(0, .046, .179), Vector3(.331, .064, .053), D, .012)
@@ -368,6 +400,11 @@ func head(parent):
 							Vector3(.057, .008, .008), INDIGO, 0., Z * s * .54)
 			base()
 			f.rod(Vector3(0, -.103, .177), Vector3(0, .174, .177), .017, glow, 8, true)
+			if fine:
+				for s in [-1, 1]:
+					f.rod(Vector3(.047 * s, -.061, .197), Vector3(s * .132, .196, .128), .011, TITANIUM, 5, false, .003)
+				f.rod(Z * .19, Z * .214, .041, INDIGO, 6)
+				f.lens(Z * .215, Z, .032, glow)
 			# Independent rotating aperture behind the helmet.
 			var shell = f.finish(parent)
 			start(0)
@@ -485,6 +522,17 @@ func chest(parent):
 			f.rod(Vector3(0, .307, .14), Vector3(0, .307, .291), .169, BRONZE, 16)
 			f.rod(Vector3(0, .307, .292), Vector3(0, .307, .306), .138, D, 16)
 			if fine:
+				f.rod(Vector3(0, .307, .297), Vector3(0, .307, .305), .159, IRON, 18)
+				f.ring(Vector3(0, .307, .307), .129, .007, CU, false, true, 0, TAU, 22)
+				for s in [-1, 1]:
+					f.box(Vector3(s * .081, .307, .32), Vector3(.011, .232, .014), IRON)
+					base(Vector3.ZERO, Vector3(.07, .24 * s, 0))
+					if s > 0:
+						f.print_plate(Vector3(.267, .311, .233), .104, Z * .29)
+					else:
+						f.print_plate(Vector3(-.267, .311, .233), .074, Z * -.29, .641, .314)
+					base()
+			if fine:
 				for k in 18:
 					var a = k * TAU / 18.
 					f.box(Vector3(.169 * cos(a), .307 + .169 * sin(a), .257),
@@ -565,6 +613,14 @@ func chest(parent):
 					IVORY
 				)
 				var jet = Vector3(.125 * s, .333, -.29)
+				if fine:
+					f.rod(Vector3(s * .085, .238, .251), Vector3(s * .237, .441, .168), .022, CARBON, 6, false, .009)
+					f.rod(Vector3(s * .114, .271, .252), Vector3(s * .206, .396, .211), .007, W, 6, true)
+					# A swept vent and its inset nameplate at the wing root.
+					base(Vector3(s * .229, .441, .168), Vector3(-.77, s * .23, s * .41))
+					f.box(Vector3.ZERO, Vector3(.114, .044, .049), CARBON, .007)
+					f.print_plate(Z * .026, .102)
+					base()
 				f.rod(jet + Z * .089, jet - Z * .009, .091, CARBON, 12, false, .072)
 				f.ring(jet - Z * .011, .043, .017, glow, true, true, 0, TAU, 14)
 				f.rod(Vector3(.151 * s, .351, -.071), Vector3(.27 * s, .406, -.259), .081, G, 8)
@@ -649,6 +705,12 @@ func chest(parent):
 			f.plate([-.107, .446, .107, .446, .071, .241, 0, .201, -.071, .241], .292, .063, BR)
 			f.plate([-.07, .42, .07, .42, .047, .271, 0, .244, -.047, .271], .351, .014, K, .004)
 			vents(Vector3(0, .306, .369), Vector3(.081, .014, .006), .037, 3, glow)
+			if fine:
+				for s in [-1, 1]:
+					base(Vector3.ZERO, Vector3(-.098, .23 * s, 0))
+					f.box(Vector3(s * .16, .276, .323), Vector3(.122, .007, .01), BR, 0., Z * -.11 * s)
+					f.box(Vector3(.307 * s, .235, .297), Vector3(.043, .091, .019), BR, .008, Z * -.53 * s)
+				base()
 			f.box(Vector3(0, .335, -.21), Vector3(.471, .393, .114), K, .027)
 			for s in [-1, 1]:
 				f.box(Vector3(.159 * s, .308, -.267), Vector3(.122, .331, .074), BR, .017)
@@ -719,6 +781,15 @@ func chest(parent):
 				f.ring(Vector3.ZERO, .093, .009, glow, true, true, a - .36, 1.99, 16)
 			f.rod(-Z * .065, Z * .055, .078, INDIGO, 6, false, .048)
 			f.rod(Z * .054, Z * .059, .044, glow, 6, true)
+			if fine:
+				f.lens(Z * .06, Z, .047, glow)
+				for k in 3:
+					var a = TAU * k / 3.
+					f.box(Vector3(.116 * cos(a), .116 * sin(a), .009),
+						Vector3(.079, .032, .027), TITANIUM, 0., Z * a)
+				base()
+				for s in [-1, 1]:
+					f.print_plate(Vector3(s * .292, .499, .205), .062, Z * s * 1.1, .27, .33)
 	return f.finish(parent)
 
 
@@ -739,6 +810,13 @@ func strut(parent, index, s):
 				f.rod(-Y * (.105 + .064 * k), -Y * (.139 + .064 * k), b * 1.32, CU if k % 2 else IRON, 12)
 			f.box(Vector3(0, -.214, .095), Vector3(.164, .286, .061), p, .023)
 			vents(Vector3(0, -.284, .129), Vector3(.079, .024, .016), .053, 3, IRON)
+			if fine and !upper:
+				if index == 1:
+					f.print_plate(Vector3(0, -.119, .127), .096)
+				else:
+					f.box(Vector3(0, -.124, .126), Vector3(.125, .012, .012), IRON)
+				for i in 3:
+					f.box(Vector3(0, -.278 + i * .053, .139), Vector3(.077, .006, .009), CU, 0., X * .38)
 			f.rod(-Y * .411, -Y * .46, b * 1.07, IRON, 12)
 			if index == 0:
 				f.rod(X * (-s * .133), X * (s * .146), .166, p, 14)
@@ -806,7 +884,13 @@ func strut(parent, index, s):
 				)
 				f.rod(Vector3(.085 * s, -.142, -.167), Vector3(.079 * s, .079, -tail), .011, glow, 6, true)
 				f.rod(Vector3(.052 * s, -.13, -.166), Vector3(.143 * s, -.13, -.166), .082, CARBON, 12)
-				f.rod(Vector3(.144 * s, -.13, -.166), Vector3(.15 * s, -.13, -.166), .063, glow, 12, true)
+				if fine:
+					f.lens(Vector3(.145 * s, -.13, -.166), X * s, .069, glow)
+					for k in 3:
+						f.rod(Vector3(.046 * s, -.218 - .028 * k, .13),
+							Vector3(.088 * s, -.205 - .028 * k, .12), .006, CARBON, 5)
+				else:
+					f.rod(Vector3(.144 * s, -.13, -.166), Vector3(.15 * s, -.13, -.166), .063, glow, 12, true)
 		2:
 			f.rod(-X * .11, X * .11, .097, IRON, 8)
 			f.box(-Y * .241, Vector3(.139, .49, .141), G, .023)
@@ -841,6 +925,7 @@ func strut(parent, index, s):
 				f.box(Vector3(s * .051, .148, .026), Vector3(.358, .094, .449), p, .023)
 				f.box(Vector3(.142 * s, .008, .007), Vector3(.108, .282, .368), IRON, .026)
 				vents(Vector3(0, -.061, .214), Vector3(.179, .023, .02), .056, 3, BR)
+				f.print_plate(Vector3(.048 * s, .145, .252), .148)
 				vents(Vector3(.197 * s, -.057, -.009), Vector3(.018, .029, .221), .059, 3, SLATE)
 				f.box(Vector3(0, .096, -.212), Vector3(.183, .032, .021), BR)
 				for t in [-1, 1]:
@@ -872,7 +957,10 @@ func strut(parent, index, s):
 				for t in [-1, 1]:
 					f.rod(Vector3(0, 0, .066 * t), Vector3(0, 0, .111 * t), .139, INDIGO, 6)
 					f.rod(Vector3(0, 0, .112 * t), Vector3(0, 0, .117 * t), .088, p, 6)
-					f.rod(Vector3(0, 0, .118 * t), Vector3(0, 0, .123 * t), .044, glow, 6, true)
+					if fine:
+						f.lens(Z * t * .119, Z * t, .062, glow)
+					else:
+						f.rod(Vector3(0, 0, .118 * t), Vector3(0, 0, .123 * t), .044, glow, 6, true)
 				f.rod(
 					Vector3(.106 * s, -.107, -.01),
 					Vector3(.307 * s, .363, -.141),
@@ -903,11 +991,18 @@ func glove(parent, s):
 		0:
 			f.rod(Z * .036, Z * .112, .152, p, 10)
 			f.rod(Z * .11, Z * .129, .151, CU, 10)
+			if fine:
+				for k in 12:
+					var a = TAU * k / 12.
+					f.box(Vector3(.151 * cos(a), .151 * sin(a), .073),
+						Vector3(.011, .038, .058), IRON, 0., Z * a)
 			for t in [-1, 1]:
 				for q in [-1, 1]:
 					f.rod(Vector3(.066 * t, .066 * q, .078), Vector3(.066 * t, .066 * q, .186), .061, G, 8)
 					f.rod(Vector3(.066 * t, .066 * q, .184), Vector3(.066 * t, .066 * q, .21), .053, S, 8)
 					bolt(Vector3(.066 * t, .066 * q, .207), .02)
+					if fine:
+						f.ring(Vector3(.066 * t, .066 * q, .211), .032, .007, IRON, false, true, 0., TAU, 12)
 		1:
 			f.fairing(
 				[
@@ -929,7 +1024,9 @@ func glove(parent, s):
 			)
 			for i in 3:
 				f.ring(Vector3(0, 0, .123 - i * .035), .108 + i * .008, .013, glow, true, true, 0, TAU, 20)
-			f.rod(Z * .171, Z * .192, .067, glow, 10, true)
+			f.rod(Z * .171, Z * .192, .067, CARBON if fine else glow, 10, !fine)
+			if fine:
+				f.lens(Z * .194, Z, .062, glow)
 		2:
 			f.box(Vector3(.016 * s, 0, .014), Vector3(.282, .307, .246), SLATE, .039)
 			f.box(Vector3(.139 * s, 0, .022), Vector3(.069, .278, .25), p, .028)
@@ -937,6 +1034,9 @@ func glove(parent, s):
 				var pos = Vector3(0, (k - 1.5) * .074, .146)
 				f.box(pos, Vector3(.299, .072, .13), G, .014)
 				f.box(pos + Z * .064, Vector3(.187, .048, .02), BR, .008)
+				if fine:
+					for side in [-1, 1]:
+						f.box(pos + Vector3(.117 * side, 0, .065), Vector3(.016, .045, .008), IRON)
 			for t in [-1, 1]:
 				bolt(Vector3(.171 * s, .089 * t, 0), .026, s * X)
 		3:
@@ -949,6 +1049,8 @@ func glove(parent, s):
 				f.rod(knuckle, dir * .066 + Z * .219, .029, TITANIUM, 5, false, .012)
 			f.rod(Z * .069, Z * .169, .061, glow, 8, true, .031)
 			f.ring(Z * .169, .063, .01, glow, true, true, 0, TAU, 16)
+			if fine:
+				f.lens(Z * .17, Z, .035, glow)
 	return f.finish(parent)
 
 
@@ -965,6 +1067,7 @@ func boot(parent, s):
 			for t in [-1, 1]:
 				piston(Vector3(.083 * t, .048, .161), Vector3(.089 * t, .092, -.088), .029)
 				bolt(Vector3(.084 * t, -.029, .281))
+			f.print_plate(Vector3(0, -.028, .285), .061, Vector3.ZERO, .641, .314)
 		1:
 			f.fairing(
 				[[-.124, .069, .205, 0, .063], [-.086, .096, .244, 0, .066], [-.069, .093, .23, 0, .076]],

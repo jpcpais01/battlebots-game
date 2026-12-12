@@ -43,7 +43,7 @@ func band(a: Vector3, b: Vector3, r: float, opacity: float, inner: float = 0., c
 
 func cast(a: Vector3, b: Vector3, r: float):
 	var h = maxf(0., (a.y + b.y) * .5)
-	var strength = .42 / (1. + .84 * h)
+	var strength = .51 / (1. + .74 * h)
 	band(a + KEY * a.y, b + KEY * b.y, r + .102 * h, strength, .27 / (1. + h))
 
 
@@ -108,7 +108,7 @@ func footprint(limb, size, maker, paint, eco):
 	var lift = 1. - smoothstep(.145, .54, ankle.y)
 	if lift <= .01:
 		return
-	var gain = lift * (1. if garage else .53)
+	var gain = lift * (1. if garage else .69)
 	var shin = SHELL[maker].lerp(paint, .39)
 	var cap = TREAD[maker].lerp(paint, [.71, .08, .31, .09][maker])
 	band(mirror(ankle), mirror(knee), .18 * size, .33 * gain, .02, shin)

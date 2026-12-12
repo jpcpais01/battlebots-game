@@ -113,6 +113,7 @@ func save():
 
 
 func configure_quality():
+	RenderingServer.global_shader_parameter_set(&"economy", scale_3d < 1.)
 	get_viewport().scaling_3d_scale = scale_3d
 	get_viewport().msaa_3d = Viewport.MSAA_2X if scale_3d >= 1. else Viewport.MSAA_DISABLED
 

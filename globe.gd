@@ -17,6 +17,7 @@ func _init():
 	var m = ShaderMaterial.new()
 	m.shader = preload("res://earth.gdshader")
 	m.set_shader_parameter("continents", preload("res://map.svg"))
+	m.set_shader_parameter("weather", preload("res://weather.png"))
 	earth.material_override = m
 	Hall.mist(self, Vector3(0, 0, -.33), "2391ffcc", 4.91, 4.91)
 

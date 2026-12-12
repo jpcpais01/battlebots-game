@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 
 // Square-root encoded radiance. An octahedral lookup replaces a live probe.
+uniform sampler2D finish_map : filter_linear_mipmap,repeat_enable;
+uniform sampler2D markings : filter_linear_mipmap,repeat_disable;
 uniform sampler2D studio : filter_linear_mipmap,repeat_disable;
 uniform vec4 flash; // world position and intensity
 uniform vec3 flash_color;
@@ -10,6 +12,7 @@ varying vec3 wp;
 varying vec3 lp;
 varying vec3 wn;
 
+global uniform bool economy;
 global uniform mat4 fighter_a;
 global uniform mat4 fighter_b;
 varying float visibility;
@@ -63,8 +66,17 @@ void fragment(){
 		if(deep_dent.w>0.) slope+=buckle(lp,deep_dent,deep_axis,deep_shear)*dot(n,mat3(MODEL_MATRIX)*deep_axis.xyz);
 		n=normalize(n-MODEL_NORMAL_MATRIX*slope);
 	}
+	// A single packed, mip-filtered surface sample per fragment. Use
+	// object coordinates so brushed features stay put during articulation.
+	vec2 work=vec2(lp.x+.713*lp.z,lp.y-.426*lp.z+.119*lp.x);
+	vec4 finish=vec4(0.);
 	vec3 v=normalize(CAMERA_POSITION_WORLD-wp);
 	n*=dot(n,v)<0. ? -1. : 1.;
+	if(!economy){
+		finish=texture(finish_map,work*2.35)-.5;
+		vec3 brushed=mat3(MODEL_MATRIX)*vec3(finish.r+.57*finish.a,finish.g+finish.a,finish.b*.48);
+		n=normalize(n+brushed*(.033+.039*step(.49,COLOR.a)));
+	}
 	vec3 r=reflect(-v,n);
 	float facing=clamp(dot(n,v),0.,1.);
 	float fresnel=1.-facing;
@@ -84,43 +96,66 @@ void fragment(){
 	float matte=step(.26,COLOR.a)-step(.30,COLOR.a)+slate;
 	float anodized=step(.30,COLOR.a)-step(.35,COLOR.a)+indigo;
 
-	// Keep the studio's strip lights crisp on turned metal. The rougher
-	// finishes integrate a wider bank of lights through the same mip chain.
-	float rough=3.12-1.01*paint-1.51*bare-.42*glass+.91*cast
-			+.45*powder+1.19*matte-.96*pearl-.65*anodized;
+	// UV2 holds wide and short-range visibility baked into the assembly.
+	float cavity=clamp(1.-UV2.x*.55-UV2.y*.31,.18,1.);
+	float grain=finish.r+.56*finish.g;
+	float rough=3.62-1.11*paint-1.97*bare-.41*glass+1.26*cast
+			+.27*powder+1.06*matte-1.04*pearl-.62*anodized;
+	rough=clamp(rough+grain*1.28-finish.a*.94,.65,5.);
 	vec3 spec=environment(r,rough);
 	float key=max(0.,dot(n,KEY))*visibility;
-	float soft=max(0.,dot(n,vec3(.85,.38,.35)));
-	float edge=max(0.,dot(n,vec3(.48,.65,-.59)));
-	float amber=max(0.,dot(n,vec3(-.81,.06,-.58)));
-	vec3 illumination=vec3(.082,.106,.164)+vec3(1.,.93,.81)*key*1.18
-			+vec3(.28,.42,.64)*soft*soft;
-	vec3 albedo=COLOR.rgb;
-	// Gloss falls away in the recesses. Brushed alloy takes its color
-	// from the substrate while dielectric highlights stay neutral.
-	vec3 c=albedo*albedo*illumination*(1.-bare*.62);
-	vec3 f0=mix(vec3(.029+paint*.022+pearl*.036),albedo*albedo*.69+.029,bare);
-	f0=mix(f0,vec3(.13,.186,.24),glass);
-	f0+=anodized*vec3(.084,.032,.21)*(1.-facing);
-	vec3 tint=mix(vec3(1.),albedo,paint*.53+cast*.41);
-	c+=spec*mix(f0*tint,vec3(.69),fresnel)*(1.-matte*.49)*visibility;
-	c+=edge*edge*edge*edge*vec3(.26,.62,.99)+fresnel*vec3(.09,.18,.34);
-	c+=vec3(.82,.146,.021)*amber*amber*amber*amber*amber;
-	// Broad overhead kicker keeps upper chamfers readable from either
-	// side of a cut, especially on the low-gloss Bastion plates.
-	float strip=smoothstep(.34,.89,r.y);
-	c+=vec3(.61,.81,1.)*strip*strip*visibility*tint*(.092+.23*bare+.11*slate);
-	// Machining marks on iron and compressed layers on slate. Suppress
-	// frequencies that the projected surface can no longer resolve.
-	float pitch=lp.y*71.+lp.z*8.;
-	float lines=1.-smoothstep(.17,.46,fwidth(pitch));
-	c*=1.+(cast*.19+slate*.11)*lines*(abs(fract(pitch)-.5)*4.-1.);
-	c+=vec3(.035,.094,.16)*pearl*fresnel;
-	c+=vec3(.051,.026,.185)*anodized*(1.-facing)*(1.-facing);
+	float soft=max(0.,dot(n,vec3(.75,.16,.64)));
+	vec3 c;
+	if(economy){
+		vec3 base=COLOR.rgb*COLOR.rgb;
+		c=base*(vec3(.064,.101,.161)+vec3(1.,.88,.75)*key*1.21+vec3(.14,.29,.45)*soft);
+		c+=spec*(.043+.36*fresnel+base*bare*.55)+vec3(.19,.42,.71)*fresnel;
+	}else{
+		float edge=max(0.,dot(n,vec3(.55,.48,-.68)));
+		float amber=max(0.,dot(n,vec3(-.86,.11,-.49)));
+		float sky=clamp(n.y*.5+.5,0.,1.);
+		vec3 ambient=mix(vec3(.021,.026,.043),vec3(.144,.198,.293),sky*sky);
+		vec3 illumination=ambient*cavity+vec3(1.,.867,.737)*key*1.49
+				+vec3(.21,.41,.62)*soft*soft;
+		vec3 albedo=COLOR.rgb;
+		float composite=1.-step(.05,COLOR.a);
+		albedo*=1.+grain*(.21+.21*cast-.11*pearl)+finish.b*(composite*.86+slate*.39);
+		// Direct paint and conductive metal have different reflection tints.
+		vec3 substrate=albedo*albedo;
+		c=substrate*illumination*(1.-bare*.72);
+		vec3 f0=mix(vec3(.026+paint*.041+pearl*.031),substrate*.87+.022,bare);
+		f0=mix(f0,vec3(.072,.124,.198),glass);
+		f0+=anodized*vec3(.124,.041,.27)*(1.-facing);
+		vec3 tint=mix(vec3(1.),albedo,paint*.45+cast*.51);
+		c+=spec*mix(f0*tint,vec3(.79),fresnel)*(1.-matte*.48)*visibility;
+		// Narrow, long strip reflections separate dark mechanisms from the far wall.
+		float strip=smoothstep(.53,.87,r.y)*(1.-smoothstep(.88,.97,r.y));
+		c+=vec3(.59,.82,1.)*strip*visibility*tint*(.088+.21*bare+.094*slate);
+		c+=edge*edge*edge*edge*edge*vec3(.12,.53,1.14)+fresnel*vec3(.056,.114,.21);
+		c+=vec3(.96,.174,.031)*amber*amber*amber*amber*amber*amber;
+		c+=vec3(.035,.094,.16)*pearl*fresnel+vec3(.065,.021,.19)*anodized*(1.-facing);
+		c*=cavity*(.68+.32*visibility);
+		c+=max(0.,finish.a)*(.19+key)*vec3(.29,.34,.41);
+	}
 	c=sqrt(max(c,vec3(0.)));
-	c*=.60+.40*smoothstep(-.04,.39,wp.y);
-	c*=(.84+.18*smoothstep(-.21,.2,lp.y))*(.72+.28*visibility);
-	c=mix(c,COLOR.rgb*1.42,step(.92,COLOR.a));
+	c*=.53+.47*smoothstep(-.04,.42,wp.y);
+	c=c*1.09-.028;
+	if(COLOR.a>.92){
+		c=COLOR.rgb*1.21+vec3(.031,.045,.055);
+	}else if(COLOR.a>.87){
+		// Dark concentric iris, warm emitter, optical coating and catchlight.
+		vec2 q=UV*2.-1.;
+		float d=length(q);
+		float aa=clamp(fwidth(d),.045,.44);
+		float led=1.-smoothstep(.38-aa,.38+aa,d);
+		float halo=1.-smoothstep(.012,.086+aa,abs(d-.74));
+		vec2 glint=q-vec2(-.26,.36);
+		c=vec3(.025,.038,.06)+COLOR.rgb*(led*1.51+halo*.94+.36/(1.+12.*d*d))
+			+vec3(.09,.16,.21)*smoothstep(.58,.98,d)
+			+vec3(.91,.97,1.)*(1.-smoothstep(.0,.049,dot(glint,glint)));
+	}else if(COLOR.a>.83){
+		c=texture(markings,UV).rgb*(.69+.41*key+.18*soft)+spec*.044;
+	}
 	if(dent.w>0.){
 		float brittle=max(ceramic,glass);
 		if(deep_dent.w>0.) c=scuff(c,lp,deep_dent,deep_axis,deep_shear,spec,key,0.,brittle);

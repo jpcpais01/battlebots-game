@@ -9,6 +9,8 @@ var vertices := 0
 # Workshop meshes inherit the finish of their own slot, including on hybrids.
 var maker: int
 var fine: bool
+var part_key = -1
+static var baked: Resource
 var crown := 0.
 var crown_center := Vector3.ZERO
 
@@ -17,11 +19,17 @@ func _init(factory := -1, detailed := false):
 	fine = detailed
 	maker = factory
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if fine and maker >= 0:
+		st.set_uv(Vector2.ZERO)
 	if !alloy:
 		alloy = ShaderMaterial.new()
 		alloy.shader = shader
 		alloy.set_shader_parameter("wear_map", preload("res://wear.png"))
 		alloy.set_shader_parameter("studio", preload("res://studio.png"))
+		alloy.set_shader_parameter("finish_map", preload("res://finish.png"))
+		alloy.set_shader_parameter("markings", preload("res://markings.svg"))
+		if ResourceLoader.exists("res://occlusion.res"):
+			baked = load("res://occlusion.res")
 
 
 func tri(a: Vector3, b: Vector3, c: Vector3):
@@ -103,7 +111,7 @@ func box(p: Vector3, size: Vector3, col, b = .0, rot := Vector3.ZERO, taper = 1.
 	var roll = fine and b >= .026
 	var heights = [0., .18, .58, .58, .18, 0.] if roll else [0., .58, .58, 0.]
 	var insets = [.58, .19, 0., 0., .19, .58] if roll else [.58, 0., 0., .58]
-	var steps = (2 if roll else 3) if fine else 1
+	var steps = (2 if roll or b <= .009 else 3) if fine else 1
 	var rings = []
 	for j in heights.size():
 		var top = j * 2 >= heights.size()
@@ -136,7 +144,7 @@ func rod(a: Vector3, b: Vector3, r: float, col, n = 10, lit = false, r2 = -1.):
 	# Round turned parts, but keep the flats on hex fasteners and the
 	# polygonal rails. Machine a small bevel into their exposed ends.
 	if fine and n >= 7:
-		n += roundi(n * .68)
+		n += roundi(n * (.45 if r < .036 else .68))
 	var axis = (b - a).normalized()
 	var x = axis.cross(Vector3.UP if abs(axis.y) < .96 else Vector3.FORWARD).normalized()
 	var z = axis.cross(x)
@@ -212,7 +220,7 @@ func ring(
 	var prev
 	var outer
 	if fine and n > 3:
-		n += roundi(n * .5) if maker == 3 else n
+		n += roundi(n * .5) if maker == 3 or r < .13 else n
 	for i in n + 1:
 		var a = start + span * i / n
 		var d = Vector3(cos(a), sin(a), 0) if vertical else Vector3(cos(a), 0, sin(a))
@@ -224,11 +232,57 @@ func ring(
 		outer = v
 
 
+# Print on the assembly itself. The UVs, damage and occlusion share the
+# same indexed surface as the surrounding armor, even after detachment.
+func print_plate(p, width, rot := Vector3.ZERO, start = .009, span = .982):
+	if !fine:
+		return
+	var pose = trans * Transform3D(Basis.from_euler(rot), p)
+	st.set_color(Color(1., 1., 1., .85))
+	st.set_normal(pose.basis.z)
+	for corner in [0, 1, 3, 0, 3, 2]:
+		var u = float(corner % 2)
+		var v = float(corner / 2)
+		st.set_uv(Vector2(start + span * u, (maker + .055 + .89 * v) * .25))
+		st.add_vertex(pose * Vector3((u - .5) * width, (.5 - v) * width * .23 / span, 0))
+	st.set_uv(Vector2.ZERO)
+	vertices += 6
+
+
+func lens(p, axis, radius, color):
+	var basis = trans.basis * Basis(Quaternion(Vector3.BACK, axis))
+	var center = trans * p
+	var paint_code = Color(color)
+	paint_code.a = .89
+	st.set_color(paint_code)
+	st.set_normal(basis.z)
+	for k in 20:
+		st.set_uv(Vector2(.5, .5))
+		st.add_vertex(center)
+		for j in [k, (k + 1) % 20]:
+			var d = Vector2.from_angle(j * TAU / 20.)
+			st.set_uv(d * .5 + Vector2.ONE * .5)
+			st.add_vertex(center + basis * Vector3(d.x, d.y, 0.) * radius)
+	st.set_uv(Vector2.ZERO)
+	vertices += 60
+
+
 func finish(parent, material = null):
 	var m = MeshInstance3D.new()
 	if vertices > 128:
 		st.index()
-	m.mesh = st.commit()
+	if fine and part_key >= 0:
+		var arrays = st.commit_to_arrays()
+		m.set_meta("part_key", part_key)
+		var key = "mesh_%d" % part_key
+		if baked and baked.has_meta(key):
+			var occlusion = baked.get_meta(key)
+			if occlusion.size() == arrays[Mesh.ARRAY_VERTEX].size():
+				arrays[Mesh.ARRAY_TEX_UV2] = occlusion
+		m.mesh = ArrayMesh.new()
+		m.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	else:
+		m.mesh = st.commit()
 	m.material_override = material if material else alloy
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(m)

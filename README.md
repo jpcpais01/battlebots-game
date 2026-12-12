@@ -2,9 +2,15 @@
 
 [Download BattleBots 0.5.0 for Android](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.5.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.5.0)
 
-The local 0.5.5 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+The local 0.5.6 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the release template and a local test signing identity. It has not been submitted to a store.
+
+## Local 0.5.6 update
+
+Look for the foundry grille and concentric lenses on Forge, the carbon keel and inset wing vents on Kite, the reinforced cheek guards on Bastion and the exposed iris on Vector. Factory insignia and stamped numbers follow the armor through impacts and replays. A new surface map controls brushed highlights, abrasion and woven finishes. Each assembly carries its own baked shading, including on mixed builds.
+
+The garage has a recessed light frame and ribbed doors. Scuffs break up the reflection of the illuminated fence on the octagon mat. The World Tour globe has drifting clouds, ocean glints and a day and night boundary. City lights and terrain are illustrative. Eco skips the fine finish, baked occlusion, iris and plate details and LED rail reflection.
 
 ## Local 0.5.5 update
 
@@ -34,7 +40,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The local 0.5.5 package uses Android version code 14 and the same signing certificate as 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The local 0.5.6 package uses Android version code 15 and the same signing certificate as 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -108,6 +114,18 @@ The Android preset targets ARM64 with OpenGL ES 3, SDK 36 and a minimum API leve
 - `broadcast.gd` controls the camera, interpolated replay history, effects, detached pieces and evacuation. `audio.gd` loads 32 kHz PCM at launch and limits playback to 16 simultaneous effects and two ambience players. `ring_audio.gd` records selected takes and positions in the replay history. `voice.gd` uses short spectral windows and dynamic time warping against enrolled sounds.
 - `hud.gd` draws a scalable touch interface. Godot scales the 3D view at native resolution by default. Eco mode uses 77% on each axis, disables 2× MSAA and skips armor occlusion, arm shadows and reflected joints. `globe.gd`, `earth.gdshader` and `map.svg` use a hand-drawn approximate coastline and procedural terrain and clouds.
 - All game models, animations, effects, sounds, icons and map art were authored for this project. The Godot runtime, its bundled UI font and platform libraries have their own licenses. See [engine notices](ENGINE-NOTICES.txt).
+
+## Rebuilding the graphics
+
+The checked-in assets are ready for export. In Godot 4.7.2, rebuild the maps after editing their generators. Bake the assembly shading again after changing workshop geometry, emission order or indexing. The lookup key combines the manufacturer, part slot and assembly number in that slot. Each assembly uses 32 hemisphere samples per vertex at two distance scales and stores the result in UV2. The runtime keeps the data on a single surface per assembly. If the vertex count changes, a stale entry is skipped until the next bake.
+
+```sh
+godot --headless -s tests/bake_finish.gd
+godot --headless -s tests/bake_weather.gd
+godot --headless -s tests/bake_studio.gd
+godot --headless --import
+godot --headless -s tests/bake_occlusion.gd
+```
 
 ## Verification
 
