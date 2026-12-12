@@ -83,6 +83,10 @@ func paint(col, lit = false):
 	# Encode finish per face so a complete assembly stays in one draw.
 	if lit:
 		tint.a = 1.
+	elif col is Color:
+		# A pre-encoded panel from Workshop, including its finish tag.
+		st.set_color(tint)
+		return
 	elif col == "080c12":
 		tint.a = .79
 	elif col in ["403c39", "956037"]:

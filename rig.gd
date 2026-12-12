@@ -7,6 +7,7 @@ const Y = Vector3.UP
 const Z = Vector3.BACK
 const X = Vector3.RIGHT
 const BALL := .23
+const TOE := [.251, .253, .255, .296]
 const STAGGER_BLEND := .15
 const LIFT_START = .68
 const CHAIN_AT = .862
@@ -118,7 +119,7 @@ static func swing_progress(phase: float) -> float:
 # Position the rolling foot about the tread of the fitted boot.
 # The unrolled ankle stored in feet[] remains the world anchor.
 static func heel_offset(kit: int, yaw: float, pitch: float) -> Vector3:
-	var pivot := Vector3(0., -.123, [.251, .253, .255, .296][kit])
+	var pivot := Vector3(0., -.123, TOE[kit])
 	return Basis(Y, yaw) * (pivot - Basis(X, pitch) * pivot)
 
 

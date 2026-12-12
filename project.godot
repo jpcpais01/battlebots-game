@@ -43,6 +43,14 @@ economy={
 "type": "bool",
 "value": false
 }
+enamel_a={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+enamel_b={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
 fighter_a={
 "type": "mat4",
 "value": Projection(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)

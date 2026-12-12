@@ -20,6 +20,9 @@ global uniform mat4 room_fill;
 global uniform mat4 room_field;
 global uniform mat4 fighter_a;
 global uniform mat4 fighter_b;
+global uniform vec3 enamel_a;
+global uniform vec3 enamel_b;
+varying vec4 nearby;
 varying float visibility;
 varying float sunlit;
 const vec3 KEY=vec3(-.396,.867,.301);
@@ -68,6 +71,15 @@ void vertex(){
 	visibility=1.;
 	if(fighter_a[0].w>0.) visibility-=.91*shade(wp,fighter_a,source);
 	if(fighter_b[0].w>0.) visibility=min(visibility,1.-.91*shade(wp,fighter_b,source));
+	// Reuse the two torso volumes as broad local reflectors. Sample the
+	// reflection cone per vertex. No additional render pass or probe.
+	nearby=vec4(0.);
+	if(!economy && (fighter_a[0].w>0. || fighter_b[0].w>0.)){
+		vec3 ray=reflect(normalize(wp-CAMERA_POSITION_WORLD),normalize(wn));
+		float a=shadow(wp,fighter_a[0],ray);
+		float b=shadow(wp,fighter_b[0],ray);
+		nearby=vec4(enamel_a*a+enamel_b*b,min(1.,a+b));
+	}
 }
 
 vec3 environment(vec3 d, float blur){
@@ -75,6 +87,40 @@ vec3 environment(vec3 d, float blur){
 	vec2 uv=d.y<0. ? (1.-abs(d.zx))*sign(d.xz) : d.xz;
 	vec3 enc=textureLod(studio,uv*.5+.5,blur).rgb;
 	return enc*enc*8.;
+}
+
+// Secondary factory finishes, evaluated in undeformed part space so the
+// graphics stay registered through a swing, a dent and a replay rewind.
+// One smooth pixel of filtering at the boundary of each enamel strip.
+float stripe(float d, float width, float aa){
+	return 1.-smoothstep(width-aa,width+aa,abs(d));
+}
+
+vec3 livery(vec3 ink, vec3 p, float code, float aa){
+	if(code<.42){
+		// Forge: uninterrupted enamel jacket between dark compression rings.
+		float d=p.y+.232+.17*p.z;
+		float band=stripe(d,.082,aa);
+		return mix(vec3(.23,.18,.16),ink,band);
+	}
+	if(code<.44){
+		// Kite: a swept racing stripe with a fine parallel line on pearl.
+		float d=p.z-.39*p.y-.06;
+		float line=stripe(d,.033,aa)+stripe(d+.055,.006,aa);
+		return mix(vec3(.882,.925,.914),ink,min(1.,line));
+	}
+	if(code<.46){
+		// Bastion: a brass keyline bordering an angular shield chevron.
+		float d=p.y+.38*abs(p.z)-.025;
+		d+=p.y<-.16 ? .227 : 0.;
+		float line=stripe(d,.034,aa);
+		float keyline=stripe(d+.055,.008,aa);
+		return mix(mix(vec3(.164,.197,.244),ink,line),vec3(.87,.69,.37),keyline);
+	}
+	// Vector: paired bright rails fade into the titanium at their pivots.
+	float d=abs(p.y+.24);
+	float fade=smoothstep(.026,.075,d)*(1.-smoothstep(.16,.219,d));
+	return mix(vec3(.506,.467,.678),ink,fade);
 }
 
 void fragment(){
@@ -117,22 +163,29 @@ void fragment(){
 	}
 	vec3 r=reflect(-v,n);
 	float facing=clamp(dot(n,v),0.,1.);
-	float fresnel=1.-facing;
-	fresnel*=fresnel;
-	fresnel*=fresnel;
+	float grazing=(1.-facing)*(1.-facing);
+	float fresnel=grazing*grazing;
 	// The paint code travels with the part. It survives color changes,
 	// mirrored limbs, detached assemblies and the replay's damage cursor.
-	float bare=step(.49,COLOR.a);
-	float paint=step(.14,COLOR.a)-bare;
-	float glass=step(.73,COLOR.a);
-	float ceramic=step(.35,COLOR.a)-bare;
-	float cast=bare-step(.55,COLOR.a);
-	float indigo=step(.64,COLOR.a)-glass;
-	float slate=step(.05,COLOR.a)-step(.14,COLOR.a);
-	float powder=step(.18,COLOR.a)-step(.22,COLOR.a);
-	float pearl=step(.22,COLOR.a)-step(.26,COLOR.a)+ceramic;
-	float matte=step(.26,COLOR.a)-step(.30,COLOR.a)+slate;
-	float anodized=step(.30,COLOR.a)-step(.35,COLOR.a)+indigo;
+	vec3 pigment=COLOR.rgb;
+	float code=COLOR.a;
+	vec3 footprint=fwidth(lp);
+	float filter_width=clamp(max(footprint.x,max(footprint.y,footprint.z))*.61,.0005,.046);
+	if(code>.4 && code<.49){
+		pigment=livery(pigment,lp,code,filter_width);
+		code=.20+2.*(code-.41);
+	}
+	float bare=step(.49,code);
+	float paint=step(.14,code)-bare;
+	float glass=step(.73,code);
+	float ceramic=step(.35,code)-bare;
+	float cast=bare-step(.55,code);
+	float indigo=step(.64,code)-glass;
+	float slate=step(.05,code)-step(.14,code);
+	float powder=step(.18,code)-step(.22,code);
+	float pearl=step(.22,code)-step(.26,code)+ceramic;
+	float matte=step(.26,code)-step(.30,code)+slate;
+	float anodized=step(.30,code)-step(.35,code)+indigo;
 
 	// UV2 holds wide and short-range visibility baked into the assembly.
 	float cavity=clamp(1.-UV2.x*.55-UV2.y*.31,.18,1.);
@@ -147,8 +200,8 @@ void fragment(){
 	float soft=max(0.,dot(n,vec3(.75,.16,.64)));
 	vec3 c;
 	if(economy){
-		vec3 base=COLOR.rgb*COLOR.rgb;
-		c=base*(vec3(.064,.101,.161)+vec3(1.,.88,.75)*key*1.21+vec3(.14,.29,.45)*soft);
+		vec3 base=pigment*pigment;
+		c=base*(vec3(.064,.101,.161)+vec3(1.,.88,.75)*key*1.21+vec3(.14,.29,.45)*soft+.18*facing*(1.-ar));
 		c+=spec*(.043+.36*fresnel+base*bare*.55)+vec3(.19,.42,.71)*fresnel;
 	}else{
 		float sky=clamp(n.y*.5+.5,0.,1.);
@@ -156,6 +209,7 @@ void fragment(){
 		vec3 rim=vec3(0.);
 		vec3 kick=vec3(0.);
 		vec3 direct=vec3(1.,.853,.69);
+		vec3 local_light=vec3(1.);
 		float bulb=max(0.,dot(r,mix(vec3(-.407,.778,.479),room_key.xyz,ar)));
 		float lobe=bulb*bulb;
 		lobe*=lobe;
@@ -167,15 +221,20 @@ void fragment(){
 			vec3 ambient=mix(vec3(.021,.026,.043),vec3(.123,.167,.251),sky*sky);
 			illumination=ambient*cavity+vec3(1.,.867,.737)*key*1.24
 					+vec3(.17,.31,.53)*soft*soft;
-			rim=edge*edge*edge*edge*edge*vec3(.12,.53,1.14)+fresnel*vec3(.056,.114,.21);
-			rim+=vec3(.96,.174,.031)*amber*amber*amber*amber*amber*amber;
-			rim+=vec3(.17,.48,.97)*smoothstep(.80,.995,r.x)*(.29+fresnel);
+			// A colored bank lights broad faces through their pigment.
+			// Reserve the bright reflected stripe for glancing views.
+			vec3 banks=vec3(.12,.53,1.14)*edge*edge*edge*edge*edge
+					+vec3(.96,.218,.055)*amber*amber*amber*amber*amber*amber;
+			illumination+=banks*.53+vec3(.225,.244,.283)*facing;
+			rim=banks*(.025+1.18*grazing)+fresnel*vec3(.056,.114,.21);
+			rim+=vec3(.17,.48,.97)*smoothstep(.80,.995,r.x)*(.046+grazing);
 			kick=vec3(.25,.55,.91)*fresnel*edge*edge;
 		}
 		if(ar>0.){
 			// Approximate broad reflections with the measured RGB sky gradient.
 			// Polished metal gets a tighter image of the brightest source.
 			vec3 sky_mean=room_fill[0].xyz;
+			local_light=mix(local_light,sky_mean,ar);
 			mat3 sky_slope=mat3(room_fill[1].xyz,room_fill[2].xyz,room_fill[3].xyz);
 			float power=room_fill[0].w;
 			vec3 lamp=vec3(room_fill[1].w,room_fill[2].w,room_fill[3].w)*power;
@@ -189,8 +248,12 @@ void fragment(){
 			rim=mix(rim,sky_mean*fresnel*.14,ar);
 			kick*=1.-ar;
 		}
-		vec3 albedo=mix(COLOR.rgb,vec3(.72,.76,.8),lip*.84);
-		float composite=1.-step(.05,COLOR.a);
+		// Reflected armor interrupts the studio image at close range.
+		// Scale the return by the measured field in a tracked room.
+		float strength=(.94-.09*rough)*sunlit;
+		spec=spec*(1.-nearby.a*strength)+(.092*nearby.a+nearby.rgb*.86)*strength*local_light;
+		vec3 albedo=mix(pigment,vec3(.72,.76,.8),lip*.84);
+		float composite=1.-step(.05,code);
 		albedo*=1.+grain*(.21+.21*cast-.11*pearl)+finish.b*(composite*.86+slate*.39);
 		// Direct paint and conductive metal have different reflection tints.
 		vec3 substrate=albedo*albedo;
@@ -199,10 +262,10 @@ void fragment(){
 		f0=mix(f0,vec3(.072,.124,.198),glass);
 		f0+=anodized*vec3(.124,.041,.27)*(1.-facing);
 		vec3 tint=mix(vec3(1.),albedo,paint*.45+cast*.51);
-		c+=spec*mix(f0*tint,vec3(.79),fresnel)*(1.-matte*.48)*visibility;
+		c+=spec*mix(f0*tint,vec3(.79),fresnel)*(1.-matte*.48)*(.32+.68*visibility);
 		// Narrow, long strip reflections separate dark mechanisms from the far wall.
 		float strip=smoothstep(.53,.87,r.y)*(1.-smoothstep(.88,.97,r.y));
-		c+=vec3(.59,.82,1.)*strip*visibility*tint*(.088+.21*bare+.094*slate)*(1.-ar*.8);
+		c+=vec3(.59,.82,1.)*strip*visibility*tint*(.067+.21*bare+.094*slate)*(1.-ar*.8);
 		c+=rim;
 		c+=vec3(.035,.094,.16)*pearl*fresnel+vec3(.065,.021,.19)*anodized*(1.-facing);
 		// Curved clearcoat gets a broad softbox and a tighter hotspot

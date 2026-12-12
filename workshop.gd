@@ -15,6 +15,7 @@ var p
 var f
 var glow
 var trim
+var inlay: Color
 var kit
 var actuator
 var j
@@ -31,6 +32,9 @@ func _init(spec, paint, detailed := true):
 func start(slot):
 	j = kit[slot]
 	f = Forge.new(j, fine)
+	# The side panels carry the selected paint even in profile, when
+	# the front plates and the crest disappear behind the guard.
+	inlay = Color(Color(p), .41 + .02 * j)
 	f.part_key = j * 1000 + slot * 100 + sequence[slot]
 	sequence[slot] += 1
 	glow = ["ff922e", "19faff", "ffcd48", "b788ff"][j]
@@ -486,7 +490,7 @@ func chest(parent):
 					var top = root + Vector3(.054 * s, .592 - .11 * k, -.127)
 					var up = (top - root).normalized()
 					f.rod(root, top, .061 if !k else .045, CU, 10)
-					f.rod(top - up * .18, top + up * .032, .068 if !k else .054, IRON, 10)
+					f.rod(top - up * .18, top + up * .032, .068 if !k else .054, p if !k else IRON, 10)
 					f.rod(top + up * .032, top + up * .035, .051 if !k else .037, D, 10)
 					for h in 3:
 						f.rod(
@@ -805,9 +809,9 @@ func strut(parent, index, s):
 			for t in [-1, 1]:
 				piston(Vector3(.055 * t, -.029, -.047), Vector3(.072 * t, -.47, -.051), .031)
 			f.rod(-Y * .03, -Y * .478, b * .73, S, 10)
-			f.rod(-Y * .086, -Y * .362, b * 1.26, BRONZE, 12)
+			f.rod(-Y * .086, -Y * .362, b * 1.26, inlay, 12)
 			for k in 4:
-				f.rod(-Y * (.105 + .064 * k), -Y * (.139 + .064 * k), b * 1.32, CU if k % 2 else IRON, 12)
+				f.rod(-Y * (.105 + .064 * k), -Y * (.139 + .064 * k), b * 1.32, [IRON, inlay, inlay, CU][k], 12)
 			f.box(Vector3(0, -.214, .095), Vector3(.164, .286, .061), p, .023)
 			vents(Vector3(0, -.284, .129), Vector3(.079, .024, .016), .053, 3, IRON)
 			if fine and !upper:
@@ -820,7 +824,7 @@ func strut(parent, index, s):
 			f.rod(-Y * .411, -Y * .46, b * 1.07, IRON, 12)
 			if index == 0:
 				f.rod(X * (-s * .133), X * (s * .146), .166, p, 14)
-				f.rod(X * (s * .108), X * (s * .156), .176, BRONZE, 14)
+				f.rod(X * (s * .108), X * (s * .156), .176, p, 14)
 				optic(X * s * .155, .128, X * s)
 				for k in 4:
 					f.box(
@@ -846,7 +850,7 @@ func strut(parent, index, s):
 					[-.146, .107 * width, .146, .021, -.021],
 					[-.064, .06, .076, .008, 0]
 				],
-				IVORY
+				inlay
 			)
 			sweep(
 				s,
@@ -868,7 +872,7 @@ func strut(parent, index, s):
 						[.104, .096, .107, .099, -.064],
 						[.201, .012, .016, .186, -.18]
 					],
-					IVORY
+					inlay
 				)
 				f.rod(Vector3(.061 * s, .024, .152), Vector3(.18 * s, .186, -.129), .023, p, 6)
 			if !upper:
@@ -900,7 +904,7 @@ func strut(parent, index, s):
 				f.box(
 					Vector3(0, -.147 - .136 * i, .009),
 					Vector3(b * 2.35, .174, b * 2.22),
-					SLATE if i else p,
+					inlay if i else p,
 					.026,
 					Vector3(.17, 0, 0),
 					1.08
@@ -923,7 +927,7 @@ func strut(parent, index, s):
 			if index == 0:
 				f.box(Vector3(.018 * s, .041, 0), Vector3(.342, .312, .418), SLATE, .045)
 				f.box(Vector3(s * .051, .148, .026), Vector3(.358, .094, .449), p, .023)
-				f.box(Vector3(.142 * s, .008, .007), Vector3(.108, .282, .368), IRON, .026)
+				f.box(Vector3(.142 * s, .008, .007), Vector3(.108, .282, .368), inlay, .026)
 				vents(Vector3(0, -.061, .214), Vector3(.179, .023, .02), .056, 3, BR)
 				f.print_plate(Vector3(.048 * s, .145, .252), .148)
 				vents(Vector3(.197 * s, -.057, -.009), Vector3(.018, .029, .221), .059, 3, SLATE)
@@ -933,8 +937,8 @@ func strut(parent, index, s):
 		3:
 			# Open parallelogram of narrow rails, with no central load-bearing post.
 			for t in [-1, 1]:
-				f.rod(Vector3(.041 * t, 0, 0), Vector3(.095 * t, -.238, -.016), .026, TITANIUM, 6)
-				f.rod(Vector3(.095 * t, -.238, -.016), Vector3(.031 * t, -.5, 0), .023, TITANIUM, 6)
+				f.rod(Vector3(.041 * t, 0, 0), Vector3(.095 * t, -.238, -.016), .026, inlay, 6)
+				f.rod(Vector3(.095 * t, -.238, -.016), Vector3(.031 * t, -.5, 0), .023, inlay, 6)
 				f.rod(Vector3(.042 * t, -.061, .016), Vector3(.054 * t, -.376, .017), .008, glow, 5, true)
 				base(Vector3(.077 * t, -.206, .005), Vector3(0, 0, t * .176))
 				f.plate(

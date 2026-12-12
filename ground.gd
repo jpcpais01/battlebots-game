@@ -1,6 +1,7 @@
 extends MultiMeshInstance3D
 # One transparent batch for all articulated shadows, contact patches and
 # blurred reflections. No shadow map, second camera or full-screen pass.
+const Rig = preload("res://rig.gd")
 const DIM = Color("050919")
 const UP = Vector3.UP
 const KEY = Vector3(.456, 0, -.347)
@@ -40,11 +41,17 @@ func _init():
 	multimesh.visible_instance_count = 0
 	material_override = ShaderMaterial.new()
 	material_override.shader = preload("res://ground.gdshader")
+	material_override.set_shader_parameter("finish_map", preload("res://finish.png"))
 	material_override.render_priority = -8
 	custom_aabb = AABB(Vector3(-7., -.1, -7.), Vector3(14., .3, 14.))
 
 
-func band(a: Vector3, b: Vector3, r: float, opacity: float, inner: float = 0., color: Color = DIM):
+# Positive fade unloads b, negative unloads a. Negative profiles select
+# individual treads, 0 is local contact, 1 a reflection and 2 a cast shadow.
+func band(
+	a: Vector3, b: Vector3, r: float, opacity: float, inner: float = 0.,
+	color: Color = DIM, fade := 0., profile := 0.
+):
 	if opacity < .005:
 		return
 	var offset = b - a
@@ -56,7 +63,9 @@ func band(a: Vector3, b: Vector3, r: float, opacity: float, inner: float = 0., c
 	var axes = Basis(axis.cross(UP) * (r * 2.), axis * (length + r * 2.), UP)
 	multimesh.set_instance_transform(used, Transform3D(axes, center))
 	multimesh.set_instance_color(used, Color(color, opacity))
-	multimesh.set_instance_custom_data(used, Color(length / (r * 2.), inner, float(color != DIM)))
+	if color != DIM:
+		profile = 1.
+	multimesh.set_instance_custom_data(used, Color(length / (r * 2.), inner, profile, fade))
 	used += 1
 
 
@@ -67,7 +76,9 @@ func cast(a: Vector3, b: Vector3, r: float):
 	var end = b + slope * b.y
 	if floor_light:
 		strength *= floor_light.at((start + end) * .5)
-	band(start, end, r + spread * h, strength, .27 / (1. + h))
+	var gradient = clampf((b.y - a.y) * .46 / (1. + h), -.46, .46)
+	var width = r + spread * (h + absf(b.y - a.y) * .31)
+	band(start, end, width, strength * (1. + absf(gradient) * .5), .12 / (1. + h), DIM, gradient, 2.)
 
 
 func mirror(p: Vector3):
@@ -108,35 +119,47 @@ func shade(bot, skull, chest, size):
 # The selected paint covers little of a Kite sole or Vector's titanium claws.
 const SHELL = [Color("cb874e"), Color("e1ece9"), Color("536377"), Color("877aca")]
 const TREAD = [Color("be713e"), Color("73e9ef"), Color("384150"), Color("b994fb")]
-const SOLE_WIDTH = [.136, .096, .156, .077]
+# Load points in boot space. The toe follows the tread used for the heel
+# roll in Rig.heel_offset. Vector has a narrow heel and two separate claws.
+const SOLE_WIDTH = [.154, .112, .183, .161]
+const HEEL = [-.132, -.122, -.142, -.141]
 
 
 func footprint(limb, size, maker, paint, eco):
 	var boot = limb[5].global_transform
-	var knee = limb[4].global_position
-	var ankle = boot.origin
-	var toe = boot * Vector3(0, -.118, .219)
-	var heel = boot * Vector3(0, -.118, -[.142, .145, .174, .148][maker])
+	var toe = boot * Vector3(0, -.123, Rig.TOE[maker])
+	var heel = boot * Vector3(0, -.123, HEEL[maker])
 	var width = SOLE_WIDTH[maker] * size
-	var front = 1. - smoothstep(.006, .174, toe.y)
-	var back = 1. - smoothstep(.006, .174, heel.y)
-	var close = maxf(front, back)
-	# Contract the contact patch to the loaded end when a foot rolls off.
-	band(heel, toe, width + .105 * size, .51 * close, .11)
-	var start = heel.lerp(toe, maxf(0., front - back))
-	var end = toe.lerp(heel, maxf(0., back - front))
-	band(start, end, width, close * .91, .59)
-	if eco:
-		return
-	var lift = 1. - smoothstep(.145, .54, ankle.y)
-	if lift <= .01:
-		return
-	var gain = lift * (1. if garage else .69)
-	var shin = SHELL[maker].lerp(paint, .39)
+	# Gradually lift the contact under one end of the tread before the
+	# free foot swings. The broad penumbra persists after contact breaks.
+	var front = maxf(0., toe.y / size)
+	var back = maxf(0., heel.y / size)
+	var tip = 1. - smoothstep(.004, .092, front)
+	var rear = 1. - smoothstep(.004, .092, back)
+	var close = maxf(tip, rear)
+	var height = minf(front, back)
+	var halo = 1. - smoothstep(0., .276, height)
+	var gradient = clampf((front - back) * 4.1, -.85, .85)
+	band(heel, toe, width + (.083 + height * .53) * size, .58 * halo, .055, DIM, gradient)
+	if !eco and halo > .01:
+		reflect_boot(limb, size, maker, paint, width, heel, toe, halo)
+	# Place the opaque contact over the blurred image of the shin.
+	if close > .005:
+		band(heel, toe, width, .94 * close, .35, DIM, (rear - tip) / close, -1. - maker)
+
+
+func reflect_boot(limb, size, maker, paint, width, heel, toe, halo):
+	var ankle = limb[5].global_position
+	# A smaller grazing angle reveals more of the leg in the satin deck.
+	var shallow = 1. - absf(ankle.direction_to(eye).y)
+	var gain = halo * (.54 + .45 * shallow * shallow) * (1.28 if garage else 1.)
+	if floor_light:
+		gain *= lerpf(1., .58, floor_light.weight)
+	var shin = SHELL[maker].lerp(paint, [.61, .34, .39, .46][maker])
 	var cap = TREAD[maker].lerp(paint, [.71, .08, .31, .09][maker])
-	band(mirror(ankle), mirror(knee), .18 * size, .33 * gain, .02, shin)
-	band(mirror(heel), mirror(toe), width * 1.14, .29 * gain, .14, TREAD[maker])
-	band(mirror(toe), mirror(toe + UP * .22 * size), width, .47 * gain, .09, cap)
+	band(mirror(ankle), mirror(limb[4].global_position), .175 * size, .38 * gain, .015, shin)
+	band(mirror(heel), mirror(toe), width, .23 * gain, .1, TREAD[maker])
+	band(mirror(toe), mirror(toe + UP * .22 * size), width, .44 * gain, .06, cap)
 
 
 func redraw(cam, actors, showroom = false, eco = false, referee = null, room = null):
@@ -154,6 +177,8 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 	eye = cam.global_position
 	used = 0
 	count = 0
+	var first_ink = Vector3.ZERO
+	var second_ink = Vector3.ZERO
 	var first = NO_BLOCKERS
 	var second = NO_BLOCKERS
 	for bot in actors:
@@ -167,10 +192,18 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 		var color = Color(bot.paint)
 		var scale1 = bot.scale.x
 		var body = NO_BLOCKERS if eco else shade(bot, skull, chest, scale1)
+		# The chest blocker also supplies a soft reflection on nearby
+		# metal. Exposed structure no longer returns lacquer color.
+		var ink = Vector3.ZERO
+		if !eco and bot.shields[1].visible:
+			ink = Vector3(color.r, color.g, color.b)
+			ink *= ink
 		if bot == actors[0]:
 			first = body
+			first_ink = ink
 		else:
 			second = body
+			second_ink = ink
 		var down = 1. - smoothstep(.25, .74, chest.y)
 		# Keep a compact shadow under the seat until the legs lift it,
 		# even when the shoulders have already tilted upright.
@@ -201,7 +234,7 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 				band(contact, contact, .188 * scale1, .73 * close * seated, .34)
 			if limb[0].visible and !eco:
 				var wrist = limb[2].global_position
-				cast(limb[0].global_position, elbow, .155 * scale1)
+				cast(limb[0].global_position.lerp(chest, .22), elbow, .155 * scale1)
 				cast(elbow, wrist, .154 * scale1)
 				if limb[2].visible:
 					var sphere = body[side + 2]
@@ -216,6 +249,8 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 			if limb[4].visible:
 				cast(knee, ankle, .128 * scale1)
 				footprint(limb, scale1, bot.parts[5], color, eco)
+	RenderingServer.global_shader_parameter_set(&"enamel_a", first_ink)
+	RenderingServer.global_shader_parameter_set(&"enamel_b", second_ink)
 	RenderingServer.global_shader_parameter_set(&"fighter_a", first)
 	RenderingServer.global_shader_parameter_set(&"fighter_b", second)
 	if referee and referee.visible:
