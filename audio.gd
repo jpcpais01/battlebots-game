@@ -1,149 +1,204 @@
 extends Node
+# All sample rendering and room reflections are baked by tools/make_audio.py.
+# One bounded pool feeds three pan positions through a common safety limiter.
+const VOICES = 16
+const MIX = "Battle mix"
+const SIDES = ["Ring left", "Ring right"]
+const LOOPS = ["hangar", "crowd"]
 var clips = {}
 var players = []
-var index = 0
-var audience
-var enabled = true
+var beds = []
+var priorities = PackedInt32Array()
+var serials = PackedInt64Array()
+var serial = 0
+var variants = {}
 var noise = RandomNumberGenerator.new()
+var location = ""
+var startup = .35
+var paused = false
+var replay = false
+var excitement = 0.
+var cheer_wait = 0.
+var enabled = true:
+	set(value):
+		enabled = value
+		if !enabled:
+			for player in players + beds:
+				player.stop()
+
+
+func read_bank():
+	var file = FileAccess.open("res://sound.bank", FileAccess.READ)
+	if !file or file.get_buffer(4).get_string_from_ascii() != "BOT1":
+		push_error("Missing or incompatible sound bank")
+		return
+	var rate = file.get_32()
+	var count = file.get_32()
+	for i in count:
+		var key = file.get_buffer(16).get_string_from_ascii()
+		var channels = file.get_32()
+		var looped = file.get_32()
+		var bytes = file.get_32()
+		var clip = AudioStreamWAV.new()
+		clip.format = AudioStreamWAV.FORMAT_16_BITS
+		clip.mix_rate = rate
+		clip.stereo = channels == 2
+		clip.data = file.get_buffer(bytes)
+		if looped:
+			clip.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			clip.loop_end = int(bytes / (2 * channels))
+		clips[key] = clip
+
+
+func add_bus(label, target, effect):
+	var slot = AudioServer.bus_count
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(slot, label)
+	AudioServer.set_bus_send(slot, target)
+	AudioServer.add_bus_effect(slot, effect)
 
 
 func _ready():
-	noise.seed = 901
-	for i in 10:
+	noise.randomize()
+	read_bank()
+	var limit = AudioEffectHardLimiter.new()
+	limit.ceiling_db = -1.5
+	limit.release = .084
+	add_bus(MIX, "Master", limit)
+	for i in 2:
+		var pan = AudioEffectPanner.new()
+		pan.pan = -.47 if i == 0 else .47
+		add_bus(SIDES[i], MIX, pan)
+	priorities.resize(VOICES)
+	serials.resize(VOICES)
+	for i in VOICES + LOOPS.size():
 		var player = AudioStreamPlayer.new()
+		player.bus = MIX
 		add_child(player)
-		players.append(player)
-	for name1 in [
-		"tap",
-		"swish",
-		"clang",
-		"crash",
-		"bell",
-		"cheer",
-		"crowd",
-		"win",
-		"call",
-		"ram",
-		"coil",
-		"jet",
-		"slam",
-		"vent",
-		"snap"
-	]:
-		clips[name1] = synthesize(name1)
-	audience = AudioStreamPlayer.new()
-	add_child(audience)
-	audience.stream = clips.crowd
-	audience.volume_db = -21
+		if i < VOICES:
+			players.append(player)
+		else:
+			player.stream = clips.get(LOOPS[i - VOICES])
+			player.volume_db = -60.
+			beds.append(player)
 
 
-func synthesize(kind):
-	var rate = 22050
-	var length = {
-		"tap": .1,
-		"clang": .38,
-		"crash": .65,
-		"bell": 1.1,
-		"cheer": 1.55,
-		"swish": .245,
-		"crowd": 2.,
-		"win": 1.44,
-		"call": .23,
-		"ram": .374,
-		"coil": .492,
-		"jet": .538,
-		"slam": .47,
-		"vent": .56,
-		"snap": .228
-	}[kind]
-	var data = PackedByteArray()
-	var samples = int(length * rate)
-	data.resize(samples * 2)
-	var prev = 0.
-	var sm = 0.
-	for i in samples:
-		var t = float(i) / rate
-		var r = t / length
-		var n = noise.randf_range(-1., 1.)
-		prev = lerpf(prev, n, .31)
-		sm = lerpf(sm, prev, .09)
-		var y = 0.
-		match kind:
-			"vent":
-				var pressure = smoothstep(0., .019, t) * exp(-4.3 * t) * (1. - r)
-				y = ((n - prev) * .42 + sm * .59 + .053 * sin(t * 4910. - 3100. * t * t)) * pressure
-			"snap":
-				var arc = pow(maxf(0., sin(237. * t + sin(773. * t))), 4.)
-				y = (n * .81 + .25 * sin(4660. * t)) * arc * exp(-9. * t)
-			"ram":
-				y = (sin(931 * t + 575 * t * t) * .46 + prev * .85) * sin(PI * r)
-				if t > .236:
-					y += .49 * sin(424 * t) * exp(-23. * (t - .236))
-			"coil":
-				y = (sin(TAU * (190 * t + 922 * t * t)) * .37 + sin(t * 5011) * n * .39) * sin(PI * r)
-			"jet":
-				y = (prev * 1.52 + .27 * sin(t * 467) + .13 * sin(t * 765)) * sin(PI * sqrt(r))
-			"slam":
-				y = (sin(481 * t - 315 * t * t) * .52 + prev * .74) * sin(PI * r)
-			"tap":
-				y = (sin(t * 3720.) + .38 * sin(t * 6550.) + .22 * n) * exp(-t * 51.)
-			"call":
-				y = .53 * sin(t * TAU * (440 + floor(t * 10) * 110)) * sin(PI * r)
-			"swish":
-				y = (prev - sm) * sin(PI * r) * .73
-			"clang", "crash":
-				y = (.56 * sin(351 * t + sin(t * 26) * 3) + prev * 1.6) * exp(-t * 13)
-				y += (n * .62 + .37 * sin(t * 2439) + .22 * sin(t * 5984)) * exp(-t * 33)
-				y += (sin(8586 * t) * .17 + sin(4590 * t) * .11) * exp(-t * 8)
-				if kind == "crash":
-					y += sin(t * 244) * .6 * exp(-t * 6) + n * .32 * exp(-t * 6)
-			"bell":
-				y = (sin(4966 * t) * .62 + sin(5022 * t) * .26 + sin(9711 * t) * .27) * exp(-t * 3)
-			"cheer", "crowd":
-				y = (
-					prev * .37
-					+ sm * 1.61
-					+ sin(2840 * t + 8 * sin(t * 7.)) * .038
-					+ sin(t * 2693 + sin(t * 17) * 3) * .035
-				)
-				if kind == "cheer":
-					y *= minf(1., t * 7.) * (1 - r)
-			"win":
-				for j in 4:
-					var v = t - .151 * j
-					if v > 0:
-						y += sin(TAU * v * [220, 330, 440, 554.36][j]) * .5 * exp(-v * 4.)
-		data.encode_s16(i * 2, int(clampf(y * minf(1., (length - t) * 130.), -1, 1) * 29800))
-	var clip = AudioStreamWAV.new()
-	clip.format = AudioStreamWAV.FORMAT_16_BITS
-	clip.mix_rate = rate
-	clip.data = data
-	if kind == "crowd":
-		clip.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		clip.loop_end = samples
-	return clip
+func scene(page):
+	location = "crowd" if page == "fight" else "" if page in ["voice", "result"] else "hangar"
+	excitement = 0.
+	cheer_wait = 0.
+	replay = false
+	paused = false
+	if page in ["fight", "voice", "result"] or beds[1].playing:
+		stop_effects()
+	if page == "voice":
+		# Do not leave a loop running under microphone calibration.
+		for bed in beds:
+			bed.stop()
 
 
-func crowd(active):
-	if active and enabled:
-		if !audience.playing:
-			audience.play()
-	else:
-		audience.stop()
+func stop_effects():
+	for player in players:
+		player.stop()
 
 
-func play(kind, gain = -4., pitch = 1.):
-	if enabled:
-		index = (index + 1) % players.size()
-		var p = players[index]
-		p.stream = clips[kind]
-		p.volume_db = gain - 3.5
-		p.pitch_scale = pitch
-		p.play()
+func pause_match(value):
+	paused = value
+	if paused:
+		stop_effects()
+
+
+func _process(dt):
+	if !enabled:
+		return
+	startup = maxf(0., startup - minf(dt, .1))
+	cheer_wait = maxf(0., cheer_wait - dt)
+	excitement = move_toward(excitement, 0., dt * .48)
+	for i in beds.size():
+		var bed = beds[i]
+		var active = location == LOOPS[i] and !paused and (i == 1 or startup <= 0.)
+		if active and !bed.playing and bed.stream:
+			bed.play()
+		if bed.playing:
+			var gain = -31. if i == 0 else (-26. if replay else -19. + excitement * 6.)
+			bed.volume_db = move_toward(
+				bed.volume_db, gain if active else -60., dt * (74. if active else 154.)
+			)
+			if !active and bed.volume_db <= -60.:
+				bed.stop()
+
+
+func variant(group, count = 4):
+	# Vary the performance itself, and never play the same take twice in a row.
+	var last = variants.get(group, -1)
+	var next = noise.randi_range(0, count - 1 if last < 0 else count - 2)
+	if last >= 0 and next >= last:
+		next += 1
+	variants[group] = next
+	return group + str(next)
+
+
+func play(kind, gain = -10., pitch = 1., pan = 0., priority = 1):
+	if !enabled:
+		return
+	if !clips.has(kind):
+		push_error("Missing sound: " + kind)
+		return
+	var slot = 0
+	for i in players.size():
+		if !players[i].playing:
+			slot = i
+			break
+		if (
+			priorities[i] < priorities[slot]
+			or (priorities[i] == priorities[slot] and serials[i] < serials[slot])
+		):
+			slot = i
+	if players[slot].playing and priorities[slot] > priority:
+		return
+	var p = players[slot]
+	serial += 1
+	serials[slot] = serial
+	priorities[slot] = priority
+	p.stream = clips[kind]
+	p.bus = MIX if absf(pan) < .18 else SIDES[int(pan > 0)]
+	p.volume_db = gain
+	p.pitch_scale = clampf(pitch, .45, 1.52)
+	p.play()
+
+
+func reaction(strength):
+	if !enabled:
+		return
+	excitement = maxf(excitement, strength)
+	if cheer_wait <= 0. and strength >= .66:
+		play(variant("cheer", 3), -10. + strength * 5., noise.randf_range(.92, 1.056), 0., 1)
+		cheer_wait = 2.35
+
+
+func preview(maker):
+	play("drive" + str(maker), -14., .94)
+
+
+func interface(action):
+	match action:
+		"back", "home":
+			play("back", -16.)
+		"slot", "venue", "preview", "sets", "garage", "shop", "world", "findpart":
+			play("select", -17., noise.randf_range(.92, 1.04))
+		"paint":
+			play("spray", -16.)
+		"fight", "cup", "again", "equip", "fitset", "buy", "setpreview", "coach", "train", "sound", "skip":
+			pass
+		_:
+			play("tap", -17., noise.randf_range(.96, 1.04))
 
 
 func _exit_tree():
-	audience.stream_paused = false
-	audience.stop()
-	for p in players:
-		p.stop()
+	stop_effects()
+	for bed in beds:
+		bed.stop()
+	for label in [SIDES[1], SIDES[0], MIX]:
+		var slot = AudioServer.get_bus_index(label)
+		if slot > 0:
+			AudioServer.remove_bus(slot)

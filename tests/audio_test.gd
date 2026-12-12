@@ -1,0 +1,98 @@
+extends SceneTree
+# Integration checks use a private save folder and the normal audio graph.
+const Main = preload("res://main.tscn")
+
+
+func _initialize():
+	if not OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/bb-test-"):
+		printerr("Please run using XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX)")
+		quit(2)
+		return
+	test.call_deferred()
+
+
+func test():
+	var bus_count = AudioServer.bus_count
+	var game = Main.instantiate()
+	root.add_child(game)
+	game.set_process(false)
+	var mix = game.audio
+	mix.noise.seed = 49
+	assert(mix.clips.size() == 78 and mix.players.size() == 16)
+	assert(AudioServer.bus_count == bus_count + 3)
+	for name1 in mix.clips:
+		var s = mix.clips[name1]
+		assert(s.get_length() > .08 and s.mix_rate == 32000)
+		if name1 in mix.LOOPS:
+			assert(s.loop_mode == AudioStreamWAV.LOOP_FORWARD)
+			assert(s.loop_end == s.data.size() / (4 if s.stereo else 2))
+		else:
+			assert(s.loop_mode == AudioStreamWAV.LOOP_DISABLED)
+	for group in ["strike", "heavy", "kick", "fist", "land", "step", "block"]:
+		var last = ""
+		for i in 12:
+			var key = mix.variant(group)
+			assert(key != last and key in mix.clips)
+			last = key
+	for i in 8:
+		assert(("drive" + str(i)) in mix.clips)
+	for i in 6:
+		mix._process(.1)
+	assert(mix.beds[0].playing)
+	game.action("voice")
+	assert(!mix.beds[0].playing)
+	for i in 16:
+		mix.play("bell", -45., 1., 0., 3)
+	var before = mix.serial
+	mix.play("step0", -45., 1., 0., 0)
+	assert(mix.serial == before)
+	game.action("sound")
+	for p in mix.players + mix.beds:
+		assert(!p.playing)
+	game.action("sound")
+	game.start("quick")
+	mix._process(.1)
+	assert(mix.beds[1].playing)
+	game.back()
+	mix._process(.5)
+	assert(!mix.beds[1].playing)
+	game.back()
+	var bout = game.bout
+	var ring = bout.foley
+	var fighter = bout.sim.fighters[0]
+	fighter.down = 1.
+	fighter.air = .33
+	ring.motion(bout.sim)
+	assert(ring.take() == null)
+	fighter.air = 0.
+	for i in 20:
+		ring.motion(bout.sim)
+	var fall = ring.take()
+	assert(fall.size() == 1 and fall[0][0].begins_with("land"))
+	fighter.kit = [0, 1, 2, 3, 1, 0]
+	var hit = ["hit", 1, "BLOCK", 3, 2., false, Vector3.ZERO, -1, 88., "Cross"]
+	ring.impact(hit, fighter, false)
+	var cues = ring.take()
+	assert(cues.size() == 2 and cues[0][0].begins_with("block") and cues[1][0] == "shell3")
+	hit[2] = "CROSS"
+	hit[7] = 1
+	ring.impact(hit, fighter, true)
+	cues = ring.take()
+	assert(cues.size() == 4 and cues[2][0].begins_with("snap") and cues[3][0].begins_with("tear"))
+	mix.stop_effects()
+	ring.replay_frame(cues)
+	for i in cues.size():
+		var p = mix.players[i]
+		assert(p.stream == mix.clips[cues[i][0]])
+		assert(is_equal_approx(p.pitch_scale, cues[i][3] * .63))
+	mix.enabled = false
+	# Let the audio thread retire queued playbacks before freeing the buses.
+	await process_frame
+	await create_timer(.42).timeout
+	game.queue_free()
+	await create_timer(.2).timeout
+	assert(AudioServer.bus_count == bus_count)
+	print(
+		"PASS 78 cues, loops, pool priority, mute, pause, voice isolation, single landing, hit layers and replay"
+	)
+	quit()

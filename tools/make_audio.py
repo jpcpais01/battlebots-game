@@ -1,0 +1,421 @@
+"""Bake the original sound bank with Python 3, NumPy and SciPy. No sample inputs."""
+from pathlib import Path
+import struct
+import numpy as np
+from scipy import signal
+
+RATE = 32000
+rng = np.random.default_rng(120391)
+tau = 2 * np.pi
+bank = {}
+
+
+def time(seconds):
+    return np.arange(round(seconds * RATE)) / RATE
+
+
+def band(n, lo, hi):
+    white = rng.normal(size=n)
+    filt = signal.butter(2, [lo, hi], btype="bandpass", fs=RATE, output="sos")
+    out = signal.sosfilt(filt, white)
+    return out / (np.std(out) + 1e-8)
+
+
+def fade(t, attack, decay):
+    return -np.expm1(-t / attack) * np.exp(-t / decay)
+
+
+def room(length):
+    """Early reflections from the hard floor, walls and overhead truss, then diffusion."""
+    t = time(length)
+    ir = band(len(t), 120, 4700) * np.exp(-6 * t / length) * (t > .048)
+    ir *= .41 / np.linalg.norm(ir)
+    for delay, gain in [(.012, .22), (.023, -.16), (.038, .18), (.066, -.12), (.091, .1)]:
+        ir[round(delay * RATE)] = gain
+    return ir
+
+
+HALL = room(.87)
+PIT = room(.31)
+
+
+class Sound:
+    def __init__(self, duration):
+        self.t = time(duration)
+        self.x = np.zeros_like(self.t)
+
+    def start(self, at, duration=None):
+        k = round(at * RATE)
+        return slice(k, None if duration is None else k + round(duration * RATE))
+
+    def air(self, at, amp, lo, hi, decay, attack=.001):
+        sl = self.start(at, decay * 7 + attack)
+        t = self.t[:len(self.x[sl])]
+        self.x[sl] += amp * band(len(t), lo, hi) * fade(t, attack, decay)
+
+    def note(self, at, amp, hz, decay, attack=.0008, bend=0., glide=.035):
+        sl = self.start(at, decay * 8 + attack)
+        t = self.t[:len(self.x[sl])]
+        phase = tau * (hz * t - bend * glide * np.expm1(-t / glide))
+        self.x[sl] += amp * np.sin(phase) * fade(t, attack, decay)
+
+    def metal(self, at, amp, fundamental, decay, modes=(1, 1.53, 2.92, 4.19, 6.42, 9.71)):
+        for i, ratio in enumerate(modes):
+            freq = fundamental * ratio * rng.uniform(.98, 1.02)
+            if freq < 12500:
+                self.note(at + rng.uniform(0, .002), amp * rng.uniform(.65, 1.1) / (1 + i * .46),
+                          freq, decay * rng.uniform(.65, 1.24) / ratio**.29, bend=freq*.023)
+
+    def scrape(self, at, duration, level, freq):
+        # Drag rough edges over each other. Successive short strikes excite
+        # several modes together and space out as the sliding part slows.
+        for u in rng.uniform(0, 1, 21):
+            offset = at + duration * u**1.65
+            amp = level * (1-u*.74) * rng.uniform(.22, 1.)
+            self.air(offset, amp, 650, 8600, .0031, .00023)
+            self.note(offset, amp*.94, freq*rng.uniform(.84, 1.15), .012)
+            self.note(offset, amp*.5, freq*rng.uniform(1.7, 3.9), .007)
+
+    def punch(self, at, amp, hz):
+        # A quick pressure pulse, then the lower resonance of the frame.
+        self.note(at, amp, hz, .093, bend=hz * 3.2, glide=.013)
+        self.note(at+.003, amp*.61, hz*2.08, .061, bend=hz*3, glide=.015)
+        self.air(at, amp*.56, 90, 530, .037)
+        self.air(at, amp*.33, 1000, 6200, .009)
+
+    def latch(self, at, amp, hz=550):
+        self.air(at, amp, 1450, 8500, .006, .00018)
+        self.air(at+.002, amp*.67, 320, 2200, .013)
+        self.metal(at, amp*.87, hz, .027)
+
+    def sweep(self, at, length, amp, start, end, harmonics=(1., .32, .12)):
+        sl = self.start(at, length)
+        t = self.t[:len(self.x[sl])]
+        r = t / length
+        phi = tau * t * (start + (end-start)*r*.5)
+        env = np.sin(np.pi*r)**1.4
+        for i, gain in enumerate(harmonics):
+            self.x[sl] += amp * gain * env * np.sin(phi*(i+1) + .35*np.sin(73*t))
+
+    def save(self, name, space=.42, ir=HALL, drive=1.6):
+        x = self.x
+        x = np.tanh(x * drive / np.max(abs(x)))
+        if space:
+            x += space * signal.fftconvolve(x, ir)[:len(x)]
+        x *= np.clip((self.t[-1] - self.t)/.067, 0, 1)
+        save(name, x)
+
+
+def save(name, x, loop=False):
+    # Keep one dB of source headroom. The gameplay mixer sets relative levels.
+    assert name not in bank and np.isfinite(x).all() and np.max(abs(x)) > 0
+    x = x * (.89 / np.max(abs(x)))
+    pcm = np.rint(x * 32767).astype('<i2').tobytes()
+    bank[name] = (x.ndim, loop, pcm)
+
+
+def impacts():
+    for k in range(4):
+        for kind, body, plate, decay in [
+                ("strike", 85, 329, .083), ("heavy", 59, 193, .174),
+                ("block", 136, 667, .153), ("land", 63, 154, .105)]:
+            s = Sound(.86 if kind in ["heavy", "land"] else .57)
+            s.punch(0, 1., body * rng.uniform(.89, 1.1))
+            s.air(.004, .65, 210, 1780, .024)
+            s.metal(.002, 1.04 if kind == "block" else .48, plate*rng.uniform(.91, 1.15), decay)
+            s.latch(.012, .52, rng.uniform(590, 1230))
+            s.scrape(.003, .079 if kind != "land" else .18, .64, rng.uniform(464, 770))
+            s.air(.017, .52, 740, 6700, .021)
+            if kind in ["heavy", "land"]:
+                s.punch(.028, .65, 73)
+                s.air(.02, .38, 170, 1900, .064)
+                s.air(.018, .27, 1800, 8400, .035)
+                for i in range(5):
+                    s.latch(rng.uniform(.047, .22), .18, rng.uniform(460, 1620))
+            if kind == "land":
+                s.punch(.118, .45, 99)
+                s.air(.055, .39, 130, 580, .115)
+            s.save(kind+str(k), .67, drive=2.53)
+        for kind, length, pitch in [("fist", .166, 206), ("kick", .263, 127)]:
+            s = Sound(length+.17)
+            s.air(0, .68, 160, 940, length*.33, length*.54)
+            s.air(.031, .44, 580, 2900, length*.29, length*.49)
+            s.sweep(0, length, .092, pitch*1.65, pitch*.49)
+            s.save(kind+str(k), .2)
+        s = Sound(.36)
+        s.punch(0, .76, 97)
+        s.air(.006, .32, 800, 3700, .039)
+        s.latch(rng.uniform(.019, .042), .29, rng.uniform(369, 664))
+        s.save("step"+str(k), .34)
+    # Struck panel resonance, indexed by manufacturer.
+    for j, (hz, decay, modes) in enumerate([
+            (246, .169, [1, 1.81, 3.74, 5.57, 8.6]),
+            (810, .105, [1, 1.38, 2.11, 3.08, 4.3]),
+            (132, .091, [1, 1.29, 1.85, 2.67, 5.39]),
+            (501, .211, [1, 1.02, 2.49, 3.12, 4.42])]):
+        s = Sound(.7)
+        s.scrape(.005, .081, .41, hz*1.52)
+        s.metal(.002, .64, hz, decay, modes)
+        s.air(.004, .34, hz, hz*6, .036)
+        if j == 0:
+            s.latch(.048, .36)
+        if j == 2:
+            s.punch(.016, .86, 106)
+        if j == 3:
+            s.sweep(.007, .185, .19, 710, 279)
+        s.save("shell"+str(j))
+    for k in range(3):
+        s = Sound(1.09)
+        s.latch(0, .87)
+        s.air(.016, .64, 270, 5100, .082)
+        s.sweep(0, .151, .16, 859, 188)
+        s.scrape(.008,.22,.61,721)
+        for i in range(14):
+            s.latch(rng.uniform(.039, .32), rng.uniform(.25, .6), rng.uniform(380, 1720))
+        for i in range(6):
+            at = .27 + rng.uniform(0, .18)
+            for bounce in range(3):
+                s.metal(at, .32 * .71**bounce, rng.uniform(600, 2400), .085)
+                at += .13 * .56**bounce
+        s.save("tear"+str(k), .64, drive=2.2)
+        s = Sound(.46)
+        for i in range(10):
+            at = rng.uniform(.008, .22)
+            s.air(at, .46, 1130, 10030, rng.uniform(.002, .015), .0002)
+            s.note(at, .31, 120, .013, bend=2300, glide=.006)
+        s.save("snap"+str(k), .22)
+        s = Sound(.76)
+        s.latch(0, .46, 914)
+        s.air(.008, 1, 1240, 8300, .156, .019)
+        s.air(.02, .56, 470, 2400, .16, .038)
+        s.sweep(0, .37, .1, 1802, 1143)
+        s.save("vent"+str(k), .24)
+    s = Sound(.5)
+    s.air(0, .56, 390, 2010, .112, .013)
+    s.latch(.018, .5)
+    s.latch(.092, .94, 225)
+    s.punch(.082, .62, 115)
+    s.save("grip")
+
+
+def drives():
+    # Forge: valve opening and a pair of ratcheting hydraulic locks.
+    s = Sound(.67)
+    s.latch(0, .87, 660)
+    s.air(.017, .52, 520, 4550, .128)
+    s.sweep(.003, .216, .38, 96, 260)
+    for at in [.086, .139, .173, .198]:
+        s.latch(at, .49, 280)
+    s.punch(.227, .83, 115)
+    s.save("drive0")
+    # Kite: a rising induction field interrupted by individual arcs.
+    s = Sound(.57)
+    s.sweep(0, .258, .25, 204, 1293)
+    s.sweep(.04, .233, .14, 390, 2017)
+    for i in range(19):
+        at = .254*(i/19)**.67
+        s.air(at, .57, 1700, 9800, .006, .0003)
+        s.note(at, .27, 187, .017, bend=1820, glide=.007)
+    s.save("drive1", .48)
+    # Bastion: sequential heavy locks seating under load.
+    s = Sound(.78)
+    for i, at in enumerate([.0, .12, .29]):
+        s.punch(at, .8, 142-i*32)
+        s.latch(at, .91, 321-i*60)
+        s.metal(at, .57, 155, .087)
+    s.air(0, .48, 73, 780, .29, .137)
+    s.save("drive2", .57)
+    # Vector: tuned rails energise in sequence.
+    s = Sound(.68)
+    for i, hz in enumerate([130, 196, 293, 440]):
+        s.sweep(.036*i, .174, .19, hz, hz*2.7)
+        s.latch(.037*i, .26, hz*4.1)
+    s.air(.098, .46, 253, 3492, .081, .049)
+    s.save("drive3", .64)
+    s = Sound(.82)
+    s.latch(.025, .86, 344)
+    s.punch(.145, .97, 68)
+    s.air(.142, .88, 52, 680, .134, .015)
+    s.air(.166, .41, 910, 4550, .121, .017)
+    s.sweep(.09, .434, .42, 315, 71)
+    s.save("drive4", .59, drive=2.2)
+    s = Sound(.7)
+    for i in range(3):
+        at = i*.106
+        s.sweep(at, .195, .09, 750-i*140, 179)
+        s.air(at, .61, 460, 2700, .068, .04)
+    s.scrape(0, .14, .14, 540)
+    s.air(.116, .42, 123, 460, .088, .04)
+    s.save("drive5", .47)
+    s = Sound(.79)
+    s.latch(0, .8, 248)
+    for i in range(5):
+        s.punch(.071*i, .28+.1*i, 137-11*i)
+    s.sweep(.03, .352, .45, 93, 52)
+    s.air(.266, .55, 134, 750, .109, .032)
+    s.save("drive6", .61)
+    s = Sound(.76)
+    s.sweep(.004, .37, .16, 176, 1540)
+    s.scrape(.196, .147, .18, 1239)
+    s.sweep(.045, .394, .32, 219, 108)
+    s.air(.068, .36, 212, 1356, .187, .109)
+    s.air(.304, .29, 1000, 4910, .076, .012)
+    s.save("drive7", .63)
+    # Brief servo noises preceding a change in direction.
+    for j, (lo, hi) in enumerate([(112, 256), (498, 965), (152, 94), (397, 768)]):
+        s = Sound(.323)
+        s.sweep(0, .19, .23, lo, hi)
+        s.air(0, .55, 320, 2360, .075, .029)
+        if j in [0, 2]:
+            s.latch(.015, .57, 412)
+            s.latch(.087, .4, 279)
+        else:
+            s.sweep(.035, .137, .11, lo*1.52, hi*1.52)
+        s.save("motor"+str(j), .21)
+
+
+def interface():
+    for name, hz in [("tap", 970), ("back", 613), ("select", 1220), ("error", 217)]:
+        s = Sound(.22)
+        s.latch(.001, .35, hz)
+        s.note(.004, .61, hz*.53, .038, bend=59)
+        s.note(.018, .24, hz*.795 if name != "error" else 98, .032)
+        s.save(name, .16, PIT)
+    s = Sound(.367)
+    s.latch(.003, .5, 720)
+    s.air(.017, .74, 800, 8240, .061, .016)
+    s.save("spray", .19, PIT)
+    s = Sound(.563)
+    s.air(0, .48, 290, 1820, .071, .016)
+    s.latch(.01, .46)
+    s.latch(.106, .82, 413)
+    s.punch(.133, .84, 121)
+    s.metal(.149, .34, 386, .07)
+    s.save("fit", .43, PIT)
+    for name, notes in [("buy", [587, 880, 1175]), ("attack", [392, 784]),
+                        ("defend", [523, 349]), ("head", [587, 880]), ("call", [440, 554])]:
+        s = Sound(.464)
+        s.air(0, .15, 700, 3000, .036)
+        for i, hz in enumerate(notes):
+            s.note(i*.072, .67, hz, .055, .004, bend=29)
+            s.note(i*.072, .19, hz*2.008, .041, .005)
+        s.save(name, .27, PIT)
+    for name, length, start, end in [("replay", .92, 465, 54), ("live", .31, 82, 285),
+                                     ("walkout", 1.5, 74, 204), ("lift", 2.98, 76, 195)]:
+        s = Sound(length)
+        s.sweep(0, length*.92, .26, start, end, [1., .48, .25, .08, .04])
+        s.sweep(.036, length*.79, .17, start*1.51, end*1.512)
+        s.air(.018, .64, 105, 1290, length*.29, length*.22)
+        s.air(.08, .27, 750, 3980, length*.22, length*.17)
+        if name == "walkout":
+            s.punch(.09, .87, 64)
+            s.punch(.84, .72, 81)
+        s.save(name, .69)
+    s = Sound(2.42)
+    # A bronze ring bell with slightly detuned partners that beat as it decays.
+    s.latch(.002, .78, 683)
+    s.metal(.001,.46,803,.48)
+    for hz, amp, decay in [(689, .65, .49), (697, .32, .41), (872, .47, .38),
+                           (1301, .37, .46), (1522, .31, .29), (2480, .24, .26), (3200, .17, .11)]:
+        s.note(.002, amp, hz, decay)
+    s.save("bell", .68, drive=1.27)
+    for name, chord in [("win", [146.83, 220, 293.66, 369.99, 440, 587.33]),
+                        ("loss", [146.83, 220, 261.63, 196, 146.83]),
+                        ("cup", [146.83, 220, 293.66, 440, 587.33, 739.99, 880])]:
+        s = Sound(2.53)
+        s.punch(.008, .82, 74)
+        for i, hz in enumerate(chord):
+            at = i*.121
+            s.note(at, .32, hz, .46, .023)
+            s.note(at, .16, hz*2.01, .29, .006)
+            s.note(at, .2, hz*.997, .38, .011)
+            if i % 2 == 0:
+                s.punch(at, .32, 96)
+        s.save(name, .81)
+
+
+def stadium(seconds, lively):
+    # A distant wash of overlapping vowels, with individual rising voices,
+    # whistles and scattered claps. No recordings or speech samples.
+    s = Sound(seconds)
+    t = s.t
+    for lo, hi, gain in [(89, 226, .42), (279, 488, .56), (560, 810, .59),
+                         (956, 1230, .35), (1560, 1870, .19), (2100, 4050, .15)]:
+        motion = np.interp(t, np.linspace(0, seconds, int(seconds*4)), rng.uniform(.53, 1, int(seconds*4)))
+        s.x += gain * band(len(t), lo, hi) * motion
+    for i in range(round(seconds * (57 if lively else 37))):
+        start = rng.uniform(-1.35, seconds)
+        length = rng.uniform(.57, 1.51)
+        sl = slice(max(0, round(start*RATE)), max(0, round((start+length)*RATE)))
+        u = t[sl]-start
+        freq = rng.uniform(138, 344) * (1.18 if lively else .88)
+        formant = rng.uniform(440, 859)
+        drift = rng.uniform(.11, .38) * np.sin(np.pi * u/length)
+        phase = np.cumsum(tau/RATE * freq * (1 + drift + .019*np.sin(34*u)))
+        voice = np.zeros_like(u)
+        for h in range(1, 8):
+            amp = .27/h + .55*np.exp(-((freq*h-formant)/189)**2) + .27*np.exp(-((freq*h-1220)/290)**2)
+            voice += amp*np.sin(phase*h)
+        s.x[sl] += voice * np.sin(np.pi*u/length)**2 * rng.uniform(.31, .87)
+    for i in range(int(seconds*(32 if lively else 7))):
+        s.air(rng.uniform(0, seconds-.046), rng.uniform(.34, 1.25), 700, 5090, .013)
+    if lively:
+        # Nearby supporters throw their voices up over the wider crowd.
+        for i in range(24):
+            at = rng.uniform(.05, 1.17)
+            hz = rng.uniform(225, 488)
+            duration = rng.uniform(.38, 1.13)
+            n = round(duration*RATE)
+            u = np.arange(n) / n
+            f = hz*(1+.44*np.sin(np.pi*u**.61)+.019*np.sin(29*u))
+            phase = np.cumsum(tau/RATE*f)
+            vowel = np.sin(phase)+.61*np.sin(phase*2)+.18*np.sin(phase*3)
+            start = round(at*RATE)
+            s.x[start:start+n] += rng.uniform(.44,1.35)*vowel*np.sin(np.pi*u)**1.5
+        s.sweep(rng.uniform(.39, .87), .38, .59, 1667, 1862, [1., .11])
+    return s.x + .97*signal.fftconvolve(s.x, HALL)[:len(t)]
+
+
+def seamless(x):
+    # Overlap the last second with the pre-roll, then start just after it.
+    r = np.linspace(0, np.pi*.5, RATE)[:, None]
+    x[-RATE:] = x[-RATE:]*np.cos(r) + x[:RATE]*np.sin(r)
+    return x[RATE:]
+
+
+def ambience():
+    bed = np.column_stack([stadium(12., False) for _ in range(2)])
+    save("crowd", seamless(bed), True)
+    for i in range(3):
+        t = time(2.94)
+        swell = np.clip((t-.072)/.304, 0, 1)**1.37 * np.exp(-np.maximum(t-.64, 0)*1.23)
+        swell *= np.clip((t[-1]-t)/.43, 0, 1)
+        save("cheer"+str(i), np.column_stack([stadium(2.94, True)*swell for _ in range(2)]))
+    s = Sound(9.)
+    t = s.t
+    s.x += band(len(t), 73, 281)*.54 + band(len(t), 340, 1420)*.19
+    s.x += np.sin(tau*86*t)*.26 + np.sin(tau*173*t+.37*np.sin(t*2.7))*.17
+    for at in [1.32, 3.46, 6.72]:
+        s.latch(at, .9, 435)
+        s.air(at+.06, .65, 217, 2403, .46, .09)
+        s.sweep(at+.08, .73, .47, 372, 136)
+    save("hangar", seamless(s.x[:, None]), True)
+
+
+def bake():
+    impacts()
+    drives()
+    interface()
+    ambience()
+    path = Path(__file__).resolve().parents[1] / "sound.bank"
+    with path.open("wb") as out:
+        out.write(struct.pack("<4sII", b"BOT1", RATE, len(bank)))
+        for key, (channels, loop, pcm) in bank.items():
+            assert 0 < len(key) < 16
+            out.write(struct.pack("<16sIII", key.encode(), channels, int(loop), len(pcm)))
+            out.write(pcm)
+    print(f"{len(bank)} sounds, {path.stat().st_size/1048576:.2f} MiB")
+
+
+if __name__ == "__main__":
+    bake()

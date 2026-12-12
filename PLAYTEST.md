@@ -1,5 +1,13 @@
 # Playtest record
 
+## Version 0.4.0
+
+- `tests/audio_test.gd` checks the 78 loaded cues, seamless loop bounds, selection without consecutive repeats, priority under a full pool, mute and pause, silent voice training, landing once per fall, the struck part’s resonance and reuse of the same impact sounds at lower pitch during replay.
+- A 17.36-second stereo engine capture of the Cape Masters final at 30 fps measured −14.7 LUFS integrated and −1.3 dB true peak in FFmpeg. The first recording exposed a repeated floor hit while a fighter stayed down. A per-fighter landing flag now suppresses repeats until the fighter rises. A mono check with a 270 Hz high-pass and 6.2 kHz low-pass approximated limited speaker bandwidth.
+- A headless Godot 4.7.2 comparison alternated between creating the previous and current audio nodes. After one warm-up per version, five runs each gave medians of 413.0 ms for the previous procedural startup and 8.6 ms for the prebuilt bank. These measurements cover the audio node during desktop startup only. The bank takes 6.15 MiB and adds about 5.6 MiB to the APK.
+- The generator reproduced the bank byte for byte with NumPy 2.3.5 and SciPy 1.17.0. The bank inside Android version code 6 matches the desktop bank. The package passed signature and 16 KB alignment checks using the same certificate as 0.3.0. The contact, damage, 200-bout simulation, voice, career and factory tests also passed.
+- Physical phone speaker response, microphone feedback, output latency and frame pacing still need hardware testing.
+
 ## Version 0.3.0
 
 - Compared the four factory builds with identical orange paint at 1280 × 720, checked the rear mechanisms, and rendered two cup finals with all four makers. The garage can preview unowned sets and return to a mixed build without spending credits.

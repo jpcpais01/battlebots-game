@@ -128,7 +128,7 @@ func impact(e, age):
 			draw_flare(center, ribbon(speed, width * 3.4, length1 * 1.37), Color(1., .255, .03, fade * .33))
 
 
-func vent(e, t, dt, sound):
+func vent(e, t, dt, sound, cam):
 	if !e.tear or !e.tear.is_visible_in_tree():
 		return
 	var age = t - e.when
@@ -143,7 +143,11 @@ func vent(e, t, dt, sound):
 	var electric = e.zone in [0, 2, 4]
 	var pressure = (1. - cycle / active) * (.72 + .28 * e.grade)
 	if cycle <= dt + .001 and t > hiss_at:
-		sound.play("snap" if electric else "vent", -12. if electric else -9., .97 + e.grade * .17)
+		var pan = view.x.dot(p - cam.global_position)
+		var pitch = (.97 + e.grade * .17) * (.69 if sound.replay else 1.)
+		sound.play(
+			sound.variant("snap" if electric else "vent", 3), -16. if electric else -14., pitch, pan, 0
+		)
 		hiss_at = t + .41
 	if electric:
 		var beat = t * 51.
@@ -183,7 +187,7 @@ func render(journal, t, cam, sound):
 			prepare(e, j)
 		impact(e, age)
 	for e in journal.active.values():
-		vent(e, t, dt, sound)
+		vent(e, t, dt, sound, cam)
 	for i in range(clouds.size() - 1, -1, -1):
 		var cloud = clouds[i]
 		var age = t - cloud[2]

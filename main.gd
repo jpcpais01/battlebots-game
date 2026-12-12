@@ -70,7 +70,6 @@ func _ready():
 				set(key, cfg.get_value("pilot", key))
 	audio.enabled = !quiet
 	AudioServer.set_bus_mute(0, quiet)
-	audio.crowd(false)
 	configure_quality()
 	add_child(cam)
 	add_child(lighting)
@@ -164,7 +163,7 @@ func go(next):
 	if !arena.visible:
 		Chassis.Forge.alloy.set_shader_parameter("flash", Vector4.ZERO)
 	globe.visible = page == "world"
-	audio.crowd(page == "fight")
+	audio.scene(page)
 	if page != "fight" and page != "result" and bout:
 		bout.queue_free()
 		bout = null
@@ -218,6 +217,8 @@ func start(kind):
 	bout = Broadcast.new(cam, audio, arena, [parts, opponent], [paint, ink], rng_seed)
 	add_child(bout)
 	go("fight")
+	audio.play("walkout", -9.)
+	audio.reaction(.68)
 	bout.update(0.)
 	if voice.enabled:
 		voice.begin(-1)
@@ -240,14 +241,14 @@ func finish():
 	coins += payout
 	save()
 	go("result")
-	audio.play("win" if won else "bell")
+	audio.play(("cup" if match_type == "cup" and round_no == 3 else "win") if won else "loss", -8.)
 
 
 func back():
 	match page:
 		"fight":
 			paused = !paused
-			audio.crowd(!paused)
+			audio.pause_match(paused)
 			if paused:
 				voice.stop()
 			elif voice.enabled:
@@ -266,7 +267,7 @@ func back():
 
 func action(id):
 	hud.queue_redraw()
-	audio.play("tap", -9)
+	audio.interface(id.get_slice("/", 0))
 	var idx = int(id.get_slice("/", 1)) if "/" in id else 0
 	match id.get_slice("/", 0):
 		"back":
@@ -301,10 +302,11 @@ func action(id):
 		"setpreview":
 			preview = idx
 			rebuild()
-			audio.play(["ram", "coil", "slam", "jet"][idx], -17.)
+			audio.preview(idx)
 		"fitset":
 			if factory and set_owned(preview) == 6:
 				parts.fill(preview)
+				audio.play("fit", -8.)
 				save()
 				tell(Spec.makers[preview] + " equipped")
 		"findpart":
@@ -322,11 +324,13 @@ func action(id):
 		"equip":
 			if has_part(slot, idx):
 				parts[slot] = idx
+				audio.play("fit", -10., 1.1 - .04 * slot)
 				save()
 				rebuild()
 				tell("Part equipped")
 			else:
 				preview = idx
+				audio.play("select", -15.)
 				go("shop")
 				rebuild()
 		"preview":
@@ -336,10 +340,13 @@ func action(id):
 			if !has_part(slot, preview):
 				var cost = Spec.price(slot, preview)
 				if cost > coins:
+					audio.play("error", -12.)
 					tell("Fight to earn more credits")
 					return
 				coins -= cost
 				owned[slot] |= 1 << preview
+				audio.play("buy", -12.)
+			audio.play("fit", -11.)
 			parts[slot] = preview
 			save()
 			tell("Part equipped")
@@ -354,6 +361,7 @@ func action(id):
 			quiet = !quiet
 			audio.enabled = !quiet
 			AudioServer.set_bus_mute(0, quiet)
+			audio.play("select", -14.)
 			save()
 		"quality":
 			scale_3d = 1. if scale_3d < 1. else .77
@@ -371,11 +379,9 @@ func action(id):
 			if !bout or bout.sim.fighters[0].down > .18 or bout.sim.fighters[0].rest > .1:
 				return
 			bout.sim.call_coach(["Attack", "Defend", "Head"][idx])
-			audio.play("call", -12, 1. + idx * .12)
+			audio.play(["attack", "defend", "head"][idx], -11., 1., 0., 3)
 		"skip":
-			bout.slow = -1.
-			bout.replay_cooldown = 14.
-			bout.apply(bout.sim.frame(), bout.elapsed)
+			bout.end_replay()
 
 
 func _notification(what):
@@ -392,7 +398,7 @@ func _notification(what):
 				back()
 			elif what == NOTIFICATION_APPLICATION_PAUSED and page == "fight":
 				paused = true
-				audio.crowd(false)
+				audio.pause_match(true)
 		if what == NOTIFICATION_WM_CLOSE_REQUEST:
 			get_tree().quit()
 

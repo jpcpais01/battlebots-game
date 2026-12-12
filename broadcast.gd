@@ -41,11 +41,13 @@ var impacts = preload("res://damage_fx.gd").new()
 var render_time = 0.
 var display = []
 var flash_rgb = Vector3.ZERO
+var foley
 
 
 func _init(camera, audio, stage, pair, inks, match_seed):
 	cam = camera
 	sound = audio
+	foley = preload("res://ring_audio.gd").new(audio, cam)
 	venue = stage
 	sim = Bout.new(pair, match_seed)
 	for i in 2:
@@ -62,13 +64,12 @@ func _init(camera, audio, stage, pair, inks, match_seed):
 
 func react(event):
 	if event[0] == "wind":
-		sound.play("swish", -10, randf_range(.8, 1.2))
+		foley.wind(sim.fighters[event[1]], event)
 		if event[3] >= 0:
 			var style_id = event[3] % 4
 			special_clock = .96
 			accent = Color(Spec.fx[style_id])
 			special = event[2].to_upper()
-			sound.play(["ram", "coil", "slam", "jet"][style_id], -4, .87 if event[3] > 3 else 1.1)
 		return
 	var i = 1 - event[1]
 	var zone = event[3]
@@ -87,10 +88,8 @@ func react(event):
 	Forge.alloy.set_shader_parameter("flash_color", flash_rgb)
 	flash = Vector4(p.x, p.y, p.z, minf(.41, .12 + damage * .015))
 	var large = event[5] or damage > 17
-	sound.play("crash" if large else "clang", -2, randf_range(.8, 1.2))
 	if large or damage > 11:
 		cheer = 1.
-		sound.play("cheer", -5., randf_range(.88, 1.12))
 	shake = minf(.056, damage * .003)
 	if damage >= 10:
 		hit_pause = .063 if large else .039
@@ -98,6 +97,7 @@ func react(event):
 	caption = event[2]
 	Forge.alloy.set_shader_parameter("flash", flash)
 	var broken = a.parts[zone] <= 0 and !loss[i][zone]
+	foley.impact(event, a, broken)
 	if broken:
 		loss[i][zone] = true
 	# Trace the struck assembly in this simulation tick's pose, even if
@@ -182,13 +182,16 @@ func stretcher(dt):
 		stretch.rotation.y = bot.rotation.y
 		for s in [-1, 1]:
 			Hall.mist(stretch, Vector3(0, -.29, s), "46ffffae", 1.3, .57)
-		sound.play("bell")
+		sound.play("bell", -10., .91)
+		sound.play("lift", -12.)
 		exiting = .001
 	exiting += dt
 	var lift = smoothstep(.04, .94, exiting)
 	bot.position.y = lift * (.585 + .044 * sin(exiting * 5))
 	bot.position += bot.basis.z * dt * minf(exiting * exiting * .24, 1.8)
 	bot.pose({"down": 1., "salute_side": bot.salute_side(), "peace": smoothstep(.76, 1.48, exiting)}, elapsed)
+	if exiting - dt <= 1.12 and exiting > 1.12:
+		sound.play("call", -12., 1.24)
 	if exiting > 1.12:
 		bot.salute()
 	stretch.position = bot.position - Vector3.UP * .128
@@ -210,6 +213,15 @@ func interpolate(key, next, fraction):
 	return frame
 
 
+func end_replay():
+	slow = -1.
+	replay_cooldown = 14.
+	sound.replay = false
+	sound.stop_effects()
+	sound.play("live", -14.)
+	apply(sim.frame(), elapsed)
+
+
 func update(dt):
 	elapsed += dt
 	if flash.w > 0:
@@ -224,22 +236,21 @@ func update(dt):
 		delay = maxf(0., delay - dt)
 		apply(sim.frame(), elapsed)
 		if delay <= 0:
-			sound.play("bell")
+			sound.play("bell", -6.)
 	elif slow >= 0:
 		var old = slow
 		slow += dt * 24.
+		# Process all crossed ticks, including skipped frames on slower devices.
+		for k in range(int(old) + 1, mini(int(slow) + 1, highlight.size())):
+			foley.replay_frame(highlight[k][2])
 		if slow >= highlight.size():
-			slow = -1.
-			replay_cooldown = 14.
-			apply(sim.frame(), elapsed)
+			end_replay()
 		else:
 			var key = highlight[int(slow)]
 			var next = highlight[mini(int(slow) + 1, highlight.size() - 1)]
 			var fraction = fmod(slow, 1.)
 			var frame = interpolate(key[0], next[0], fraction)
 			apply(frame, lerpf(key[1], next[1], fraction))
-			if old < highlight.size() - 23 and slow >= highlight.size() - 23:
-				sound.play("crash", -4, .58)
 	elif sim.result != -1 and replay_delay < 0:
 		stretcher(dt)
 	else:
@@ -252,8 +263,9 @@ func update(dt):
 			sim.tick(1. / 60)
 			for event in sim.events:
 				react(event)
+			foley.motion(sim)
 			var key = sim.frame()
-			history.append([key, elapsed - accumulator])
+			history.append([key, elapsed - accumulator, foley.take()])
 			if history.size() > 74:
 				history.pop_front()
 			if replay_delay >= 0:
@@ -261,6 +273,9 @@ func update(dt):
 				if replay_delay < 0:
 					highlight = history.duplicate()
 					slow = 0.
+					sound.replay = true
+					sound.play("replay", -9., 1., 0., 3)
+					foley.replay_frame(highlight[0][2])
 					break
 		if history.size() > 1 and slow < 0:
 			apply(interpolate(history[-2][0], history[-1][0], accumulator * 60.), elapsed)
