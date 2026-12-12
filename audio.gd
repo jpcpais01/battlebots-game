@@ -14,6 +14,7 @@ var serial = 0
 var variants = {}
 var noise = RandomNumberGenerator.new()
 var location = ""
+var ambient_gain = -31.
 var startup = .35
 var paused = false
 var booth = preload("res://commentary.gd").new()
@@ -121,6 +122,12 @@ func scene(page):
 	quiet_booth()
 	if page == "fight":
 		booth.reset()
+	ambient_gain = -22. if page == "beach" else -31.
+	var ambience = preload("res://lagoon.wav") if page == "beach" else clips.get("hangar")
+	if beds[0].stream != ambience:
+		beds[0].stop()
+		beds[0].volume_db = -60.
+		beds[0].stream = ambience
 	location = "crowd" if page == "fight" else "" if page in ["voice", "result"] else "hangar"
 	excitement = 0.
 	cheer_wait = 0.
@@ -169,7 +176,7 @@ func _process(dt):
 		if active and !bed.playing and bed.stream:
 			bed.play()
 		if bed.playing:
-			var gain = -31. if i == 0 else (-26. if replay else -19. + excitement * 6.)
+			var gain = ambient_gain if i == 0 else (-26. if replay else -19. + excitement * 6.)
 			gain -= 6. * duck
 			bed.volume_db = move_toward(
 				bed.volume_db, gain if active else -60., dt * (74. if active else 154.)

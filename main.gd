@@ -12,6 +12,10 @@ const Sound = preload("res://audio.gd")
 var cam = Camera3D.new()
 var hero
 var garage
+var island
+var beach = true
+var call_time = -1.
+var profile = false
 var lighting = preload("res://ground.gd").new()
 var arena
 var globe
@@ -99,6 +103,7 @@ func _ready():
 
 
 const fields = [
+	"beach",
 	"commentary",
 	"paint",
 	"bot_name",
@@ -131,6 +136,9 @@ func configure_quality():
 
 
 func rebuild():
+	var return_to_beach = island and island.visible
+	if return_to_beach:
+		island.leave(garage)
 	if hero:
 		hero.visible = false
 		hero.queue_free()
@@ -157,9 +165,16 @@ func rebuild():
 		.52,
 		.194
 	)
+	if return_to_beach:
+		island.enter(hero)
+		island.pose(cam, -1., 0.)
 
 
 func go(next):
+	profile = false
+	call_time = -1.
+	if island and island.visible:
+		island.leave(garage)
 	choosing = ""
 	if page == "skins" or next == "skins":
 		skins.reset()
@@ -178,17 +193,24 @@ func go(next):
 	fade = .54
 	bubble = 0.
 	paused = false
-	garage.visible = page in ["home", "garage", "shop", "settings", "voice", "skins"]
+	var holiday = page == "home" and beach
+	garage.visible = !holiday and page in ["home", "garage", "shop", "settings", "voice", "skins"]
 	arena.visible = page in ["fight", "result"]
 	lighting.visible = garage.visible or arena.visible
 	if !arena.visible:
 		Chassis.Forge.alloy.set_shader_parameter("flash", Vector4.ZERO)
 	globe.visible = page == "world"
-	audio.scene(page)
+	audio.scene("beach" if holiday else page)
 	if page != "fight" and page != "result" and bout:
 		bout.queue_free()
 		bout = null
-	if garage.visible:
+	if holiday:
+		if !island:
+			island = preload("res://holiday.gd").new().setup()
+			add_child(island)
+		island.enter(hero)
+		island.pose(cam, -1., 0.)
+	elif garage.visible:
 		cam.fov = 32.
 		cam.position = Vector3(0, 1.87, 6.3)
 		cam.look_at(Vector3(0, 1.36, 0))
@@ -329,6 +351,13 @@ func finish():
 
 
 func back():
+	if call_time >= 0. or profile:
+		profile = false
+		call_time = -1.
+		if island:
+			island.ringtone.stop()
+		hud.queue_redraw()
+		return
 	hud.queue_redraw()
 	if hud.notes:
 		hud.close_notes()
@@ -407,6 +436,25 @@ func action(id):
 	match id.get_slice("/", 0):
 		"back", "inspect":
 			back()
+		"background":
+			beach = !beach
+			go("home")
+			save()
+		"profile":
+			profile = true
+		"play":
+			if beach:
+				call_time = 0.
+				if audio.enabled:
+					island.cue()
+			else:
+				choosing = "quick"
+		"answer":
+			if call_time >= 0.:
+				island.ringtone.stop()
+				call_time = -1.
+				choosing = "quick"
+				fade = .27
 		"notes":
 			if page == "home" and !choosing:
 				hud.open_notes()
@@ -616,7 +664,21 @@ func _process(dt):
 	time += dt
 	bubble -= dt
 	fade = move_toward(fade, 0., dt * 2.7)
-	if garage.visible:
+	if island and island.visible:
+		if call_time >= 0.:
+			var previous = call_time
+			call_time += dt
+			if previous < island.PICKUP and call_time >= island.PICKUP:
+				audio.play("select", -13., 1.21)
+			if previous < 3.92 and call_time >= 3.92:
+				audio.play("fit", -16., 1.46)
+			redraw = true
+			if call_time >= island.END:
+				call_time = -1.
+				choosing = "quick"
+				fade = .3
+		island.pose(cam, island.END if choosing else call_time, dt)
+	elif garage.visible:
 		if page == "skins" and skins.reveal > 0.:
 			redraw = true
 			skins.reveal = move_toward(skins.reveal, 0., dt)

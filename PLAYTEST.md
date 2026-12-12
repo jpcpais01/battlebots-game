@@ -1,5 +1,12 @@
 # Playtest record
 
+## 0.8.0 — Beach break
+
+- Made the island the default home backdrop. The landscape icon saves a choice of island or hangar. Bot Profile holds the existing name control, record, credits, performance, dimensions and specials. The name opens this panel. Garage, Shop and Tour stay on Home.
+- The equipped chassis sits on the lounger with a coconut and shades. The battle call uses a 4.65-second sequence with a ringing phone insert, pickup, front shot and glasses flip. The actor reuses the actual garage rig and skin. Returning it to the hangar restores its original scale and pose. A tap skips the call and Back cancels it. The fight only starts after choosing a view. Original generated surf, birds and ringtone play offline.
+- Tested the saved background, profile, cancellation, phone travel, full playback, view selection, skip, return from fight and two Eco hybrids with wraps. The test samples six builds at 30, 60 or 120 simulated Hz. Inspected all four factory looks, captured an 8.83-second 720p sample at 24 fps with Godot Movie Maker and reviewed the sequence and audio. Software rendering took about 90 seconds to record the clip. Phone performance remains unmeasured.
+- Passed 51 touch targets at 1280×720, 32 patch entries and beach layout at 1280×570, career, factory, skin, audio, commentary and simulated AR tests with disposable profiles. Repeated the rendered holiday test with files extracted from the signed APK at 1280×720. Verified games.battlebots.pit 0.8.0 code 32, BattleAR, 16 KiB alignment, v2/v3 and v4 with signature file and the same certificate as 0.7.4. No physical phone test. APK SHA-256 `7a25d6275a8a36114117ea6fb082ed15e73690d070dda546db912facbd40872f`.
+
 ## 0.7.4 — Cleaner AR placement
 
 - Removed ready-state banners and secondary framing prompts for local and FAR placement. The reticle stays cyan when ready. The boundary uses solid and dashed segments to distinguish measured and estimated areas. The confirmation step, ARCore search and anchor logic are unchanged.

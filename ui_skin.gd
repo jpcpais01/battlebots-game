@@ -101,7 +101,9 @@ func _input(e):
 		if e.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			if drag_at.distance_to(e.position) > 10.:
 				dragged = true
-			if dragged and !notes and pressed == "" and game.page in ["garage", "home", "shop", "skins"] and !game.choosing and !game.skins.confirming:
+			if (dragged and !notes and pressed == "" and game.garage.visible
+					and game.page in ["garage", "home", "shop", "skins"]
+					and !game.profile and !game.choosing and !game.skins.confirming):
 				game.rotation_target += e.relative.x * .012
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		queue_redraw()
@@ -121,6 +123,9 @@ func _input(e):
 func icon(kind, x, y, size, color = WHITE):
 	draw_set_transform(Vector2(x, y), 0., Vector2.ONE * (size / 32.))
 	match kind:
+		"scenery":
+			draw_circle(Vector2(7,-8), 4, color)
+			path([-14,10,-4,-7,4,5,8,0,15,10,-14,10], color, 2.5)
 		"skins":
 			for i in 3:
 				stripe(-15 + 10 * i, -11, 7, 22, Color(color, .48 + i * .26), 6)

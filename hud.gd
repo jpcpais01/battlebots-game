@@ -34,70 +34,81 @@ func history():
 
 
 func home():
-	gradient_sides()
-	bar()
-	var left = mx
-	var cy = h * .5
-	var dx = clampf(w * .237, 296., 352.)
-	factory_label(game.parts, left + 2, cy - 206)
-	title(Spec.names[game.bot_name], left, cy - 150, 69, WHITE, 0, dx - 48, 1.)
-	region("name", left, cy - 187, dx, 78)
-	icon("edit", left + dx - 20, cy - 148, 25, SKY if hover == "name" else DIM)
-	txt("%d  WINS" % game.wins, left + 2, cy - 90, 17, WHITE, 0, 2)
-	txt("%d  FIGHTS" % game.fights, left + dx * .5, cy - 90, 17, DIM, 0, 2)
-	for j in 3:
-		var id = ["garage", "shop", "world"][j]
-		var y = cy - 42 + j * 72
-		var hot = hover == id or pressed == id
-		region(id, left, y, dx, 68)
-		fade(left, y, dx, 67, Color("22435af9" if hot else "102335ea"), Color("142b4137"))
-		rect(left, y + 66, dx, 1, LINE)
-		if hot:
-			rect(left, y + 6, 3, 55, SKY)
-		icon(id, left + 29, y + 33, 31, SKY if hot else ORANGE)
-		title(["GARAGE", "PARTS SHOP", "WORLD TOUR"][j], left + 61, y + 34, 22, WHITE, 0, dx - 100)
-		icon("next", left + dx - 16, y + 34, 19, SKY if hot else DIM)
-	button("fight", "QUICK FIGHT", left, h - my - 121, dx, 82, true, "play")
-	var span = clampf(w * .191, 238., 292.)
-	var rx = w - mx - span
-	var top = cy - 205
-	overline("PERFORMANCE", rx, top)
-	for i in 4:
-		var y = top + 47 + 54 * i
-		var value = mini(100, game.hero.stats[i])
-		icon(Spec.focus[i].to_lower(), rx + 12, y, 23, DIM)
-		txt(Spec.focus[i].to_upper(), rx + 34, y, 17, WHITE, 0, 1)
-		txt(value, rx + span, y, 22, WHITE, 2, 2, true)
-		var unit = (span - 3) / 10.
-		for j in 10:
-			var ratio = clampf(value * .1 * reveal() - j, 0., 1.)
-			stripe(rx + j * unit, y + 18, unit - 3, 6, Color("2a4053"), 2)
-			if ratio > 0:
-				stripe(rx + j * unit, y + 18, (unit - 3) * ratio, 6, Color("2ab9cf").lerp(SKY, j / 9.), 2)
-	var s = game.hero.stats
-	for i in 2:
-		var x = rx + i * (span * .53)
-		txt(["HEIGHT", "MASS"][i], x, top + 278, 16, DIM)
-		txt(["%.2f m" % (s[5] / 100.), "%d kg" % s[4]][i], x, top + 307, 23, WHITE, 0, 2, true)
-	# On phones with a bottom gesture inset keep the last move above the version.
-	var specials_y = minf(top + 374, h - my - 191)
-	overline("SPECIAL ATTACKS", rx, specials_y)
-	for i in 2:
-		var j = game.parts[i + 4]
-		var y = specials_y + 46 + i * 53
-		chassis_icon(i + 4, rx + 16, y, 33, Color(Spec.fx[j]))
-		title(Spec.models[i + 4][j], rx + 45, y, 19, WHITE, 0, span - 45)
-	var y = h - my - 42
-	icon("rotate", mid - 82, y, 24, WHITE)
-	txt("DRAG TO ROTATE", mid - 60, y, 16, WHITE, 0, 2)
-	# The version and compact label share one generous touch target.
+	if game.call_time >= 0.:
+		region("answer", 0., 0., w, h)
+		var bar_height = h * .033 * smoothstep(0., .41, game.call_time)
+		rect(0, 0, w, bar_height, INK)
+		rect(0, h - bar_height, w, bar_height, INK)
+		return
+	if game.choosing:
+		return
+	if game.profile:
+		bot_profile()
+		return
+	fade(0, 0, w, 128, Color("031627b5"), Color("03162700"), true)
+	fade(0, h, w, -184, Color("041120cc"), Color("04112000"), true)
+	fade(0, 0, 454, h, Color("031226ad"), Color("03122600"))
+	brand()
 	var edge = w - mx
-	var hot = hover == "notes" or pressed == "notes"
+	for i in 3:
+		button(["settings", "sound", "background"][i], "", edge - 60 - i * 70, my + 21, 60, 60,
+				false, ["gear", "sound", "scenery"][i])
+	var bottom = h - my - 38
+	var top = bottom - 242
+	var hot = hover == "profile" or pressed == "profile"
+	region("profile", mx, top, 258, 69)
+	title(Spec.names[game.bot_name], mx, top + 36, 54, Color("071829"), 0, 205, .96)
+	title(Spec.names[game.bot_name], mx, top + 33, 54, SKY if hot else WHITE, 0, 205, .96)
+	for i in 3:
+		var length1 = 10 + i * 6
+		rect(mx + 222 + 8*i, top + 43 - length1, 5, length1, SKY if hot else WHITE)
+	button("play", "PLAY", mx, top + 83, 258, 81, true, "play")
+	for i in 3:
+		var id = ["garage", "shop", "world"][i]
+		var x = mx + i * 137
+		hot = hover == id or pressed == id
+		region(id, x, bottom - 58, 130, 58)
+		surface(x, bottom - 58, 130, 58, Color("17405a") if hot else Color("102538ec"), DARK)
+		icon(id, x + 24, bottom - 29, 24, SKY if hot else WHITE)
+		title(["GARAGE", "SHOP", "TOUR"][i], x + 46, bottom - 28, 17, WHITE, 0, 75)
+	var y = bottom - 22
+	hot = hover == "notes" or pressed == "notes"
 	region("notes", edge - 207, y - 28, 211, 56)
-	txt("v" + PatchNotes.RELEASES[0][0], edge - 143, y, 15, WHITE if hot else DIM, 2)
+	txt("v" + PatchNotes.RELEASES[0][0], edge - 143, y, 15, WHITE, 2)
 	surface(edge - 130, y - 16, 130, 32, Color("235067") if hot else Color("152f42"), DARK, 6.)
 	txt("PATCH NOTES", edge - 119, y, 14, WHITE if hot else SKY, 0, 2)
 	icon("next", edge - 14, y, 16, SKY)
+
+
+func bot_profile():
+	modal("BOT PROFILE", 834, 552)
+	var x = mid - 371
+	var y = h * .5 - 129
+	factory_label(game.parts, x, y)
+	title(Spec.names[game.bot_name], x, y + 59, 52, WHITE, 0, 234)
+	button("name", "", x + 250, y + 28, 60, 58, false, "edit")
+	txt("%d  WINS     /     %d  FIGHTS" % [game.wins, game.fights], x, y + 114, 18)
+	var stats = game.hero.stats
+	txt("%.2f m     /     %d kg" % [stats[5] / 100., stats[4]], x, y + 155, 22, SKY, 0, 2)
+	icon("credit", x + 13, y + 212, 26, GOLD)
+	txt(comma(game.coins), x + 42, y + 211, 22)
+	button("garage", "GARAGE", x, y + 273, 310, 64, true, "garage")
+	x = mid + 2
+	overline("PERFORMANCE", x, y)
+	for i in 4:
+		var row = y + 43 + i * 45
+		var value = mini(100, stats[i])
+		icon(Spec.focus[i].to_lower(), x + 12, row, 23, DIM)
+		txt(Spec.focus[i].to_upper(), x + 34, row, 17)
+		txt(value, x + 367, row, 19, WHITE, 2, 2)
+		rect(x + 135, row - 3, 170, 6, Color("2a4053"))
+		rect(x + 135, row - 3, 1.7 * value, 6, SKY)
+	overline("SPECIAL ATTACKS", x, y + 231)
+	for i in 2:
+		var maker = game.parts[i + 4]
+		var row = y + 275 + 47*i
+		chassis_icon(i + 4, x + 16, row, 33, Color(Spec.fx[maker]))
+		title(Spec.models[i + 4][maker], x + 46, row, 19, WHITE, 0, 298)
 
 
 func customize():

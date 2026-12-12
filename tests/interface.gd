@@ -57,7 +57,11 @@ func test():
 	game._process(.05)
 	await paint()
 	for id in [
+		"profile",
 		"name",
+		"back",
+		"background",
+		"background",
 		"garage",
 		"skins",
 		"swatch/12",
@@ -104,7 +108,9 @@ func test():
 	await tap("back")
 	await tap("back")
 	seed(78)
-	await tap("fight")
+	await tap("play")
+	assert(game.call_time >= 0. and hud.regions.size() == 1)
+	await tap("answer")
 	await tap("normal")
 	for i in 110:
 		game._process(1. / 30.)

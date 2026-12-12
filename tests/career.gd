@@ -21,6 +21,9 @@ func open():
 
 func test():
 	open()
+	# The hangar owns the projected floor reflections under test.
+	game.action("background")
+	assert(game.garage.visible and !game.island.visible)
 	game._process(.03)
 	var full = game.lighting.used
 	game.action("quality")

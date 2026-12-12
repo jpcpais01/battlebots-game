@@ -6,6 +6,12 @@ The Android build targets ARM64 phones running Android 7.0 or later with OpenGL 
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
 
+## 0.8.0 update — Beach break
+
+Your equipped bot kicks back on a tropical beach. Tap **Play** to get the call for battle. Tap the scene to skip straight to the view choice, or use Android Back to cancel. The landscape button beside Sound switches between the beach and the hangar. The hangar keeps the rotating preview and opens the view choice immediately.
+
+Tap the bot’s name for **Bot Profile**, including your record, credits, performance, height, mass and special attacks. Use the pencil to cycle names. Garage, Shop and Tour stay on the home screen.
+
 ## 0.7.4 update — Cleaner AR previews
 
 Placement instructions clear when the bots appear. The blue outline is solid over mapped ground and dashed where the phone estimates the surface. Check that the area is clear and level before confirming. Tracking and placement work as before.
@@ -89,7 +95,7 @@ Full quality keeps native 3D resolution and adds local glow around optical parts
 
 ## 0.6.1 update — Menus and broadcast
 
-The home screen shows your record, build, performance and both special attacks. In the garage, select a slot to see its manufacturer and available replacements. In the shop the colored accent marks the part on preview, while a check marks the installed part. World Tour pins and championship rows both select a venue. Each lit segment beside a cup marks one win in the current run.
+The bot profile shows your record, build, performance and both special attacks. In the garage, select a slot to see its manufacturer and available replacements. In the shop the colored accent marks the part on preview, while a check marks the installed part. World Tour pins and championship rows both select a venue. Each lit segment beside a cup marks one win in the current run.
 
 Before a bout, the view picker shows the same exchange from two angles. The tabletop illustration explains AR placement. During a fight, the orange section on each health bar shows recent damage. The body maps show damage by part. The highlighted coaching button counts down its remaining influence. Replays use recorded health and show playback progress. The results screen compares both bots and shows credits earned.
 
@@ -135,7 +141,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.7.4 package uses Android version code 31 and the same signing certificate as 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.8.0 package uses Android version code 32 and the same signing certificate as 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -226,7 +232,7 @@ The Android preset targets ARM64 with OpenGL ES 3, SDK 36 and a minimum API leve
 
 ## Rebuilding the graphics
 
-Run `python3 tools/bake_skins.py` with NumPy and Pillow to regenerate the wrap atlas. The original Pitlane display face is built from polygon outlines in `tools/make_display.py`. Run with Python and fontTools to regenerate `pitlane.ttf`. Regenerate the two picker illustrations with `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 960x448 --fixed-fps 30 --rendering-driver opengl3_es -s tests/bake_views.gd` on a graphical display. Run `godot --headless --import` after regenerating assets.
+Run `python3 tools/bake_beach.py` with NumPy, Pillow and SciPy to regenerate the ocean noise, surf and ringtone. The beach scene and props are built by `island.gd` and animated by `holiday.gd`. Run `python3 tools/bake_skins.py` with NumPy and Pillow to regenerate the wrap atlas. The original Pitlane display face is built from polygon outlines in `tools/make_display.py`. Run with Python and fontTools to regenerate `pitlane.ttf`. Regenerate the two picker illustrations with `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 960x448 --fixed-fps 30 --rendering-driver opengl3_es -s tests/bake_views.gd` on a graphical display. Run `godot --headless --import` after regenerating assets.
 
 The canvas, figure and armor maps are generated offline from original designs. From the project root run `python3 tools/bake_canvas.py`, `python3 tools/bake_fans.py` and `python3 tools/bake_panels.py` with Pillow, NumPy and SciPy installed. Use the existing Pitlane face for the floor lettering. Import the maps before regenerating the picker illustrations.
 
@@ -272,10 +278,11 @@ godot --headless -s tests/voice_test.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/audio_test.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/commentary.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/skins.gd
+XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/holiday.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/career.gd
 ```
 
-Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/interface.gd` with a graphical renderer. It checks display glyphs, touch bounds, modal input and 46 touch targets through a full fight. Repeat with a new disposable save at each resolution.
+Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/interface.gd` with a graphical renderer. It checks display glyphs, touch bounds, modal input and 51 touch targets through a full fight. Repeat with a new disposable save at each resolution.
 
 Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/skin_render.gd` with GLES to compare armor pixels across all twelve swatches and verify a wrap in a frozen battle frame. Set `SKINSHOTS` to an existing folder to keep the images.
 
