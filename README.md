@@ -2,9 +2,17 @@
 
 [Download BattleBots 0.6.1 for Android](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.6.1/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.6.1)
 
-The 0.6.2 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+The 0.6.3 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
+
+## Local 0.6.3 update — AR surface search
+
+The bots now preview as soon as the game finds a suitable center, even while the phone is mapping the edges. The selected width stays at full scale.
+
+- **Tabletop** — Start with 45 cm on a well-lit table. Aim near its center and move slowly side to side. A patterned placemat can help on smooth surfaces. Briefly hold still when prompted. Raise the phone if a bot is out of frame.
+- **3 m** — Stand in a safe area away from traffic and aim at textured, level ground a few metres ahead. Aim farther ahead if the bots are cropped. The phone can find the center without having to see the full 3 m circle.
+- **Preview** — Cyan shows the mapped boundary. Amber dashes mark areas the phone has yet to confirm. Check the entire space yourself for edges, objects and people. Scan longer, pick a smaller size or use **Confirm & Fight** when you can see there is room. The guide vanishes on placement. An early preview based on a tracked feature may drift more than one attached to a mapped plane.
 
 ## Local 0.6.2 update — Armor and arena
 
@@ -22,9 +30,9 @@ Before a bout, the view picker shows the same exchange from two angles. The tabl
 
 Quick Fight, cup rounds and rematches offer **Normal** and **Augmented Reality**. Normal requires no camera. On an [ARCore-compatible phone](https://developers.google.com/ar/devices), choose AR, grant camera access and install or update Google Play Services for AR if prompted. Scan a textured, well-lit table or clear level ground. Move sideways slowly, keeping the surface in view. Stay away from traffic and drop-offs.
 
-Select the width of the entire fighting area (45 cm, 90 cm or 3 m). Aim the reticle at the center. Both fighters appear once the tracked horizontal surface has enough room in every direction. Tap **Place & Fight** to lock that location. Move the phone to follow the action. The fight and slow-motion replays use the same anchor. Losing tracking freezes the fight. Point back at the surface to resume, or use **Normal View** to continue the same match. Pause also offers this switch. AR hides the arena and Pip. Coaching, damage, fight physics and rewards stay the same.
+Select the width of the entire fighting area (45 cm, 90 cm or 3 m). Aim the reticle at the center. The fighters preview at the selected scale. Check the area and tap **Place & Fight** for a mapped footprint or **Confirm & Fight** when only part is mapped. Move the phone to follow the action. The fight and slow-motion replays use the same anchor. Losing tracking freezes the fight. Point back at the surface to resume, or use **Normal View** to continue the same match. Pause also offers this switch. AR hides the arena and Pip. Coaching, damage, fight physics and rewards stay the same.
 
-ARCore finds upward-facing planes. It cannot certify that an area is empty or safe. Shiny, featureless or dark surfaces can be difficult to scan. The game has no real-object occlusion or collision model. The AR bridge passes camera frames to the GPU and does not record them. Google Play Services for AR is provided by Google under the [Google Privacy Policy](https://policies.google.com/privacy) and [ARCore terms](https://developers.google.com/ar/develop/terms). AR is optional. Other platforms can use Normal View.
+The game uses ARCore’s upward-facing planes or repeated estimates of a level feature. It cannot certify that an area is empty or safe. Shiny, featureless or dark surfaces can be difficult to scan. The game has no real-object occlusion or collision model. The AR bridge passes camera frames to the GPU and does not record them. Google Play Services for AR is provided by Google under the [Google Privacy Policy](https://policies.google.com/privacy) and [ARCore terms](https://developers.google.com/ar/develop/terms). AR is optional. Other platforms can use Normal View.
 
 ## 0.5.6 update
 
@@ -60,7 +68,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.6.2 package uses Android version code 18 and the same signing certificate as 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.6.3 package uses Android version code 19 and the same signing certificate as 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -185,7 +193,9 @@ XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/career.
 
 Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/interface.gd` with a graphical renderer. It checks display glyphs, touch bounds, modal input and 33 presses through a full fight. Repeat with a new disposable save at each resolution.
 
-The AR test uses simulated poses. To check the GLES background orientation, run it without `--headless` at `--resolution 1280x720` with `AR_SHOTS` pointing to an existing temporary directory. On Android check permission denial and retry, initial ARCore installation, plane boundaries, tracking while circling the anchor, focus loss and camera release, replay, Eco, thermal behavior and update installation over the previous version.
+Run `tools/ar/test_search.sh` after Gradle resolves ARCore, with the same ANDROID_HOME and Gradle cache. It uses the SDK's pose transforms with simulated hits and anchors. It checks placement offsets, partial outlines, supported and rejected surface orientations, timing, duplicate frames, stale taps and table priority over a lower floor.
+
+The Godot AR test uses simulated poses. To check the GLES background orientation, run it without `--headless` at `--resolution 1280x720` with `AR_SHOTS` pointing to an existing temporary directory. On Android check permission denial and retry, initial ARCore installation, plane boundaries, tracking while circling the anchor, focus loss and camera release, replay, Eco, thermal behavior and update installation over the previous version.
 
 The inertia test checks loaded boots, braking, strike commitment and independent openings. The framing test projects visible helmet corners, aperture rims, vane tips and soles through the broadcast camera at 30 and 120 updates per second. The lighting test checks batch capacity and detached limbs. Run it without `--headless` at 960 × 540 or larger to also check the effect of pose shadows on rendered armor and their removal in Eco.
 

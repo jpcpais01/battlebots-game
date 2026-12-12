@@ -627,9 +627,28 @@ func view_picker():
 	txt("Google’s Privacy Policy applies. Choose a safe area away from traffic.", mid, y + 376, 17, DIM, 1)
 
 
+# Preview only. Project the same 9-unit circle the Android bridge tests.
+# Break the outline at the near plane instead of wrapping behind the camera.
+func area_guide(ar):
+	var cam = game.cam
+	var first = Vector3.RIGHT * 4.5
+	var last = Vector2.ZERO if cam.is_position_behind(first) else cam.unproject_position(first)
+	for k in 64:
+		var angle = (k + 1) * TAU / 64.
+		var point = Vector3(cos(angle), 0, sin(angle)) * 4.5
+		var next = Vector2.ZERO if cam.is_position_behind(point) else cam.unproject_position(point)
+		if last != Vector2.ZERO and next != Vector2.ZERO:
+			var verified = ar.coverage & (1 << (k >> 1))
+			var edge = SKY if verified else GOLD
+			var end = next if verified else last.lerp(next, .69)
+			draw_line(last, end, Color("02111e8f"), 5., true)
+			draw_line(last, end, edge, 2.4, true)
+		last = next
+
+
 func placement():
 	var ar = game.ar
-	var msg = ar.MESSAGE.get(ar.state, "Finding a surface…")
+	var msg = ar.guidance()
 	if ar.state < 0:
 		surface(mid - 357, h * .5 - 141, 714, 282, Color("172e43"), DARK, 20.)
 		title("AR UNAVAILABLE", mid, h * .5 - 81, 32, ORANGE, 1)
@@ -640,17 +659,23 @@ func placement():
 			if ar.state != -1:
 				button("retry", "RETRY", mid + 156, h * .5 + 41, 165, 65)
 		return
+	var ready = ar.ready_to_place()
+	if ready:
+		area_guide(ar)
 	fade(0, 0, w, 165, Color("020814fa"), Color("05091000"), true)
 	fade(0, h, w, -154, Color("020611d6"), Color("05091000"), true)
 	surface(mid - 293, my + 26, 586, 59, Color("172e43"), DARK)
 	txt(msg, mid, my + 55, 19, WHITE, 1)
+	if ar.needs_distance(game.cam, game.bout.bots):
+		var notice = "Aim farther ahead to see both bots." if ar.size_index == 2 else "Raise the phone to see both bots."
+		surface(mid - 229, my + 92, 458, 47, Color("152839"), DARK)
+		txt(notice, mid, my + 115, 18, GOLD, 1)
 	button("arena", "NORMAL VIEW", w - mx - 182, my + 26, 182, 59)
 	if ar.started:
 		return
 	button("back", "", mx, my + 26, 62, 59, false, "back")
-	var ready = ar.state == ar.State.PREVIEW
-	var target = Vector2(mid, h * .62)
-	var color = SKY if ready else WHITE
+	var target = game.cam.unproject_position(Vector3.ZERO) if ready else Vector2(mid, h * .62)
+	var color = GOLD if ar.state == ar.State.ASSISTED else SKY if ready else WHITE
 	draw_circle(target, 32, Color("0813217a"))
 	draw_circle(target, 4, color)
 	for k in 4:
@@ -659,7 +684,7 @@ func placement():
 	for i in 3:
 		button(
 			"size/" + str(i),
-			["45 CM", "90 CM", "3 M"][i],
+			ar.LABELS[i],
 			mid - 370 + i * 139,
 			y,
 			128,
@@ -669,10 +694,14 @@ func placement():
 			ar.size_index == i
 		)
 	if ready:
-		button("place", "PLACE & FIGHT", mid + 66, y, 304, 65, true)
+		var label = "CONFIRM & FIGHT" if ar.state == ar.State.ASSISTED else "PLACE & FIGHT"
+		button("place", label, mid + 66, y, 304, 65, true)
 	else:
 		surface(mid + 66, y, 304, 65, Color("162b40"), DARK)
-		title("FINDING SURFACE" if ar.state else "CONNECTING", mid + 218, y + 32, 18, DIM, 1)
+		var label = "FINDING SURFACE" if ar.state else "CONNECTING"
+		if ar.state == ar.State.STEADY:
+			label = "CHECKING LEVEL"
+		title(label, mid + 218, y + 32, 18, DIM, 1)
 
 
 func score_strip(i, top):

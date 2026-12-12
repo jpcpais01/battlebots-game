@@ -282,7 +282,7 @@ func track_room(dt):
 	ar.poll(cam, dt)
 	var locked = ar.state == AR.State.LOCKED
 	ar_tracking = locked
-	bout.visible = locked or ar.state == AR.State.PREVIEW
+	bout.visible = locked or ar.ready_to_place()
 	lighting.visible = bout.visible
 	if !locked and tracking:
 		voice.stop()
@@ -381,10 +381,12 @@ func action(id):
 				switch_to_arena()
 		"size":
 			if ar and !ar.started:
+				ar.place = false
+				ar.scanning = 0.
 				ar.size_index = idx
 				ar.state = AR.State.SCAN
 		"place":
-			if ar and ar.state == AR.State.PREVIEW:
+			if ar and ar.ready_to_place():
 				ar.place = true
 		"retry":
 			if ar and !ar.started:

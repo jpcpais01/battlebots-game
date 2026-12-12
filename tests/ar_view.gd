@@ -7,7 +7,7 @@ var staged
 # Track loss is injected between two render frames.
 var pose = PackedFloat32Array([
 	3, 0,1, 1,1, 0,0, 2.0, .04,-.03, .8,.96,1.1,
-	1,0,0,0, 0,.92388,-.382683,0, 0,.382683,.92388,0, 0,.21,.38,1
+	1,0,0,0, 0,.92388,-.382683,0, 0,.382683,.92388,0, 0,.21,.38,1, 65535,65535
 ])
 
 
@@ -74,11 +74,18 @@ func test():
 		sample_frame(AR.State.SCAN)
 		await snap("corners")
 		var image = root.get_texture().get_image()
-		assert(image.get_pixel(30, 30).b > .9 and image.get_pixel(1250, 30).r > .9)
-		assert(image.get_pixel(30, 680).r > .9 and image.get_pixel(1250, 680).g > .9)
+		assert(image.get_pixel(30, 30).b > .9 and image.get_pixel(image.get_width()-30, 30).r > .9)
+		assert(image.get_pixel(30, image.get_height()-40).r > .9 and image.get_pixel(image.get_width()-30, image.get_height()-40).g > .9)
 		staged.screen.queue_free()
 		staged.screen = null
 		game.hud.visible = true
+	for reason in [AR.State.DARK, AR.State.FAST, AR.State.FEATURES, AR.State.STEADY]:
+		sample_frame(reason)
+		game._process(.05)
+		assert(staged.guidance() != "" and !staged.ready_to_place() and !b.visible)
+		game.action("place")
+		assert(!staged.place)
+	await snap("level")
 	sample_frame(AR.State.SMALL)
 	game._process(.1)
 	assert(!b.visible and !game.lighting.visible)
@@ -90,9 +97,35 @@ func test():
 		assert(is_equal_approx(projection.z.x, .04) and is_equal_approx(projection.z.y, -.03))
 		game._process(.05)
 		assert(b.visible and game.lighting.visible and b.elapsed == 0.)
+	assert(staged.needs_distance(game.cam, b.bots))
+	await snap("close")
+	# A partly mapped table and a small section of floor should both
+	# preview at true size, with the fight frozen until confirmation.
+	var original = pose.duplicate()
+	for i in 3:
+		game.action("size/" + str(i))
+		assert(!staged.place and !staged.ready_to_place())
+		pose[25] = .02
+		pose[26] = [.37,.65,1.42][i]
+		pose[27] = [.68,1.15,2.52][i]
+		pose[29] = 0xffc0 if i != 2 else 0
+		pose[30] = 0x80ff if i != 2 else 0
+		sample_frame(AR.State.ASSISTED)
+		game._process(.033)
+		assert(b.visible and game.lighting.visible and !staged.started and b.elapsed == 0.)
+		assert(is_equal_approx(game.cam.position.y, pose[26]*900./AR.WIDTHS[i]))
+		assert(staged.coverage == (0x80ffffc0 if i != 2 else 0))
+		assert(!staged.needs_distance(game.cam, b.bots))
+		await snap("assisted%d" % i)
+		if !OS.get_environment("AR_SHOTS").is_empty():
+			assert(game.hud.regions.has("place"))
+		game.action("place")
+		assert(staged.place)
+	pose = original
 	game.action("size/0")
 	sample_frame(AR.State.PREVIEW)
 	game._process(.05)
+	assert(staged.coverage == 0xffffffff)
 	await snap("preview")
 	game.action("place")
 	assert(staged.place)
@@ -137,7 +170,7 @@ func test():
 		replay = replay or game.bout.slow >= 0
 	assert(replay and game.page == "result" and game.fights == 1 and !game.ar)
 	assert(game.cam.projection == Camera3D.PROJECTION_PERSPECTIVE)
-	print("PASS view choice, unsupported device, scales, frustum, placement, tracking hold, same-fight fallback and Eco AR replay through result")
+	print("PASS guided scans, partial table and 3 m placement, coverage, view choice, unsupported device, scales, frustum, placement, tracking hold, same-fight fallback and Eco AR replay through result")
 	game.queue_free()
 	await process_frame
 	quit()
