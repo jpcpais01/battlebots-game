@@ -2,9 +2,13 @@
 
 [Download BattleBots 0.5.0 for Android](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.5.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.5.0)
 
-The local 0.5.1 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+The local 0.5.2 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the release template and a local test signing identity. It has not been submitted to a store.
+
+## Local 0.5.2 update
+
+Watch the feet as a fighter changes direction. The loaded boot, balance and chassis mass limit how quickly it can brake. The torso leans into the push and the gloves lag behind. A fighter can slip off the attack line during a windup or knock a committed swing off course. The simulation still uses procedural poses, with damped motors controlling the striking hand or boot and swept contact deciding the hit.
 
 ## Local 0.5.1 update
 
@@ -18,7 +22,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The local 0.5.1 package uses Android version code 10 and the same signing certificate as 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The local 0.5.2 package uses Android version code 11 and the same signing certificate as 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -102,6 +106,7 @@ XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/factory
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/referee.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/framing.gd
 godot --headless -s tests/contact.gd
+XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/inertia.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/footwork.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/strikes.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/defense.gd
@@ -116,6 +121,6 @@ XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/audio_t
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/career.gd
 ```
 
-The framing test projects visible helmet corners, aperture rims, vane tips and soles through the broadcast camera at 30 and 120 updates per second. The lighting test checks batch capacity and detached limbs. Run it without `--headless` at 960 × 540 or larger to also check the effect of pose shadows on rendered armor and their removal in Eco.
+The inertia test checks loaded boots, braking, strike commitment and independent openings. The framing test projects visible helmet corners, aperture rims, vane tips and soles through the broadcast camera at 30 and 120 updates per second. The lighting test checks batch capacity and detached limbs. Run it without `--headless` at 960 × 540 or larger to also check the effect of pose shadows on rendered armor and their removal in Eco.
 
 The factory tests check slot alignment and stance for every combination, garage previews and equipment, then compare complete factory sets over 72 fights. The contact test checks tunneling, misses, guard interception, disabled parts, momentum, planting and all eight special moves. The footwork test measures toe drift, landing speed and kick support across four factory sets and two hybrids. It checks pivots, replay interpolation and braking at the fence. The strike test checks hip and shoulder timing, knee lift, return paths and joint travel at transitions. The defense test checks contact timing within a tick, guard deflection, momentum exchange, limb clashes, slips and recoil. The grappling test checks grip contact, missed throws, flight, touchdown and recovery across 36 pairings. The combinations test covers punch transitions, interruptions, guarded exits and spacing in 24 full bouts. The audio test checks that the landing cue plays once on the correct replay frame and that the return to live playback holds the last pose until the next tick. The simulation test covers 200 seeded matchups. The career test injects cup outcomes to cover reward branches, reloads the save, then plays a full quick fight through replay, evacuation and results. The voice test exercises synthetic tones with tempo changes. See [playtest notes](PLAYTEST.md) for limitations.

@@ -109,7 +109,7 @@ func throw_replay(game):
 	game.round_no = 2
 	game.start("cup")
 	var bout = game.bout
-	bout.sim = bout.Bout.new([game.parts, bout.bots[1].parts], 48)
+	bout.sim = bout.Bout.new([game.parts, bout.bots[1].parts], 16)
 	bout.replay_cooldown = 0.
 	for i in 200:
 		game._process(1. / 30.)

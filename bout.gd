@@ -38,10 +38,13 @@ var grip = -1
 var grip_time = 0.
 var grip_span = 0.
 var clearance = 1.598
+# Keep footwork choices independent of the hit/decision RNG.
+var steps = RandomNumberGenerator.new()
 
 
 func _init(pair, game_seed):
 	rand.seed = game_seed
+	steps.seed = game_seed ^ 0x37a6
 	for i in 2:
 		var kit = pair[i]
 		var stats = Spec.stats(kit)
@@ -59,6 +62,18 @@ func _init(pair, game_seed):
 			"spin_vel": 0.,
 			"turn_rate": 0.,
 			"drive": Vector3.ZERO,
+			"pressure": Vector3.ZERO,
+			"lean": Vector3.ZERO,
+			"lean_vel": Vector3.ZERO,
+			"lag": Vector3.ZERO,
+			"lag_vel": Vector3.ZERO,
+			"last_vel": Vector3.ZERO,
+			"slip_rate": 0.,
+			"guard_rate": 0.,
+			"stroke": Vector3.ZERO,
+			"motor": {},
+			"limp": 0.,
+			"launch": Vector3.ZERO,
 			"twist": 0.,
 			"air": 0.,
 			"vy": 0.,
@@ -89,7 +104,10 @@ func _init(pair, game_seed):
 			"hits": 0,
 			"last": -1,
 			"counter": 0.,
-			"orbit": 1. if i else -1.,
+			"orbit": 1. if steps.randf() > .5 else -1.,
+			"advance": steps.randf_range(.58, 1.09),
+			"lateral": steps.randf_range(.16, 1.06),
+			"opening_delay": steps.randf_range(0., .205),
 			"strikes": 0,
 			"impact": Vector3.ZERO,
 			"impact_vel": Vector3.ZERO,
@@ -152,6 +170,12 @@ func pick(actions):
 func transition(a, name1, length):
 	# Keep the interrupted pose as the start of the flinch. The collision
 	# volumes and replay use the same blended frame as the renderer.
+	a.motor.clear()
+	a.stroke = Vector3.ZERO
+	a.opening_delay = 0.
+	if name1 == "Step":
+		a.advance = steps.randf_range(.72, 1.12)
+		a.lateral = steps.randf_range(.07, .97)
 	a.flow = false
 	a.link_at = INF
 	if name1 in ["Stagger", "Down"]:
@@ -414,7 +438,7 @@ func aim_at(a, b):
 	return point + b.vel.limit_length(1.8) * prediction
 
 
-func sample(a):
+func sample(a, dt = 0.):
 	var inv = Basis(Y, -a.yaw)
 	var p = {
 		"deep_guard": a.kit[1] == 3,
@@ -427,9 +451,11 @@ func sample(a):
 		"recoil": inv * a.impact,
 		"guard_side": a.guard_side,
 		"guard_flex": inv * a.guard_flex,
-		"limp": float(a.parts[5] <= 0),
+		"limp": a.limp,
 		"stride": minf(1., a.vel.length()),
 		"transfer": a.transfer,
+		"lean": inv * a.lean,
+		"lag": inv * a.lag,
 		"missing": a.broken[5],
 		"get_up": smoothstep(.76, 1.69, a.down_time) if a.down > 0. and result < 0 else 0.,
 		"fall_side": a.fall_side,
@@ -444,6 +470,10 @@ func sample(a):
 		p.move = a.state
 		p.target = inv * (a.aim - a.pos) / a.height
 		p.target.z += .064
+		if a.stroke != Vector3.ZERO:
+			# The line travels with the chassis. Getting knocked sideways
+			# during extension takes the glove off its intended line.
+			p.target = inv * a.stroke
 		p.effect = a.effect
 		if a.state in GRABS:
 			var drive = clampf((t - a.entry) / a.exit, 0., 1.)
@@ -459,9 +489,13 @@ func sample(a):
 				p.load = sin(PI * minf(1., phase * 1.12)) * .179
 		else:
 			Rig.sequence(a, p, a.state in KICKS)
+			if dt > 0. or a.stop_time > 0.:
+				p.motor = a.motor
+				p.dt = dt
+				p.rate = [31., 36., 28., 30.][a.kit[5 if a.state in KICKS else 4]]
 			p.arc = m[6]
 			p.dip = m[7]
-			if a.stop_time > 0. and t < a.stop_time + .1:
+			if a.state not in KICKS and a.stop_time > 0. and t < a.stop_time + .1:
 				p.stop_plane = a.stop_plane
 				p.stop_weight = 1. - smoothstep(.018, .1, t - a.stop_time)
 				p.tip = 0. if a.broken[4] == int(a.side > 0) else .063 + p.get("ram", 0.)
@@ -498,6 +532,51 @@ func sample(a):
 	return pose
 
 
+# Only a loaded boot can push. Estimate the center of pressure along
+# the planted sole pair, then limit horizontal force by friction and the
+# angle of the supporting leg. The motor cannot brake midair or switch
+# the load from heel to toe instantaneously.
+func traction(a, desired: Vector3, busy: bool, dt: float):
+	if a.feet.is_empty():
+		Rig.plant(a, 0.)
+	var load = 1.
+	var free_leg = a.broken[5]
+	if a.step >= 0:
+		free_leg = a.step
+		load = 1. - .32 * sin(PI * a.phase)
+	elif a.state in KICKS and a.clock >= a.entry * Rig.LIFT_START and a.clock < Rig.reset_time(a):
+		free_leg = int(a.side > 0)
+		load = .78
+	elif a.blend_kick and a.clock < a.blend_time:
+		free_leg = int(a.side > 0)
+	if a.broken[5] >= 0 and free_leg != a.broken[5]:
+		load = 0.
+	var force = (desired - a.vel) * (6. if busy else 10.)
+	var axis = force.normalized()
+	var center = a.pos + a.lean * .38
+	var feet = a.feet
+	var pressure: Vector3
+	if free_leg >= 0:
+		pressure = feet[1 - free_leg]
+	else:
+		var span = feet[1] - feet[0]
+		var bias = (center - feet[0] - axis * .47).dot(span) / maxf(.001, span.length_squared())
+		pressure = feet[0] + span * clampf(bias, 0., 1.)
+	var offset = (center - pressure).slide(Y)
+	a.pressure = offset
+	# At full stretch, give the free leg time to catch the falling mass.
+	# Force capacity scales with motor torque, tire grip and remaining balance.
+	var leverage = clampf(.75 + .78 * offset.dot(axis), .38, 1.)
+	var torque = (7. if busy else 15.) * 135. / a.mass
+	var capacity = minf(1.34 * 9.81, torque) * (.66 + .34 * a.balance)
+	if a.parts[5] <= 0:
+		capacity *= .64
+	var limit = capacity * load
+	var push = force.limit_length(limit * leverage)
+	a.drive = a.drive.move_toward(push, dt * capacity * 9.).limit_length(limit)
+	a.vel += a.drive * dt
+
+
 func motion(i, dt):
 	var a = fighters[i]
 	var b = fighters[1 - i]
@@ -505,6 +584,8 @@ func motion(i, dt):
 	var d = delta.length()
 	var dir = delta.normalized()
 	a.clock += dt
+	if a.parts[5] <= 0:
+		a.limp = move_toward(a.limp, 1., dt * 5.2)
 	a.counter = maxf(0, a.counter - dt)
 	a.stun = maxf(0, a.stun - dt)
 	a.rest = maxf(0, a.rest - dt)
@@ -583,7 +664,11 @@ func motion(i, dt):
 		if moving:
 			var m = MOVES[a.state]
 			if a.clock <= a.entry:
-				a.aim = aim_at(a, b)
+				# Sensors can refine an estimate during preparation. Stop
+				# correcting for last-moment slips as the shoulder fires.
+				var track = 1. - smoothstep(.47, .94, a.clock / a.entry)
+				var aim = aim_at(a, b)
+				a.aim += (aim - a.aim).limit_length(dt * 4.8) * track
 				var reach = m[4] * a.height
 				if a.state == "Rocket Knee":
 					reach -= .41
@@ -591,7 +676,7 @@ func motion(i, dt):
 					reach -= .283
 				if a.state not in KICKS and a.state not in GRABS:
 					reach = arm_range(a, m[4])
-				walk = clampf((d - reach + .045) * 5.5, -.51, 2.67)
+				walk = clampf((projected_gap(a, b, d) - reach + .045) * 4.6, -.49, 2.32)
 			elif a.clock < a.entry + a.exit and !a.connected:
 				walk = .48
 				if a.state in ["Lance Strike", "Rocket Knee", "Comet Heel"]:
@@ -612,8 +697,15 @@ func motion(i, dt):
 				circle = a.orbit * (.46 + 2.4 * maxf(a.range_bias, 0.))
 		elif a.state == "Step":
 			var pocket = arm_range(a, 1.715) + a.range_bias
-			walk = clampf((d - pocket) * 4.3, -1.62, 2.25)
-			circle = .71 * a.orbit
+			# Close in bursts. Start braking for the combined closing
+			# speed, then allow a pocket of space without chasing every sway.
+			var closing = (a.vel - b.vel).dot(dir)
+			var space = d - pocket - clampf(closing * .107, -.18, .41)
+			var stride = smoothstep(a.opening_delay, a.opening_delay + .115, a.clock)
+			var approach = maxf(0., absf(space) - .085)
+			var pace = minf(sqrt(13. * approach), approach * 5.8)
+			walk = clampf(signf(space) * pace, -1.48, 2.55 * a.advance) * stride
+			circle = a.lateral * a.orbit * (.35 + .65 * stride)
 		elif a.state == "Angle":
 			var room = minf(2.62, maxf(arm_range(a, 2.17) + .16, arm_range(b, 1.96) + .13))
 			walk = clampf((d - room) * 4.7, -1.76, .32)
@@ -632,11 +724,21 @@ func motion(i, dt):
 	# the existing commitment window during the actual strike.
 	var error = angle_difference(a.yaw, atan2(dir.x, dir.z))
 	var turn = clampf(error * 13., -4.85, 4.85)
-	a.turn_rate = move_toward(a.turn_rate, turn, dt * 42. * 135. / a.mass) if tracking or grip >= 0 else 0.
+	var turning = tracking or grip >= 0
+	if a.air <= 0.:
+		var rate = (32. if turning else 19.) * 135. / a.mass
+		a.turn_rate = move_toward(a.turn_rate, turn if turning else 0., rate * dt)
 	a.yaw += a.turn_rate * dt
 	var desired = (
 		(dir * walk + dir.cross(Y) * circle) * (.55 + a.stats[1] * .006) * (1. if a.parts[5] > 0 else .57)
 	)
+	if moving and !busy and a.clock >= a.entry and a.clock < a.entry + a.exit and !a.connected:
+		if a.stroke == Vector3.ZERO:
+			a.launch = Basis(Y, a.yaw).z
+			a.stroke = (a.aim - a.pos) / a.height + a.launch * .105
+		# A lunge pushes along the planted line even if the opponent
+		# circles away. Retain the transverse momentum of the approach.
+		desired = a.launch * desired.length() + a.vel.slide(a.launch) * .78
 	# Brake before the octagon edge and keep the tangential component.
 	# External impulses still resolve against the physical wall in constrain().
 	if a.pos.length_squared() > 2.7 * 2.7:
@@ -645,7 +747,6 @@ func motion(i, dt):
 			var normal = Vector3(sin(angle), 0, cos(angle))
 			var approach = smoothstep(2.81, 3.31, a.pos.dot(normal))
 			desired -= normal * maxf(0., desired.dot(normal)) * approach
-	var accel = (6.1 if busy else 16.8) * (135. / a.mass)
 	if a.down > 0. and a.air == 0.:
 		# Boots skid briefly before the back contacts the deck. No motor
 		# steering or residual drive while falling or on the mat.
@@ -653,9 +754,7 @@ func motion(i, dt):
 		var drag = 7.6 if a.down_time >= a.fall_span else 2.85
 		a.vel = a.vel.move_toward(Vector3.ZERO, dt * drag)
 	elif a.air == 0:
-		var force = ((desired - a.vel) * 14.).limit_length(accel)
-		a.drive = a.drive.move_toward(force, dt * accel * 14.)
-		a.vel += a.drive * dt
+		traction(a, desired, busy, dt)
 	else:
 		a.drive = Vector3.ZERO
 	a.pos += a.vel * dt
@@ -665,10 +764,13 @@ func motion(i, dt):
 		# Cover the exposed approach when the opponent has a long reach.
 		var deficit = arm_range(b, 1.96) - arm_range(a, 1.96)
 		cover = maxf(cover, .79 * smoothstep(.24, .44, deficit))
-	a.guard = move_toward(a.guard, 0. if busy else cover, dt * 6.86)
-	a.slip = move_toward(
-		a.slip, a.side if !busy and a.state == "Slip" else 0., dt * (6.9 if a.kit[1] == 1 else 5.77)
-	)
+	var lift = 0. if busy else cover
+	a.guard_rate += ((lift - a.guard) * 484. - 38. * a.guard_rate) * dt
+	a.guard = clampf(a.guard + a.guard_rate * dt, 0., 1.)
+	var dodge = a.side if !busy and a.state == "Slip" else 0.
+	var speed = 18. if a.kit[1] == 1 else 15.
+	a.slip_rate += ((dodge - a.slip) * speed - a.slip_rate * 1.64) * speed * dt
+	a.slip = clampf(a.slip + a.slip_rate * dt, -1., 1.)
 
 
 func constrain(dt = 1. / 60.):
@@ -755,7 +857,19 @@ func stop_strike(a, b, hit, dt, clash = false):
 			center = hit[1] - hit[2] * a.vol[1][hit[5]]
 		a.stop_plane = Plane(inv * hit[2], inv * (center - a.pos) / a.height)
 		a.stop_time = a.clock
+		a.motor.contact = inv * (center - a.pos) / a.height
+	elif !a.motor.is_empty():
+		# Back the striking foot up to its actual swept contact. A knee
+		# strike is driven by the thigh and does not use this motor.
+		var k = hit[5]
+		var correction = a.prev[0][k].lerp(a.vol[0][k], hit[6]) - a.vol[0][k]
+		a.motor.contact = a.motor.pos + Basis(Y, -a.yaw) * correction / a.height
+		a.stop_time = a.clock
 	a.pose = sample(a)
+	if a.motor.has("contact"):
+		var normal = Basis(Y, -a.yaw) * hit[2]
+		a.motor.velocity = a.motor.velocity.slide(normal) * .32
+		a.motor.erase("contact")
 	a.vol = Rig.shapes(a)
 
 
@@ -1003,7 +1117,7 @@ func tick(dt):
 	for a in fighters:
 		Rig.plant(a, dt, a.state in KICKS)
 		a.prev = a.vol
-		a.pose = sample(a)
+		a.pose = sample(a, dt)
 		a.vol = Rig.shapes(a)
 	if result != -1:
 		return

@@ -18,10 +18,28 @@ static func joint(a: Vector3, b: Vector3, hint: Vector3, len: float) -> Vector3:
 	return p
 
 
+# Two different response times for the load-bearing spine and free hands.
+# Integrate the change of velocity, including collision and fence impulses.
+# Both springs live in world space so turning does not rotate their momentum.
+static func balance(a, dt: float):
+	var change = (a.vel - a.last_vel).limit_length(2.9)
+	a.last_vel = a.vel
+	var weight = 135. / a.mass
+	var effort = a.drive * .019 + a.vel * .031
+	var tilt = (effort - a.pressure * .105).limit_length(.224)
+	a.lean_vel += ((tilt - a.lean) * (194. * weight) - a.lean_vel * 21.) * dt
+	a.lean = (a.lean + a.lean_vel * dt).limit_length(.23)
+	var rate = [14., 18., 12., 15.][a.kit[4]]
+	a.lag_vel -= change * .84
+	a.lag_vel -= (a.lag * rate + a.lag_vel * 1.37) * rate * dt
+	a.lag = (a.lag + a.lag_vel * dt).limit_length(.135)
+
+
 # World-space anchors hold both position and heading. The first foot opens
 # the stance in the travel direction, then the trailing foot catches up.
 static func plant(a, dt, kicking = false):
 	var rot = Basis(Y, a.yaw)
+	balance(a, dt)
 	var legs = a.kit[5]
 	var stance = Vector3([.31, .246, .396, .238][legs], 0, -[.32, .37, .229, .406][legs])
 	if a.parts[5] <= 0:
@@ -34,6 +52,7 @@ static func plant(a, dt, kicking = false):
 		a.step = -1
 		a.last_step = -1
 		a.roll = 0.
+		a.pressure = V
 		a.transfer = V
 		return
 
@@ -44,19 +63,21 @@ static func plant(a, dt, kicking = false):
 		if a.step == absent:
 			a.step = -1
 	var speed = a.vel.length()
-	var duration = [.211, .164, .235, .193][legs] / (1. + speed * .39)
+	var duration = [.231, .188, .248, .214][legs] / (1. + speed * .31)
 	var until_lift = a.entry * LIFT_START - a.clock if kicking else INF
 	var locked = kicking and until_lift < duration + .025
 	var recovering = a.blend_kick and a.clock < a.blend_time
 	if a.step < 0 and !locked and !recovering:
-		var lead = a.vel.limit_length(2.2) * .092
+		# Shift weight before a hard launch. A skidding fighter reaches
+		# farther to catch its momentum than one already braking.
+		var lead = a.vel.limit_length(2.2) * .11 + a.drive * .004
 		var left = (center - spread + lead).distance_to(a.feet[0])
 		var right = (center + spread + lead).distance_to(a.feet[1])
 		if a.broken[5] == 0:
 			left = 0.
 		elif a.broken[5] == 1:
 			right = 0.
-		var threshold = (.147 if speed > .22 else .109) * a.height
+		var threshold = (.169 if speed > .22 else .13) * a.height
 		if maxf(left, right) > threshold:
 			var opening = clampf(a.vel.dot(spread.normalized()) * .052, -.067, .067)
 			# Favour a fresh support leg without forcing alternating steps
@@ -81,6 +102,7 @@ static func plant(a, dt, kicking = false):
 			var horizon = (1. - x) * a.step_time + .057
 			var turn = clampf(a.turn_rate * horizon, -.24, .24)
 			var goal = center + spread.rotated(Y, turn) * side + a.vel.limit_length(2.45) * horizon
+			goal += a.drive * minf(.011, .38 * horizon * horizon)
 			var yaw = a.yaw + turn + side * .255
 			if x == 0.:
 				a.landing = goal
@@ -101,7 +123,10 @@ static func plant(a, dt, kicking = false):
 		a.foot_yaw[j] = lerp_angle(a.start_yaw, a.landing_yaw, swing)
 		a.roll = lift * (.24 - x * .41) * length_factor
 		# Compress on weight acceptance, rise as the free leg passes.
-		load = Vector3(-side * .079, .041, side * .053) * lift * length_factor
+		var under = rot.inverse() * (a.feet[1 - j] - center) / a.height
+		load = under.limit_length(.5) * .26
+		load.y = .046
+		load *= lift * length_factor
 		if x >= 1.:
 			a.last_step = j
 			a.step = -1
@@ -121,7 +146,7 @@ static func plant(a, dt, kicking = false):
 			a.foot_yaw[j] = rotate_toward(a.foot_yaw[j], a.yaw + a.side * .255, dt * 4.)
 
 	var drive = rot.inverse() * a.drive
-	load += Vector3(drive.x, -.27 * drive.length(), drive.z) * .0046
+	load += Vector3(drive.x, -drive.length(), drive.z) * .0042
 	a.transfer = a.transfer.lerp(load, 1. - exp(-dt * 21.))
 
 
@@ -145,7 +170,12 @@ static func sequence(a, p, kicking):
 	var reset = reset_time(a)
 	var back = smoothstep(end, reset, t)
 	var progress = minf(phase, a.strike_stop)
+	# Carry speed deeper into the swing. The remaining fraction rolls
+	# through an empty line if nothing arrests the striking surface.
 	var out = smoothstep(0., 1., progress)
+	var drive = clampf(progress, 0., 1.)
+	out *= 1. - .68 * (1. - drive) * (1. - drive)
+	p.through = smoothstep(.56, 1., drive) * (1. - back)
 	var load = smoothstep(0., .88 * a.entry, t)
 	var jab = a.state == "Jab"
 	# The hips reverse before the shoulders and hand. Arrest the turn
@@ -186,7 +216,37 @@ static func sequence(a, p, kicking):
 	else:
 		p.hit = reach
 		if a.effect in [0, 3]:
-			p.ram = (.24 if a.effect == 0 else .385) * smoothstep(.19, .89, out) * (1. - back)
+			p.ram = (.24 if a.effect == 0 else .385) * smoothstep(.24, .93, drive) * (1. - back)
+
+
+# Track the swing with a damped motor in chassis space. The reference
+# supplies the intended arc. Acceleration, momentum and available reach
+# determine where the actual limb gets this tick, before solving the hinge.
+static func actuate(p, goal: Vector3, socket: Vector3, span: float, tip = V) -> Vector3:
+	goal = socket + (goal - socket).limit_length(span)
+	if !p.has("motor"):
+		return goal
+	var m = p.motor
+	if !m.has("pos"):
+		m.pos = goal
+		m.velocity = V
+		m.reference = goal
+	if m.has("contact"):
+		m.pos = socket + (m.contact - tip - socket).limit_length(span)
+	elif p.dt > 0.:
+		var dt = p.dt
+		var rate = p.rate
+		var feed = (goal - m.reference) / dt
+		var accel = (goal - m.pos) * rate * rate + (feed * .72 - m.velocity) * (1.42 * rate)
+		m.velocity += accel.limit_length(8. * rate) * dt
+		m.velocity = m.velocity.limit_length(18. if p.has("kick") else 14.)
+		var reach = m.pos + m.velocity * dt - socket
+		if reach.length_squared() > span * span:
+			var n = reach.normalized()
+			m.velocity -= n * maxf(0., m.velocity.dot(n))
+		m.pos = socket + reach.limit_length(span)
+	m.reference = goal
+	return m.pos
 
 
 static func solve(kit, p, time):
@@ -225,6 +285,8 @@ static func solve(kit, p, time):
 	var support = p.get("support", 1.)
 	var limp = p.get("limp", 0.) * (1. - down)
 	var step = p.get("stride", 0.)
+	var tilt = p.get("lean", V) * (1. - down)
+	var lag = p.get("lag", V) * (1. - down)
 	var transfer = p.get("transfer", V)
 	var action = p.get("move", "")
 	var ram = p.get("ram", 0.)
@@ -243,8 +305,8 @@ static func solve(kit, p, time):
 	var dip = p.get("dip", 0.)
 	var load = wind * (.085 + .123 * dip) + p.get("load", 0.) + p.get("press", 0.) * .123
 	var low = limp * .115 + load + abs(slip) * .155 + block * .05 + grab * .123 + step * .028
-	bounce *= 1. - .76 * step
-	var rhythm = sin(time * 5.31 + p.get("stride", 0.) * .47)
+	bounce *= 1. if idle else .46 * (1. - .76 * step)
+	var rhythm = sin(time * 5.31 + p.get("stride", 0.) * .47) * .49
 	var sway = (
 		(1. - down) * (1. - block) * (1. - kick) * (1. - punch) * (1. - grab) if !idle else 0.
 	)
@@ -257,14 +319,14 @@ static func solve(kit, p, time):
 			+ slip * .28
 			+ haul * .91
 			+ twist
-			+ rhythm * .094 * sway
+			+ (rhythm * .094 - tilt.x * .58 + transfer.x * 1.15) * sway
 		)
 	)
 	var hip_turn = base_turn * .38 + p.get("hip_turn", 0.)
 	var chest_turn = base_turn * .62 + p.get("chest_turn", 0.)
 	var turn = hip_turn + chest_turn
 	var shift = (
-		sin(time * [3.47, 4.96, 2.1, 2.93][legs]) * [.051, .079, .023, .051][legs] * sway
+		sin(time * [3.47, 4.96, 2.1, 2.93][legs]) * [.031, .047, .015, .034][legs] * sway
 		+ recoil.x * .16
 		+ slip * .286
 		- side * (.13 * kick + .065 * chamber)
@@ -318,10 +380,11 @@ static func solve(kit, p, time):
 			var limit = sqrt(maxf(.36, span * span - offset.x * offset.x - offset.z * offset.z))
 			var compression = clampf(offset.y - limit, 0., .18)
 			pelvis.y -= compression
-			if compression >= .18:
-				# A lunge or an interrupted kick can run out of support reach.
-				# Let the torso trail the root instead of lengthening the shin.
-				offset.y -= compression
+			# A boot stranded behind a clinch may still be out of
+			# reach even when the knee is deeply bent. Apply the residual
+			# continuously as the support leg unloads.
+			offset.y -= compression
+			if offset.length_squared() > span * span:
 				pelvis += offset.limit_length(span) - offset
 	var hips = Transform3D(hip_basis, pelvis)
 	var body_pitch = (
@@ -330,6 +393,7 @@ static func solve(kit, p, time):
 			if idle
 			else .137 + (.052 if body == 0 else -.066 if body == 3 else 0.) * sway
 		)
+		+ tilt.z
 		+ wind * .17
 		+ shoulder_drive * (.105 if !kicking else .017)
 		+ recoil.z - recoil.y * .38
@@ -343,7 +407,7 @@ static func solve(kit, p, time):
 	var chest = Transform3D(
 		Basis.from_euler(
 			Vector3(
-				body_pitch, chest_turn, -recoil.x - slip * .34 + side * wind * .13 - kick * side * high * .42
+				body_pitch, chest_turn, -tilt.x - recoil.x - slip * .34 + side * wind * .13 - kick * side * high * .42
 			)
 		),
 		Vector3(0, .37, 0)
@@ -354,11 +418,11 @@ static func solve(kit, p, time):
 				(
 					(.08 if !idle else [-.065, -.146, .018, .014][kit[0]])
 					+ wave * .022
-					+ block * .24
+					+ block * .24 - tilt.z * .59
 					+ recoil.z - recoil.y * .386
 				),
 				-turn * .79 + ([.25, .515, .101, .34][kit[0]] + .084 * sin(time * 1.6) if idle else 0.),
-				slip * .24 - recoil.x * .64
+				slip * .24 - recoil.x * .64 + tilt.x * .54
 			)
 		),
 		Vector3(0, Spec.neck[body], [.064, .037, .086, .013][body])
@@ -411,7 +475,7 @@ static func solve(kit, p, time):
 			)
 			var guard_depth = .628 if p.get("deep_guard", false) else .527
 			hand = hand.lerp(Vector3(s * .144, 2.135 - low, guard_depth + .025 * s), block)
-			hand += transfer
+			hand += transfer + tilt * .55 + lag * (1. - .74 * block)
 			hand += Vector3(slip * .31, .072 * step, 0.) + recoil * .46
 			if j == p.get("guard_side", -1):
 				hand += p.guard_flex
@@ -439,6 +503,9 @@ static func solve(kit, p, time):
 					hand.z -= p.get("draw_back", 0.)
 					hand = hand.lerp(target, punch)
 					hand += Vector3(s * arc, -dip * .78, 0) * arc_out
+					# Hooks cut across the centerline and uppercuts continue
+					# upward on a miss. Contact freezes this arc at the sweep.
+					hand += Vector3(-s * arc * .32, dip * .36, 0.) * p.through
 					# Tuck back under the cheek with the elbow leading.
 					hand += Vector3(-s * .065, .086, -.129) * fold
 				else:
@@ -473,13 +540,16 @@ static func solve(kit, p, time):
 		if extension > 0.:
 			wrist.y -= s * arc * extension
 			wrist.x -= dip * extension
+		var length1 = arm_len * .499
+		if punching and s == side:
+			var tip = Basis.from_euler(wrist).z * p.get("tip", 0.)
+			hand = actuate(p, hand, shoulder, length1 * 1.994, tip)
 		if s == side and p.has("stop_plane"):
 			# Limit the striking surface, including any piston extension.
 			# Do this before the joint solve so the elbow absorbs the stop.
 			var tip = hand + Basis.from_euler(wrist).z * p.tip
 			var depth = p.stop_plane.distance_to(tip)
 			hand -= p.stop_plane.normal * clampf(depth, 0., .245) * p.stop_weight
-		var length1 = arm_len * .499
 		hand = shoulder + (hand - shoulder).limit_length(length1 * 1.994)
 		var pole = Vector3(s * (.6 + wind * .25), -1, -.48)
 		if side == s and punching:
@@ -512,7 +582,12 @@ static func solve(kit, p, time):
 				tucked.z += .261
 			foot = foot.lerp(tucked, chamber).lerp(target, kick)
 			foot += Vector3(s * arc, .23 + high * .125, -.185 * high) * arc_out
-			foot = hip + (foot - hip).limit_length(1.188 * leg_len)
+			foot.x -= s * arc * .37 * p.through
+			if action == "Rocket Knee":
+				foot = hip + (foot - hip).limit_length(1.188 * leg_len)
+			else:
+				var powered = actuate(p, foot, hip, 1.188 * leg_len)
+				foot = foot.lerp(powered, smoothstep(0., .45, chamber))
 			ankle += Vector3(
 				.37 * (chamber - kick) - .79 * kick,
 				-s * .67 * high * kick,

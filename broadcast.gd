@@ -184,12 +184,20 @@ func frame_fighters(dt: float, cut_now: bool):
 	var retreat = maxf(0., (high + low) * .5 / slope)
 	# Release spare room slowly between strikes. Start a new shot already
 	# framed, including when replay is skipped.
+	var last = framing
 	var speed = 15. if retreat > framing.y else 2.4
 	var weight = 1. if cut_now else 1. - exp(-dt * speed)
 	framing.y = lerpf(framing.y, retreat, weight)
 	var remaining = maxf(high - framing.x, low + framing.x) - slope * framing.y
 	var follow = 16. if remaining > 0. else 3.
 	framing.x = lerpf(framing.x, lift, 1. if cut_now else 1. - exp(-dt * follow))
+	# A fast rising knee can outrun the eased pan. Use free space at
+	# the other edge of the shot before the lens has finished pulling back.
+	var slack = slope * framing.y + .054
+	var center = (high - low) * .5
+	framing.x = clampf(framing.x, minf(center, high - slack), maxf(center, slack - low))
+	if !cut_now:
+		framing = last.move_toward(framing, 5.4 * dt)
 	cam.position += up * framing.x + back * framing.y
 
 
