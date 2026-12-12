@@ -82,11 +82,18 @@ func pose(state, time):
 		0:
 			panels[0][0].rotation.z = -time * 3.1 - a.charge
 		1:
+			# Fold the vanes clear of the deck as the spine rolls back.
+			# The pose drives this even during replay and evacuation.
+			var fold = 1. - smoothstep(.25, .75, a.hip.basis.y.y)
 			for panel in panels[1]:
-				panel.rotation.z = -signf(panel.position.x) * (.077 * sin(time * 2.6) + a.charge * .24)
-				panel.rotation.x = .062 * sin(time * 2.6 + .5) - .18 * a.charge
+				var sweep = .077 * sin(time * 2.6) + a.charge * .24
+				panel.rotation.z = -signf(panel.position.x) * sweep * (1. - fold)
+				var lift = .062 * sin(time * 2.6 + .5) - .18 * a.charge
+				panel.rotation.x = lerpf(lift, .58, fold)
 		2:
+			var retract = 1. - smoothstep(.25, .75, a.hip.basis.y.y)
 			panels[2][0].position.y = .21 + .009 * sin(time * 1.6) + a.brace * .087
+			panels[2][0].position.z = -.307 + .071 * retract
 	match parts[2]:
 		0:
 			actuator.rotation.z = time * 2.7 + 1.3 * a.charge

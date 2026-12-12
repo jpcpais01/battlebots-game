@@ -202,6 +202,7 @@ XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/footwork.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/strikes.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/defense.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/grappling.gd
+XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/knockdown.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/combinations.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/damage.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/lighting.gd

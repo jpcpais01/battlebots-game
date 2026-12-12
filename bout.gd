@@ -1,5 +1,6 @@
 extends RefCounted
 const Spec = preload("res://spec.gd")
+const Knockdown = preload("res://knockdown.gd")
 const Rig = preload("res://rig.gd")
 const Y = Vector3.UP
 # Load, drive, recover, energy cost, desired engagement range, effective
@@ -135,6 +136,7 @@ func _init(pair, game_seed):
 			"blend_start": 0.,
 			"blend_kick": false,
 			"fall_span": 0.,
+			"fall": null,
 			"down_time": 0.,
 			"grabbed": false,
 			"is_counter": false,
@@ -183,11 +185,9 @@ func transition(a, name1, length):
 		a.counter = 0.
 	a.blend_kick = false
 	a.blend_start = 0.
-	if MOVES.has(a.state) and a.clock < a.duration and name1 in ["Stagger", "Down"]:
+	if MOVES.has(a.state) and a.clock < a.duration and name1 == "Stagger":
 		a.blend_from = a.pose
-		a.blend_kick = (
-			a.state in KICKS and a.clock > a.entry * Rig.LIFT_START and name1 == "Stagger"
-		)
+		a.blend_kick = a.state in KICKS and a.clock > a.entry * Rig.LIFT_START
 		if a.blend_kick:
 			var j = 0 if a.side > 0 else 1
 			a.blend_pivot = angle_difference(a.foot_yaw[j], a.yaw + a.pose[j * 8 + 7].y)
@@ -439,6 +439,8 @@ func aim_at(a, b):
 
 
 func sample(a, dt = 0.):
+	if a.down > 0. and (a.down_time <= a.fall.wake or result >= 0):
+		return a.fall.sample(a)
 	var inv = Basis(Y, -a.yaw)
 	var p = {
 		"deep_guard": a.kit[1] == 3,
@@ -457,9 +459,9 @@ func sample(a, dt = 0.):
 		"lean": inv * a.lean,
 		"lag": inv * a.lag,
 		"missing": a.broken[5],
-		"get_up": smoothstep(.76, 1.69, a.down_time) if a.down > 0. and result < 0 else 0.,
-		"fall_side": a.fall_side,
-		"land_time": a.down_time - a.fall_span
+		"get_up": 1. - a.down if a.down > 0. else 0.,
+		"post": a.fall.post if a.down > 0. else -1,
+		"fall_side": a.fall_side
 	}
 	for j in 2:
 		p[j] = inv * (a.feet[j] - a.pos) / a.height
@@ -507,9 +509,7 @@ func sample(a, dt = 0.):
 	if a.held:
 		p.press = smoothstep(0., .13, grip_time)
 		p.twist -= fighters[grip].side * p.press * .24
-	elif a.state == "Down" and a.air > 0.:
-		p.press = 1. - smoothstep(0., .23, a.down_time)
-		p.twist += signf(a.fall_side) * p.press * .24
+
 	if a.blend_kick and a.clock < a.blend_time:
 		p.pivot = a.blend_pivot * (1. - smoothstep(0., a.blend_time, a.clock))
 	var pose = Rig.solve(a.kit, p, clock)
@@ -526,8 +526,6 @@ func sample(a, dt = 0.):
 				# zero residual speed before the next strike can score.
 				var x = age / a.blend_time
 				blend = (1. - x) * (1. - x) * (1. + .92 * x)
-			elif a.air > 0.:
-				blend = pow(1. - age / a.blend_time, 2.)
 			Rig.mix_pose(pose, a.blend_from, blend, a.state != "Down", free_leg)
 	return pose
 
@@ -607,21 +605,7 @@ func motion(i, dt):
 	for j in 2:
 		a.cool[j] -= dt
 	if a.state == "Down":
-		a.down_time += dt
-		var phase = minf(1., a.down_time / a.fall_span)
-		# Rotate faster as support gives way. The back meets the deck at
-		# the end of the ballistic arc, then the hips settle independently.
-		# Take some of the rotation on the posting arm before impact.
-		a.down = 1. if phase >= 1. else phase * (.81 + phase * (.79 - phase * .60))
-		if a.air > 0. or a.vy > 0.:
-			a.air += dt * (a.vy - 4.905 * dt)
-			a.vy -= 9.81 * dt
-			if phase >= 1.:
-				a.air = 0.
-				a.vy = 0.
-		if a.down_time >= .76 and result < 0:
-			a.down = 1. - smoothstep(.76, 1.69, a.down_time)
-			a.balance = maxf(a.balance, .67)
+		a.fall.advance(a, dt, result < 0)
 	var busy = a.stun > 0 or a.held or a.down > 0 or result != -1 or i == grip
 	var moving = MOVES.has(a.state)
 	if !busy:
@@ -726,7 +710,10 @@ func motion(i, dt):
 	var error = angle_difference(a.yaw, atan2(dir.x, dir.z))
 	var turn = clampf(error * 13., -4.85, 4.85)
 	var turning = tracking or grip >= 0
-	if a.air <= 0.:
+	if a.down > 0. and a.air == 0.:
+		var brake = 3.2 if a.down_time < a.fall_span else 16.
+		a.turn_rate = move_toward(a.turn_rate, 0., brake * dt)
+	elif a.air <= 0.:
 		var rate = (32. if turning else 19.) * 135. / a.mass
 		a.turn_rate = move_toward(a.turn_rate, turn if turning else 0., rate * dt)
 	a.yaw += a.turn_rate * dt
@@ -811,10 +798,18 @@ func constrain(dt = 1. / 60.):
 		a.vel -= dir * impulse / a.mass
 		b.vel += dir * impulse / b.mass
 	for body in fighters:
+		var helmet = Vector3.ZERO
+		if body.down > 0.:
+			helmet = Basis(Y, body.yaw) * body.fall.head_offset
 		for j in 8:
 			var angle = j * PI * .25
 			var normal = Vector3(sin(angle), 0, cos(angle))
-			var depth = body.pos.dot(normal) - 3.36
+			# Leave space for the falling helmet inside the 4.85 m fence.
+			var limit = 3.36
+			if body.down > 0.:
+				var room = 4.51 - helmet.dot(normal)
+				limit = lerpf(limit, minf(limit, room), smoothstep(.14, .77, body.down))
+			var depth = body.pos.dot(normal) - limit
 			if depth > 0:
 				body.pos -= depth * normal
 				body.vel -= 1.23 * maxf(0., body.vel.dot(normal)) * normal
@@ -952,6 +947,8 @@ func resolve_grip(dt):
 	grip = -1
 	# Carry the paired pose into follow-through without freezing the feet.
 	for actor in fighters:
+		if actor.state == "Down":
+			continue
 		actor.blend_from = actor.pose
 		actor.blend_time = .15
 		actor.blend_start = actor.clock
@@ -1084,14 +1081,11 @@ func impact(i, hit, dt, clash = false):
 		b.knocks += 1
 		b.rest = 1.47
 		b.down_time = 0.
-		var lateral = Basis(Y, b.yaw).x.dot(b.vel)
-		b.fall_side = clampf(-lateral * .49 - b.spin_vel * .086, -.8, .8)
-		b.vy = 0.
-		b.fall_span = clampf(.515 - recoil * .056, .34, .49)
+		var lift = 0.
 		if a.state == "Throw":
-			b.vy = clampf(2.23 * sqrt(a.mass / b.mass), 1.87, 2.65)
-			b.fall_span = 2. * b.vy / 9.81
-			b.fall_side = -a.side * .79
+			lift = clampf(1.38 * sqrt(a.mass / b.mass), 1.15, 1.64)
+		var knock = push * impulse if grab else n * (recoil * b.mass)
+		b.fall = Knockdown.new(b, p, knock, lift, dt)
 		b.stun = 1.746
 		transition(b, "Down", 1.77)
 		b.energy = minf(100., b.energy + 21.)

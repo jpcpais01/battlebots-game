@@ -35,7 +35,7 @@ func _init():
 	multimesh.use_custom_data = true
 	multimesh.use_colors = true
 	multimesh.mesh = QuadMesh.new()
-	# At most 4 body + 12 per side for each bot, plus one referee.
+	# At most 4 body + 13 per side for each bot, plus one referee.
 	multimesh.instance_count = 64
 	multimesh.visible_instance_count = 0
 	material_override = ShaderMaterial.new()
@@ -116,7 +116,7 @@ func footprint(limb, size, maker, paint, eco):
 	var knee = limb[4].global_position
 	var ankle = boot.origin
 	var toe = boot * Vector3(0, -.118, .219)
-	var heel = boot * Vector3(0, -.118, -.1)
+	var heel = boot * Vector3(0, -.118, -[.142, .145, .174, .148][maker])
 	var width = SOLE_WIDTH[maker] * size
 	var front = 1. - smoothstep(.006, .174, toe.y)
 	var back = 1. - smoothstep(.006, .174, heel.y)
@@ -183,6 +183,13 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 			var ankle = limb[5].global_position
 			var elbow = limb[1].global_position
 			cast(hip, knee, .158 * scale1)
+			# The shoulders load the floor a fraction after the hip.
+			# Local contact is independent of the direction of the key light.
+			if limb[0].visible and down > 0.:
+				var shoulder = limb[0].global_position
+				var load = 1. - smoothstep(.19, .58, shoulder.y / scale1)
+				var reach = 1. - smoothstep(.23, .56, elbow.y / scale1)
+				band(shoulder, shoulder.lerp(elbow, reach), .235 * scale1, load * .63 * down, .26)
 			if limb[0].visible and !eco:
 				var wrist = limb[2].global_position
 				cast(limb[0].global_position, elbow, .155 * scale1)

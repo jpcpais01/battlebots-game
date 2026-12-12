@@ -71,7 +71,7 @@ func run():
 		bot.position.y = -2.
 	deck.redraw(cam, bots)
 	var full = deck.used
-	assert(full == 56 and full + 1 <= deck.multimesh.instance_count)
+	assert(full == 60 and full + 1 <= deck.multimesh.instance_count)
 	var right = bots[1]
 	assert(deck.glove(right, 1, 1.).w > 0.)
 	right.damage([1, 1, 1, 1, 0, 0], [-1, -1, -1, -1, 1, 0])
@@ -83,9 +83,9 @@ func run():
 	deck.redraw(cam, bots)
 	assert(deck.used == full)
 	deck.redraw(cam, bots, false, true)
-	assert(deck.used == 28)
+	assert(deck.used == 32)
 	right.visible = false
 	deck.redraw(cam, bots, false, true)
-	assert(deck.used == 14)
+	assert(deck.used == 16)
 	print("PASS contact batch capacity, loss and restoration, Eco and hidden fighters")
 	quit()

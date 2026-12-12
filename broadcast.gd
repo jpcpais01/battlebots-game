@@ -283,7 +283,14 @@ func stretcher(dt):
 	var lift = smoothstep(.04, .94, exiting)
 	bot.position.y = lift * (.585 + .044 * sin(exiting * 5))
 	bot.position += bot.basis.z * dt * minf(exiting * exiting * .24, 1.8)
-	bot.pose({"down": 1., "salute_side": bot.salute_side(), "peace": smoothstep(.76, 1.48, exiting)}, elapsed)
+	# Keep the landing pose through the replay cut, then gather the
+	# splayed limbs onto the stretcher while the platform rises.
+	var carried = Bout.Rig.solve(bot.parts, {
+		"down": 1., "salute_side": bot.salute_side(), "peace": smoothstep(.76, 1.48, exiting)
+	}, elapsed)
+	if exiting < .54:
+		Bout.Rig.mix_pose(carried, poses[1 - sim.result], 1. - smoothstep(0., .54, exiting))
+	bot.pose(carried, elapsed)
 	if exiting - dt <= 1.12 and exiting > 1.12:
 		sound.play("pip_salute", -13.)
 	if exiting > 1.12:
