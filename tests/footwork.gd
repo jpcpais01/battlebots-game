@@ -54,12 +54,13 @@ func observe(a, old):
 func check_pivot(kit):
 	var sim = Bout.new([kit, KITS[0]], 42)
 	var a = sim.fighters[0]
-	var toe = a.vol[0][11]
+	var center = a.vol[0][11]
+	var toe = a.feet[0] + Basis(Vector3.UP, a.foot_yaw[0]).z * .23 * a.height
 	# A small change in facing should not twist a loaded sole.
 	a.yaw += .12
 	Bout.Rig.plant(a, DT)
 	a.pose = sim.sample(a)
-	assert(Bout.Rig.shapes(a)[0][11].distance_to(toe) < .00001)
+	assert(Bout.Rig.shapes(a)[0][11].distance_to(center) < .00001)
 	# An extended high kick must keep the support toe fixed even at
 	# intermediate replay samples. Leave the torso free to turn.
 	sim.attack(0, "High kick")
@@ -70,11 +71,54 @@ func check_pivot(kit):
 		var previous = a.pose.duplicate()
 		a.pose = sim.sample(a)
 		Bout.Rig.mix_pose(previous, a.pose, .5)
-		var point = previous[6] + Basis.from_euler(previous[7]).z * .14
+		var point = previous[6] + Basis.from_euler(previous[7]).z * .23
 		var world = a.pos + Basis(Vector3.UP, a.yaw) * point * a.height
 		assert(world.distance_to(toe) < .0001)
-		assert(Bout.Rig.shapes(a)[0][11].distance_to(toe) < .00001)
+		# The sphere follows the boot as it rotates behind the fixed toe.
+		var axis = Basis(Vector3.UP, a.yaw + a.pose[7].y).z
+		var expected = toe - axis * .09 * a.height
+		assert(Bout.Rig.shapes(a)[0][11].distance_to(expected) < .00001)
 	assert(absf(a.pose[7].y - yaw) > .6)
+
+
+func check_heel(kit):
+	var sim = Bout.new([kit, KITS[0]], 19)
+	var a = sim.fighters[0]
+	var pivot = Vector3(0., -.123, [.251, .253, .255, .296][kit[5]])
+	for j in 2:
+		var anchor = a.feet[j] + Basis(Vector3.UP, a.foot_yaw[j]) * pivot * a.height
+		a.heel[j] = .28
+		var pose = sim.sample(a)
+		var k = 6 + 8 * j
+		var contact = pose[k] + Basis.from_euler(pose[k + 1]) * pivot
+		assert(pose[k].y > .18)
+		assert((a.pos + Basis(Vector3.UP, a.yaw) * contact * a.height).distance_to(anchor) < .00001)
+		a.heel[j] = 0.
+	return true
+
+
+func check_interruption(kit):
+	var sim = Bout.new([kit, KITS[0]], 39)
+	var a = sim.fighters[0]
+	sim.transition(sim.fighters[1], "Block", 2.)
+	sim.attack(0, "High kick")
+	# Keep this a miss until the interruption at full extension.
+	sim.fighters[1].pos.x = 3.
+	while a.clock < a.entry + .88 * a.exit and a.state == "High kick":
+		sim.tick(DT)
+	var k = 9 if a.side < 0 else 18
+	assert(a.state == "High kick" and a.vol[0][k + 2].y > 1.)
+	sim.transition(a, "Stagger", .233)
+	var peak_knee = 0.
+	var peak_boot = 0.
+	for i in 13:
+		var prev = a.vol[0]
+		sim.tick(DT)
+		peak_knee = maxf(peak_knee, a.vol[0][k].distance_to(prev[k]))
+		peak_boot = maxf(peak_boot, a.vol[0][k + 2].distance_to(prev[k + 2]))
+	assert(peak_knee < .28 and peak_boot < .33)
+	assert(a.vol[0][k + 2].y < .14)
+	return true
 
 
 func check_fence(kit):
@@ -125,11 +169,15 @@ func _init():
 		"/",
 		landings
 	)
-	assert(planted > 1000 and slides < planted * .02)
+	assert(planted > 1000 and slides < planted * .001)
+	assert(stretched == 0)
 	assert(kicks > 100 and unsupported == 0)
-	assert(landings > 100 and fast < landings * .1)
+	assert(landings > 100 and fast < landings * .01)
 	for kit in KITS:
+		if !(check_heel(kit) and check_interruption(kit)):
+			quit(1)
+			return
 		check_pivot(kit)
 		check_fence(kit)
-	print("PASS footwork, pivots, replay and fence steering across four sets and two hybrids")
+	print("PASS footwork, heel roll, interrupted kick, pivots, replay and fence steering across four sets and two hybrids")
 	quit()

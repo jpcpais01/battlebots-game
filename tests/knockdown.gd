@@ -52,13 +52,29 @@ func check_arc(kit, lift, hz):
 
 
 func check_bout():
-	# Forge's powered right interrupts a Kite jab in seed 8.
+	# Reproduce the interrupted jab directly. Footwork changes can
+	# change which attack the AI chooses in a complete seeded bout.
 	var sim = Bout.new([KITS[0], KITS[1]], 8)
+	for j in 2:
+		var fighter = sim.fighters[j]
+		fighter.pos.x = (j - .5) * 2.19
+		fighter.feet.clear()
+		sim.transition(fighter, "Block", 1.)
+	sim.tick(DT)
 	var a = sim.fighters[1]
+	a.balance = .08
+	sim.attack(0, "Piston Punch")
+	var interrupted = false
 	var landed = false
 	var ticks = 0
-	for i in 360:
+	for i in 150:
+		if i == 10:
+			sim.attack(1, "Jab")
+		var striking = a.state == "Jab" and a.clock >= a.entry
 		sim.tick(DT)
+		for e in sim.events:
+			if e[0] == "hit" and e[5]:
+				interrupted = striking and e[9] == "Piston Punch" and e[1] == 0
 		if a.down == 0.:
 			if landed:
 				break
@@ -79,7 +95,7 @@ func check_bout():
 					length = .595 * Bout.Spec.leg_scale[a.kit[5]]
 				var span = a.pose[offset + link].distance_to(a.pose[offset + link + 1])
 				assert(absf(span - length) < .003)
-	assert(landed and ticks > 30 and max_head < .18 and max_knee < .16)
+	assert(interrupted and landed and ticks > 30 and max_head < .18 and max_knee < .16)
 
 
 func minimum_y(node):

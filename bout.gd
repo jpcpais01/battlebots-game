@@ -112,6 +112,11 @@ func _init(pair, game_seed):
 			"strikes": 0,
 			"impact": Vector3.ZERO,
 			"impact_vel": Vector3.ZERO,
+			"transmitted": Vector3.ZERO,
+			"unsteady": 0.,
+			"reach_back": Vector3.ZERO,
+			"sink": 0.,
+			"sink_speed": 0.,
 			"guard_flex": Vector3.ZERO,
 			"guard_vel": Vector3.ZERO,
 			"guard_side": -1,
@@ -121,6 +126,7 @@ func _init(pair, game_seed):
 			"fall_side": 0.,
 			"held": false,
 			"feet": [],
+			"heel": Vector2.ZERO,
 			"step": -1,
 			"phase": 0.,
 			"pose": {},
@@ -187,11 +193,14 @@ func transition(a, name1, length):
 	a.blend_start = 0.
 	if MOVES.has(a.state) and a.clock < a.duration and name1 == "Stagger":
 		a.blend_from = a.pose
+		a.blend_time = Rig.STAGGER_BLEND
 		a.blend_kick = a.state in KICKS and a.clock > a.entry * Rig.LIFT_START
 		if a.blend_kick:
 			var j = 0 if a.side > 0 else 1
 			a.blend_pivot = angle_difference(a.foot_yaw[j], a.yaw + a.pose[j * 8 + 7].y)
-		a.blend_time = .15
+			# A raised ankle has farther to fall before the next step.
+			var ankle = a.pose[14 if a.side > 0 else 6]
+			a.blend_time += .061 * smoothstep(.61, 1.81, ankle.y)
 	else:
 		a.blend_from = {}
 		a.blend_time = 0.
@@ -451,6 +460,7 @@ func sample(a, dt = 0.):
 		"slip": a.slip,
 		"twist": a.twist,
 		"recoil": inv * a.impact,
+		"sink": a.sink,
 		"guard_side": a.guard_side,
 		"guard_flex": inv * a.guard_flex,
 		"limp": a.limp,
@@ -463,9 +473,16 @@ func sample(a, dt = 0.):
 	}
 	if a.down > 0.:
 		a.fall.recovery(a, p, inv)
+	elif a.reach_back != Vector3.ZERO:
+		p.counterweight = inv * a.reach_back
 	for j in 2:
 		p[j] = inv * (a.feet[j] - a.pos) / a.height
-		p[2 + j] = Vector3(a.roll if j == a.step else 0., angle_difference(a.yaw, a.foot_yaw[j]), 0.)
+		var yaw = angle_difference(a.yaw, a.foot_yaw[j])
+		var pitch = a.roll if j == a.step else 0.
+		if a.heel[j] > 0.:
+			p[j] += Rig.heel_offset(a.kit[5], yaw, a.heel[j])
+			pitch += a.heel[j]
+		p[2 + j] = Vector3(pitch, yaw, 0.)
 	if MOVES.has(a.state):
 		var m = MOVES[a.state]
 		var t = a.clock
@@ -527,6 +544,8 @@ func sample(a, dt = 0.):
 				var x = age / a.blend_time
 				blend = (1. - x) * (1. - x) * (1. + .92 * x)
 			Rig.mix_pose(pose, a.blend_from, blend, a.state != "Down", free_leg)
+			if a.state == "Stagger":
+				Rig.settle_legs(pose, a, free_leg)
 	return pose
 
 
@@ -591,6 +610,14 @@ func motion(i, dt):
 	a.momentum = maxf(0, a.momentum - dt * .17)
 	# Damped deflection in world axes, independent of camera and facing.
 	# A braced forearm moves first and settles faster than the torso.
+	# The contact impulse already moved the base. Give the plates
+	# and joints a short compliance interval before the full recoil.
+	if a.transmitted != Vector3.ZERO:
+		var pulse = a.transmitted * (1. - exp(-47. * dt))
+		a.impact_vel += pulse
+		a.transmitted -= pulse
+		if a.transmitted.length_squared() < .00001:
+			a.transmitted = Vector3.ZERO
 	a.impact_vel -= (a.impact * 185. + a.impact_vel * 19.) * dt
 	a.impact = (a.impact + a.impact_vel * dt).limit_length(.43)
 	if a.guard_side >= 0:
@@ -1075,7 +1102,14 @@ func impact(i, hit, dt, clash = false):
 	var response = [1., .68, .59, .46, .42, .24][zone]
 	if zone == 2:
 		direction = -push * .7 + Y * .31
-	b.impact_vel += direction * minf(12., recoil * 7.) * response
+	b.transmitted += direction * minf(12., recoil * 7.) * response
+	if !grab:
+		var lateral = n.slide(Y).length()
+		var crush = maxf(0., lateral - n.y * .61)
+		var flex = .83 + .52 * (1. - b.balance)
+		var instability = smoothstep(.76, 2.85, recoil * lateral)
+		b.unsteady = maxf(b.unsteady, instability)
+		b.sink_speed = minf(4.8, b.sink_speed + crush * recoil * flex / b.height)
 	var knocked = a.state == "Throw" or b.hp <= 0 or (b.balance < .11 and !block and damage > 5.5)
 	if knocked:
 		b.knocks += 1
