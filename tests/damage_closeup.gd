@@ -54,8 +54,6 @@ func _process(_dt):
 	fighter.vol = bot.Rig.shapes(fighter)
 	if b.flash.w > 0.:
 		b.flash.w = maxf(0., b.flash.w - .052)
-		b.Forge.alloy.set_shader_parameter("flash", b.flash)
-		b.wear.illuminate(b.flash, b.flash_rgb)
 	match frame:
 		25:
 			hit(12, 64., 9.)
@@ -65,6 +63,8 @@ func _process(_dt):
 			hit(12, 17., 21.)
 		159:
 			hit(13, -3., 23.)
+	# This controlled camera bypasses the broadcast playback cursor.
+	b.set_light(b.flash, b.flash_rgb)
 	b.apply(b.sim.frame(), time)
 	var shift = smoothstep(2.7, 5.2, time)
 	game.cam.position = Vector3(.06, 1.98, 3.54 + .34 * shift)

@@ -102,9 +102,15 @@ For each new build, increment Android `version/code` beyond the last distributed
 - **World Tour** — Select a cup from the globe or list. Win three consecutive fights in that cup to earn its title and a bonus. Each round features a different manufacturer. The finalist wears a complete set. A loss ends that run. Other cities retain their own progress. Wins, purchases, paint, options and cup records are stored in the local career file.
 - **Voice Coach** — Optional and off by default. From Settings, train one example of each phrase and grant microphone access if prompted. Wait for the prompt before speaking. Use headphones and a quiet room. It compares patterns locally and may miss or confuse similar calls. Retrain a cue or clear all samples in the same menu. Stored features are in `user://calls.cfg`. Raw microphone audio stays in memory during processing. No cloud recognition or account is involved.
 
+## Following the action
+
+The arena camera holds its shot through a powered strike, contact and the start of recoil. For slow motion it checks two possible views of the recorded exchange, keeping the helmets, impact point and Pip in mind. The selected shot stays on the same side of the fighters. AR keeps the phone's viewpoint throughout.
+
+The trails follow the last tenth of a second of fist, knee or foot motion. The flash and pressure ring start at the recorded contact. Look for the electrical arcs around Kite’s fist and the exhaust from the Forge shin and Vector heel as the leg turns.
+
 ## Meet Pip
 
-The little striped drone is the referee. Pip whistles before the opening bell, banks around the far side of the fighters, flinches at heavy hits and dips to check on a fallen bot. Watch the visor and fans when the stretcher leaves. Pip is part of the broadcast and never affects scoring, movement or contact.
+The little striped drone is the referee. Pip whistles before the opening bell, banks around the far side of the fighters, flinches at heavy hits and dips to check on a fallen bot. Pip rises to cross the helmet line and descends outside the shoulders. Watch the visor and fans when the stretcher leaves. Pip is part of the broadcast and never affects scoring, movement or contact.
 
 `referee.gd` builds four meshes and records flight and reactions with the 60 Hz simulation. `pip_face.gdshader` draws expressions on the curved visor. The broadcast interpolates the same patrol during normal playback and slow motion.
 

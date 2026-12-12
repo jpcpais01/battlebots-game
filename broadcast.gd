@@ -22,7 +22,9 @@ var exiting = 0.
 var accumulator = 0.
 var cheer = 0.
 var stand_response = 0.
-var shake = 0.
+var shake := 0.
+var last_impact := -1.
+var lit := false
 var caption = ""
 var hit_pause = 0.
 var banner = 0.
@@ -30,6 +32,8 @@ var highlight = []
 var history = []
 var slow = -1.
 var replay_width = 0.
+var replay_side := -1.
+var replay_lift := 0.
 var replay_cooldown = 5.
 var replay_delay = -1.
 var stretch
@@ -37,6 +41,7 @@ var angle = 0.
 var cut = 0.
 var style = 0
 var framing := Vector2.ZERO
+const HEIGHTS = [1.24, 1.91, 3.14, 1.04]
 const BASE_MARGIN = .158
 var frame_margin := BASE_MARGIN
 var previous_shot := -1
@@ -95,7 +100,7 @@ func react(event):
 		fx[event[1]].shock(
 			Vector3(p.x, .047, p.z) if flat else p,
 			Vector3.UP if flat else (a.pos - sim.fighters[event[1]].pos).normalized(),
-			Spec.fx[event[7] % 4]
+			Spec.fx[event[7] % 4], sim.clock
 		)
 	var damage = event[4]
 	var light = Color(Spec.fx[event[7] % 4]) if event[7] >= 0 else Color("ff9f4e")
@@ -104,7 +109,8 @@ func react(event):
 	var large = event[5] or damage > 17
 	if large or damage > 11:
 		cheer = 1.
-	shake = minf(.056, damage * .003)
+	shake = minf(.054, damage * .0028)
+	last_impact = sim.clock
 	if damage >= 10:
 		hit_pause = .063 if large else .039
 	banner = .69
@@ -120,7 +126,6 @@ func react(event):
 	bot.rotation.y = a.yaw
 	bot.pose(a.pose, elapsed)
 	wear.record(bot, event, a.parts[zone], broken, sim.clock, self)
-	set_light(flash, flash_rgb)
 	if (large and replay_cooldown <= 0 or sim.result != -1) and replay_delay < 0:
 		# Include the actual landing and its recorded sound on the replay.
 		replay_delay = a.fall_span + .17 if event[5] else .35
@@ -182,6 +187,12 @@ func frame_fighters(dt: float, cut_now: bool):
 				var toe = boot * Vector3(0, -.124, .27)
 				var heel = boot * Vector3(0, -.124, -.145)
 				low = maxf(low, maxf(toe.dot(floor_plane), heel.dot(floor_plane)))
+	# Reserve the visor under the clock, but keep the fighters dominant
+	# on screens that already have a large safe-area inset.
+	if referee.visible:
+		var visor = referee.position.dot(ceiling) + .127
+		var budget = lerpf(.79, .29, smoothstep(BASE_MARGIN, .205, frame_margin))
+		high += clampf(visor - high, 0., budget)
 	high -= cam.position.dot(ceiling)
 	low -= cam.position.dot(floor_plane)
 	var lift = clampf((high - low) * .5, minf(0., -low), maxf(0., high))
@@ -205,6 +216,56 @@ func frame_fighters(dt: float, cut_now: bool):
 	cam.position += up * framing.x + back * framing.y
 
 
+# Pick one of two arcs before the replay starts. Both stay on the
+# broadcast side of the line. Compare the projected lanes every 100 ms,
+# including the approach, so a moving referee cannot flip the shot.
+func replay_cost(side: float) -> float:
+	var cost = 0.
+	for k in range(0, highlight.size(), 6):
+		var frame = highlight[k][0]
+		var mid = (frame[0][0] + frame[1][0]) * .5
+		var axis = (frame[1][0] - frame[0][0]).slide(Vector3.UP).normalized()
+		var sweep = smoothstep(0., float(highlight.size()), float(k))
+		var yaw = side * (.24 + .28 * replay_width - .21 * sweep)
+		var right = axis.rotated(Vector3.UP, yaw)
+		var toward = right.cross(Vector3.UP)
+		var pip = highlight[k][3][0] - mid
+		var depth = 6. - pip.dot(toward)
+		var screen_x = pip.dot(right)
+		# A high pass under the replay clock competes with the caption.
+		if pip.y > 2.8:
+			cost += .45 * maxf(0., .91 - absf(screen_x))
+		# Protect the spark origin as well as both helmets. A forearm
+		# block or a rising knee can be well away from either head.
+		var flash_at = highlight[k][5]
+		if flash_at.w > 0.:
+			var point = Vector3(flash_at.x, flash_at.y, flash_at.z) - mid
+			var ratio = depth / maxf(1., 6. - point.dot(toward))
+			var dx = screen_x - point.dot(right) * ratio
+			var dy = pip.y - 1.7 - (point.y - 1.7) * ratio
+			cost += 5. * maxf(0., 1. - dx * dx - dy * dy)
+		for i in 2:
+			var pose = frame[i][2]
+			var head = pose.hip * (pose.chest * pose.head.origin)
+			head = frame[i][0] - mid + head.rotated(Vector3.UP, frame[i][1]) * bots[i].scale.y
+			var scale_ratio = depth / maxf(1., 6. - head.dot(toward))
+			var x = screen_x - head.dot(right) * scale_ratio
+			var y = pip.y - 1.7 - (head.y - 1.7) * scale_ratio
+			cost += maxf(0., 1. - x * x - y * y * 1.68)
+	return cost
+
+
+func can_cut() -> bool:
+	# Keep the release, contact and first beat of recoil in the same shot.
+	for i in 2:
+		var a = sim.fighters[i]
+		if a.effect >= 0 or poses[i].effect >= 0 or a.state in ["Throw", "Down", "Clinch"]:
+			return false
+		if Bout.MOVES.has(a.state) and a.clock <= a.entry + a.exit + .095:
+			return false
+	return true
+
+
 func camera(dt):
 	var mid = (bots[0].position + bots[1].position) * .5
 	var diff = bots[1].position - bots[0].position
@@ -215,26 +276,22 @@ func camera(dt):
 		# Stay nearly side-on for a tie-up. Choose one arc for the
 		# whole highlight so a sudden change of range cannot whip the lens.
 		var sweep = smoothstep(0., float(highlight.size()), slow)
-		angle = heading - .24 - .28 * replay_width + .21 * sweep
+		angle = heading + replay_side * (.24 + .28 * replay_width - .21 * sweep)
 	else:
 		cut -= dt
-		if (
-			cut <= 0
-			and shake < .008
-			and !sim.fighters.any(func(a): return a.state in ["Throw", "Down", "Clinch"])
-		):
+		if cut <= 0. and render_time - last_impact > .16 and can_cut():
 			style = (style + 1) % 4
 			cut = randf_range(4., 6.)
 			angle = heading + [.27, -.28, .05, .38][style]
-		angle = lerp_angle(angle, heading + [.31, -.23, -.16, .22][style], minf(1., dt * 2.7))
+		angle = lerp_angle(angle, heading + [.31, -.23, -.16, .22][style], 1. - exp(-dt * 2.76))
 		# Constrain the drift continuously when the fighters pivot past
 		# the camera. Snapping straight to the new heading hides the turn.
 		angle = heading + clampf(angle_difference(heading, angle), -.66, .66)
 	var dist = diff.length()
 	var radius = maxf(6.09, 4.23 + dist * .86) + delay * .83
-	var h = [1.24, 1.91, 3.14, 1.04][style]
+	var h = HEIGHTS[style]
 	if slow >= 0:
-		h = lerpf(1.96, 1.57, replay_width)
+		h = lerpf(1.96, 1.57, replay_width) + replay_lift
 		radius = 5.87
 	if exiting > 0:
 		mid = bots[1 - sim.result].position
@@ -248,7 +305,12 @@ func camera(dt):
 	cam.fov = 36.
 	cam.position = mid + Vector3(sin(angle) * radius, h, cos(angle) * radius)
 	var aim = mid + Vector3.UP * (1.31 if exiting == 0 else 1.04)
-	cam.look_at(aim + Vector3.UP * shake * sin(elapsed * 131.))
+	# One short impulse and a smaller settling motion. The previous free
+	# running oscillator aliased at 30 Hz and could reverse on contact.
+	var u = (render_time - last_impact) / .16
+	if slow < 0. and exiting <= 0. and u > 0. and u < 1.:
+		aim.y += shake * sin(TAU * u) * (1. - u) * (1. - u)
+	cam.look_at(aim)
 	if exiting <= 0. and delay <= 0.:
 		var shot = 4 if slow >= 0. else style
 		frame_fighters(dt, shot != previous_shot)
@@ -318,16 +380,22 @@ func show_frame(key, next, fraction):
 	var frame = interpolate(key[0], next[0], fraction)
 	apply(frame, lerpf(key[1], next[1], fraction))
 	stand_response = lerpf(key[4], next[4], fraction)
-	if slow >= 0.:
-		# Never interpolate the light's position across two different hits.
-		var glow = key[5]
-		if glow.w > 0. and next[5].w <= glow.w:
+	# Seek the same light as the contact sparks and shock wave. Never
+	# illuminate a contact one tick early or blend unrelated hits.
+	var glow = key[5]
+	if lit or glow.w > 0.:
+		if glow.w > 0. and next[5].w <= glow.w and key[6] == next[6] and (
+			glow.x == next[5].x and glow.y == next[5].y and glow.z == next[5].z
+		):
 			glow.w = lerpf(glow.w, next[5].w, fraction)
 		set_light(glow, key[6])
+	for i in 2:
+		fx[i].seek(key[7 + i], next[7 + i], fraction)
 	referee.patrol(key[3], next[3], fraction, render_time, bots)
 
 
 func set_light(glow, color):
+	lit = glow.w > 0.
 	Forge.alloy.set_shader_parameter("flash", glow)
 	Forge.alloy.set_shader_parameter("flash_color", color)
 	venue.surface.set_shader_parameter("flash", glow)
@@ -344,17 +412,11 @@ func end_replay():
 	sound.stop_effects()
 	sound.play("live", -14.)
 	show_frame(history.back(), history.back(), 0.)
-	set_light(flash, flash_rgb)
 
 
 func update(dt):
 	elapsed += dt
-	if flash.w > 0:
-		flash.w = move_toward(flash.w, 0., dt * 2.08)
-		if slow < 0.:
-			set_light(flash, flash_rgb)
 	special_clock -= dt
-	shake = move_toward(shake, 0, dt * .31)
 	banner -= dt
 	if delay > 0:
 		if delay > 1.47 and delay - dt <= 1.47:
@@ -386,14 +448,17 @@ func update(dt):
 		while accumulator >= 1. / 60:
 			accumulator -= 1. / 60
 			cheer = move_toward(cheer, 0., .63 / 60.)
+			flash.w = move_toward(flash.w, 0., 2.08 / 60.)
 			sim.tick(1. / 60)
 			for event in sim.events:
 				react(event)
 			foley.motion(sim)
 			var key = sim.frame()
-			history.append(
-				[key, elapsed - accumulator, foley.take(), referee.advance(sim), cheer, flash, flash_rgb]
-			)
+			var drone = referee.advance(sim, HEIGHTS[style])
+			var tick = [key, elapsed - accumulator, foley.take(), drone, cheer, flash, flash_rgb]
+			for i in 2:
+				tick.append(fx[i].record(key[i], bots[i].scale.y))
+			history.append(tick)
 			if history.size() > 74:
 				history.pop_front()
 			if replay_delay >= 0:
@@ -406,6 +471,11 @@ func update(dt):
 						var gap = poses_at_tick[0][0].distance_squared_to(poses_at_tick[1][0])
 						closest = minf(closest, gap)
 					replay_width = smoothstep(1.10, 1.94, sqrt(closest))
+					if !tracked_camera:
+						var left = replay_cost(-1.)
+						var right = replay_cost(1.)
+						replay_side = 1. if right < left else -1.
+						replay_lift = 1.12 * smoothstep(.1, 2.45, minf(left, right))
 					slow = 0.
 					sound.replay = true
 					sound.play("replay", -9., 1., 0., 3)
@@ -419,12 +489,12 @@ func update(dt):
 			show_frame(history[-2], history[-1], accumulator * 60.)
 		elif history:
 			show_frame(history.back(), history.back(), 0.)
+	if !tracked_camera:
+		camera(dt)
 	for i in 2:
 		fx[i].visible = exiting <= 0
 		if exiting <= 0:
-			fx[i].render(bots[i], poses[i], dt * (.4 if slow >= 0 else 1.))
-	if !tracked_camera:
-		camera(dt)
+			fx[i].render(bots[i], poses[i], render_time, cam.global_position)
 	if history.is_empty() and !tracked_camera:
 		referee.introduce(delay, cam)
 	if exiting > 0.:

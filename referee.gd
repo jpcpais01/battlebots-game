@@ -139,7 +139,7 @@ func make_fan(side):
 
 # Keep the entire patrol on the far side of the line between fighters.
 # Integrate once per simulation tick and record the result for slow motion.
-func advance(sim):
+func advance(sim, camera_height: float):
 	var a = sim.fighters[0]
 	var b = sim.fighters[1]
 	var right = (b.pos - a.pos).slide(Y).normalized()
@@ -147,7 +147,7 @@ func advance(sim):
 	var center = (a.pos + b.pos) * .5
 	var t = sim.clock
 	var phase = sin(t * .91 + .23 * sin(1.87 * t))
-	phase *= 1.33 - .33 * phase * phase
+	phase *= 1.41 - .41 * phase * phase
 	var dt = 1. / 60.
 	var inspect = clampf(maxf(a.down, b.down), 0., 1.)
 	checking = move_toward(checking, inspect, dt * 2.7)
@@ -158,10 +158,24 @@ func advance(sim):
 			if event[4] > 11. or event[5]:
 				flinch = 1.
 	watch = lerpf(watch, sin(t * 3.1), dt * 2.4)
-	var side = lerpf(phase * 2.84, (-1. if a.down > b.down else 1.) * .79, checking)
-	var depth = 2.36 - 1.11 * phase * phase + flinch * .34
+	# Cross over the helmets and descend outside the shoulder line. Lead
+	# the lift into a turn so the fans are already clear on the way back.
+	# During a count, approach from beyond the fallen bot's boots.
+	var span = a.pos.distance_to(b.pos) * .5
+	var lane = minf(3.35, span + 1.94)
+	var check_side = -1. if a.down > b.down else 1.
+	var side = lerpf(phase * 3.3, check_side * lane, checking)
+	var depth = 2.36 - 1.25 * phase * phase + flinch * .34
 	var target = center + right * side - back * depth
-	target.y = 2.52 + .103 * sin(t * 3.67) - .93 * pow(absf(phase), 6.) - .81 * checking + .18 * flinch
+	var lateral = (flight - center).dot(right)
+	var lead = lateral + velocity.dot(right) * .32
+	var clear = maxf(0., minf(absf(lateral), lead * signf(lateral)))
+	var dip = smoothstep(span + 1.05, span + 1.92, clear)
+	# High broadcast shots see more of the far lane above the fighters.
+	# Adjust the flight target, never the recorded position on playback.
+	var cruise = 3.04 + (maxf(a.height, b.height) - 1.) * 1.36
+	cruise -= (camera_height - 1.6) * .27 + .16 * checking
+	target.y = lerpf(cruise, 1.64 - .37 * checking, dip) + .086 * sin(t * 3.67) + .07 * flinch
 	velocity += ((target - flight) * 49. - velocity * 13.) * dt
 	flight += velocity.limit_length(5.1) * dt
 	# Rapid changes of position can sweep the camera axis across the patrol.

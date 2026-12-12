@@ -1,19 +1,22 @@
 extends Node3D
 # Ribbons track the actual end effector and are rebuilt from replay poses too.
 const Hall = preload("res://hall.gd")
+const Workshop = preload("res://workshop.gd")
 const Spec = preload("res://spec.gd")
 const Y = Vector3.UP
 const Z = Vector3.BACK
 var beam = ImmediateMesh.new()
 var mesh = MeshInstance3D.new()
 var halo
-var path = []
-var kind = -1
-var timer = 0.
-var ring_at = Vector3.ZERO
-var ring_normal = Y
-var ring_color
-var clock = 0.
+# One tenth of a second of fixed-tick sockets, even in a 120 Hz replay.
+const TRAIL = 6
+const PULSE = .32
+var trail := PackedVector3Array()
+var source := -1
+var pulse
+var sample
+var following
+var blend := 0.
 
 
 func _init():
@@ -31,11 +34,45 @@ func _init():
 	halo.visible = false
 
 
-func shock(pos, dir, color):
-	timer = .32
-	ring_at = pos
-	ring_normal = dir
-	ring_color = Color(color)
+func shock(pos, dir, color, stamp):
+	pulse = [stamp, pos, dir, Color(color)]
+
+
+# The replay buffer needs its own snapshot. Packed arrays are shared by reference.
+# No history allocation for the common case of an unpowered exchange.
+func record(frame, height: float):
+	if pulse and frame[5] - pulse[0] >= PULSE:
+		pulse = null
+	var pose = frame[2]
+	var kind = pose.effect
+	var j = 1 if pose.side == 1 else 0
+	var broken = frame[4]
+	var missing = (broken[3] == j or broken[4] == j) if kind < 4 else broken[5] == j
+	if missing:
+		kind = -1
+	var id = kind * 2 + j if kind >= 0 else -1
+	if source != id:
+		source = id
+		trail = PackedVector3Array()
+	if kind < 0 and !pulse:
+		return null
+	if kind >= 0:
+		var k = j * 8
+		var point: Vector3
+		if kind < 4:
+			point = pose[k + 2] + Basis.from_euler(pose[k + 3]).z * (pose.ram + .095)
+		else:
+			point = pose[k + (5 if kind == 4 else 6)]
+		trail.insert(0, frame[0] + Basis(Y, frame[1]) * (point * height))
+		if trail.size() > TRAIL + 1:
+			trail.resize(TRAIL + 1)
+	return [source, trail.duplicate(), pulse]
+
+
+func seek(a, b, fraction: float):
+	sample = a
+	following = b if a and b and a[0] == b[0] else a
+	blend = fraction
 
 
 func vertex(point, color):
@@ -63,20 +100,70 @@ func circle(center, axis, r, w, col):
 		prev = d
 
 
-func render(bot, pose, dt):
-	clock += dt
-	timer = maxf(0, timer - dt)
+func ribbon(point, color, power, camera):
+	var prev = point
+	var last_axis := Vector3.ZERO
+	for q in range(1, sample[1].size()):
+		var p = sample[1][q].lerp(following[1][q], blend)
+		var delta = prev - p
+		var axis = delta.cross(camera - prev).normalized()
+		if axis.dot(last_axis) < 0.:
+			axis = -axis
+		var f = 1. - q / float(TRAIL + 1)
+		var strength = f * power * smoothstep(.003, .064, delta.length())
+		if strength > .005:
+			strip(prev, p, axis * .092 * f, Color(color, strength * .44))
+			strip(prev, p, axis * .012 * f, Color(Color.WHITE, strength * .84))
+			last_axis = axis
+		prev = p
+
+
+func exhaust(bone, knee: bool, power: float, clock: float, color: Color):
+	# A rotating, tapered plume seated on the actual outlet. The shin is
+	# scaled along its length, so transform both ends of the port.
+	var port = Workshop.KNEE_PORT if knee else Workshop.HEEL_PORT
+	var origin = bone.to_global(port)
+	var axis = origin - bone.to_global(Workshop.KNEE_INLET) if knee else -bone.global_basis.z
+	axis = axis.normalized()
+	var right = bone.global_basis.x.normalized()
+	var up = right.cross(axis)
+	var reach = power * (.47 + .09 * sin(clock * 41.))
+	if axis.y < -.01:
+		reach = minf(reach, maxf(0., origin.y - .012) / -axis.y)
+	for k in 8:
+		var theta = TAU * k / 8. + clock * 5.
+		var radial = right * cos(theta) + up * sin(theta)
+		var edge = origin + radial * (.052 if knee else .037)
+		var wing = radial.cross(axis) * .029
+		var tip = origin + axis * reach * (.91 + .21 * sin(clock * 54. + k * 2.4))
+		tip.y = maxf(.009, tip.y)
+		vertex(edge - wing, Color(color, power * .66))
+		vertex(edge + wing, Color(color, power * .66))
+		vertex(tip + radial * .014, Color(color, 0.))
+		vertex(edge - wing * .61, Color(Color.WHITE, power * .78))
+		vertex(edge + wing * .61, Color(Color.WHITE, power * .78))
+		vertex(edge.lerp(tip, .54), Color(color, 0.))
+
+
+func render(bot, pose, clock: float, camera: Vector3):
 	halo.visible = false
 	beam.clear_surfaces()
-	if pose.effect != kind:
-		path.clear()
-		kind = pose.effect
-	if kind < 0 and timer <= 0:
+	if !sample:
+		return
+	var kind = pose.effect if sample[0] >= 0 else -1
+	var wave = sample[2]
+	var age = (clock - wave[0]) / PULSE if wave else 1.
+	if kind < 0 and age >= 1.:
 		return
 	beam.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	if timer > 0:
-		var age = 1. - timer / .32
-		circle(ring_at, ring_normal, .09 + .793 * sqrt(age), .03 * (1. - age), Color(ring_color, 1. - age))
+	if age < 1.:
+		var radius = .09 + .793 * sqrt(maxf(0., age))
+		var fade = 1. - age
+		var tint = wave[3]
+		# A broad falloff and a thin hot edge share one additive batch.
+		circle(wave[1], wave[2], radius, .052 * fade, Color(tint, .26 * fade))
+		circle(wave[1], wave[2], radius + .014 * fade, .012 * fade,
+				Color(tint.lerp(Color.WHITE, fade * .48), .91 * fade))
 	if kind >= 0:
 		var power = pose.charge
 		var j = 1 if pose.side == 1 else 0
@@ -84,55 +171,42 @@ func render(bot, pose, dt):
 		var point = bone.global_position
 		var aim = bot.global_basis.z.normalized()
 		if kind < 4:
+			aim = bone.global_basis.z.normalized()
 			point += bone.global_basis.z * (pose.ram + .095)
 		var color = Color(Spec.fx[kind % 4])
 		var col = Color(color, power * .85)
 		halo.visible = true
 		halo.position = point
 		halo.modulate = Color(color, power * .63)
-		path.push_front(point)
-		if path.size() > 7:
-			path.pop_back()
-		for q in range(1, path.size()):
-			var f = 1. - q / 7.
-			strip(path[q - 1], path[q], Y * .104 * f, Color(color, f * power * .466))
-			strip(path[q - 1], path[q], Y * .016 * f, Color(Color.WHITE, f * power * .92))
+		ribbon(point, color, power, camera)
 		match kind:
 			0, 3:
 				for side in [-1, 1]:
 					circle(point + aim * .084 * side, aim, .172 + .033 * sin(clock * 34 + side), .009, col)
 			1:
+				# Discharge from the four sides of the coil to its central lens.
+				var basis = bone.global_basis.orthonormalized()
 				for k in 4:
-					var v = point
-					for q in 7:
-						var t = q / 6.
-						var angle = clock * 42. + k * 1.57 + t * 4.
-						var w = (
-							point
-							+ (
-								Vector3(sin(angle), cos(angle), sin(angle * 3.1))
-								* (.135 + .125 * abs(sin(t * 47. + clock * 31.)))
-							)
-						)
-						strip(v, w, Y * .012, col)
-						strip(v, w, aim * .005, Color(Color.WHITE, power))
+					var v = point + aim * .1
+					for q in range(1, 8):
+						var t = q / 7.
+						var angle = clock * 8. + k * PI * .5 + sin(clock * 32. + q * 2.4) * .39
+						var radial = basis.x * sin(angle) + basis.y * cos(angle)
+						var arc = sin(PI * t)
+						var spike = arc * (.133 + .063 * sin(t * 43. + clock * 31. + k))
+						var w = point + radial * (.113 * t + spike) + aim * (.1 - .12 * t + spike)
+						var width = (w - v).cross(camera - v).normalized()
+						strip(v, w, width * .014, col)
+						strip(v, w, width * .004, Color(Color.WHITE, power))
 						v = w
-			2, 6:
+			2:
+				circle(point, aim, .216, .016, col)
+				circle(point + aim * .092, aim, .199, .008, col)
+			6:
 				circle(point, Y, .197, .016, col)
 				circle(point + Y * .092, Y, .153, .008, col)
 			4, 7:
-				var origin = (
-					bone.global_transform * Vector3(0, -.262, -.14) if kind == 4 else point - aim * .135
-				)
-				for k in 8:
-					var axis = Vector3(sin(k * 2.4), cos(k * 2.4), 0)
-					var v = origin + axis * .054
-					var end = (
-						v
-						- (aim + Y * (.64 if kind == 4 else .18)) * power * (.35 + .221 * sin(clock * 64 + k))
-					)
-					strip(v, end, axis * .026, col)
-					strip(v, v.lerp(end, .53), axis * .014, Color(Color.WHITE, power))
+				exhaust(bone, kind == 4, power, clock, color)
 			5:
 				for q in 3:
 					circle(

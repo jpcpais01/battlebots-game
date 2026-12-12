@@ -15,6 +15,12 @@ var lowest := 0.
 var frames := 0
 var replays := 0
 var peak_step := 0.
+var close_passes := 0
+var visor_top := 1.
+var trails := 0
+var waves := 0
+var arcs := {}
+var powered := {}
 
 
 func _initialize():
@@ -49,6 +55,45 @@ func check_bot(bot, height):
 				lowest = maxf(lowest, cam.unproject_position(p).y / height)
 
 
+# Compare the visor centre with actual head pivots in screen space.
+# This proximity estimate includes passes behind a helmet.
+func check_sightlines(b, height):
+	var cam = game.cam
+	var visor = cam.unproject_position(b.referee.global_position) / height
+	visor_top = minf(visor_top, visor.y)
+	for bot in b.bots:
+		var head = cam.unproject_position(bot.head.global_position) / height
+		if visor.distance_to(head) < .058:
+			close_passes += 1
+			break
+
+
+func check_drives(b):
+	for i in 2:
+		var drive = b.fx[i]
+		var sample = drive.sample
+		if b.slow >= 0.:
+			assert(sample == b.highlight[int(b.slow)][7 + i])
+		if !sample:
+			assert(!drive.halo.visible)
+			continue
+		if sample[2]:
+			var age = b.render_time - sample[2][0]
+			assert(age >= -.00001 and age <= drive.PULSE + 1. / 60.)
+			waves += 1
+		if sample[0] < 0:
+			assert(!drive.halo.visible)
+			continue
+		var path = sample[1]
+		assert(path.size() in range(1, drive.TRAIL + 2))
+		assert(drive.halo.visible)
+		# Compare the reconstructed simulation socket with the independent
+		# animated mesh at every exact key. Between keys the wrist rotates.
+		if drive.blend < .00001:
+			assert(path[0].distance_to(drive.halo.position) < .002)
+		trails += 1
+
+
 func follow(pair, hz):
 	seed(78)
 	game.parts = pair[0].duplicate()
@@ -60,6 +105,8 @@ func follow(pair, hz):
 	var height = root.get_visible_rect().size.y
 	var shot = -1
 	var last := Vector2.ZERO
+	var recorded = {}
+	var last_tick = 0
 	for t in 110 * hz:
 		game._process(1. / hz)
 		if b.exiting > 0 or game.page != "fight":
@@ -67,7 +114,22 @@ func follow(pair, hz):
 		if b.delay > 0:
 			continue
 		if b.slow >= 0:
+			arcs[b.replay_side] = true
 			replays += 1
+		elif shot >= 0 and shot != 4 and shot != b.previous_shot:
+			assert(b.can_cut())
+		if !b.history.is_empty():
+			check_sightlines(b, height)
+			check_drives(b)
+			# One hybrid is run at two refresh rates. Capture the full
+			# fixed-tick trail and pulse even when rendering skips ticks.
+			if pair == CASES[4] and b.slow < 0.:
+				var count = roundi(b.sim.clock * 60.)
+				for offset in range(count - last_tick):
+					var tick = b.history[-1 - offset]
+					if tick[7] or tick[8]:
+						recorded[count - offset] = [tick[7], tick[8], tick[5]]
+				last_tick = count
 		if shot == b.previous_shot:
 			peak_step = maxf(peak_step, last.distance_to(b.framing))
 		shot = b.previous_shot
@@ -77,6 +139,13 @@ func follow(pair, hz):
 			check_bot(bot, height)
 		frames += 1
 	assert(b.exiting > 0)
+	if pair == CASES[4]:
+		if hz == 30:
+			powered = recorded
+		else:
+			assert(powered.size() > 100)
+			assert(recorded == powered)
+			print("Matching 30/120 Hz effect ticks ", powered.size())
 
 
 func run():
@@ -95,6 +164,10 @@ func run():
 			" peak in-shot correction ", peak_step)
 	assert(replays > 0 and frames > 6000)
 	assert(highest >= .135 and lowest <= .87)
+	print("Close visor passes ", close_passes, " highest visor ", visor_top,
+			" powered sockets ", trails, " shock samples ", waves, " arcs ", arcs.size())
+	assert(close_passes < frames * .05 and visor_top >= .125)
+	assert(trails > 200 and waves > 100 and arcs.size() == 2)
 	assert(peak_step < .20)
 	print("PASS live and replay framing on factory sets and hybrids")
 	quit()

@@ -11,6 +11,10 @@ const BR = "deb15e"
 const X = Vector3.RIGHT
 const Y = Vector3.UP
 const Z = Vector3.BACK
+# Local exhaust sockets shared by the shell builder and powered leg effects.
+const KNEE_INLET := Vector3(0, -.351, -.169)
+const KNEE_PORT := Vector3(0, -.401, -.182)
+const HEEL_PORT := Vector3(0, -.109, -.146)
 var p
 var f
 var glow
@@ -835,8 +839,8 @@ func strut(parent, index, s):
 						Vector3(.2, 0, -.397)
 					)
 			if index == 3:
-				f.rod(Vector3(0, -.104, -.098), Vector3(0, -.351, -.169), .09, IRON, 10, false, .061)
-				f.rod(Vector3(0, -.351, -.169), Vector3(0, -.401, -.182), .061, glow, 10, true)
+				f.rod(Vector3(0, -.104, -.098), KNEE_INLET, .09, IRON, 10, false, .061)
+				f.rod(KNEE_INLET, KNEE_PORT, .061, glow, 10, true)
 				optic(Vector3(0, 0, .091), .102)
 		1:
 			f.rod(-X * .078, X * .078, b, CARBON, 10)
@@ -1112,7 +1116,7 @@ func boot(parent, s):
 		3:
 			f.rod(-X * .063, X * .063, .081, INDIGO, 6)
 			optic(X * .063 * s, .06, X * s)
-			f.rod(Vector3(0, 0, -.021), Vector3(0, -.109, -.146), .061, TITANIUM, 5, false, .042)
+			f.rod(Vector3(0, 0, -.021), HEEL_PORT, .061, TITANIUM, 5, false, .042)
 			for t in [-1, 1]:
 				var toe = Vector3(t * .089, -.085, .269)
 				f.rod(Vector3(t * .032, .017, .009), toe, .048, INDIGO, 5, false, .028)
