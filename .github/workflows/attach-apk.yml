@@ -1,0 +1,42 @@
+name: Attach signed Android APK
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/attach-apk.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the signed build linked in the release and attach it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          tag="${RELEASE_TAG:-$(gh api "repos/$repo/releases/latest" --jq .tag_name)}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "$tag" -R "$repo" --json assets,body > release.json
+          if jq -e '.assets[] | select(.name=="BattleBots.apk")' release.json >/dev/null; then
+            exit 0
+          fi
+          jq -r .body release.json > notes
+          ref=$(grep -oE 'https://raw\.githubusercontent\.com/jpcpais01/battlebots-game/[0-9a-f]{40}/BattleBots\.apk' notes | cut -d/ -f6)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]]
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/$repo/$ref/BattleBots.apk" -o BattleBots.apk
+          grep -Fq "$(sha256sum BattleBots.apk | cut -d' ' -f1)" notes
+          sdk=$(find -H "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$sdk" verify --print-certs BattleBots.apk > signer
+          grep -Fx 'Signer #1 certificate SHA-256 digest: abe6a0035004cdabb50506a533adb5f96b851525bc7e07219e7b652d5137998e' signer
+          "$(dirname "$sdk")/aapt" dump badging BattleBots.apk > manifest
+          grep "^package: name='games.battlebots.pit' " manifest | grep -F "versionName='${tag#v}'"
+          gh release upload "$tag" BattleBots.apk -R "$repo"
