@@ -15,7 +15,6 @@ var actuator
 var limbs = []
 var shields = []
 var knuckles = []
-var fingers
 var shafts = []
 var panels = {}
 
@@ -138,30 +137,3 @@ func salute_side():
 	if limbs[1][2].visible or !limbs[0][0].visible:
 		return 1
 	return 0
-
-
-func salute(extension: float, t: float):
-	# A service fork telescopes out of the knuckle housing. The wrist
-	# keeps the solved bearing throughout, even on an amputated cuff.
-	var j = salute_side()
-	var hand = limbs[j][2]
-	if !fingers:
-		var f = Forge.new(-1, fine)
-		f.rod(Vector3.ZERO, Vector3.UP * .135, .068, "364865", 10, false, .049)
-		for s in [-1, 1]:
-			var joint = Vector3(s * .109, .268, 0)
-			var tip = Vector3(s * .176, .42, 0)
-			f.rod(Vector3(0, .092, 0), joint, .042, "e6f4ff", 8)
-			f.rod(joint, tip, .035, "31edff", 8, true)
-			f.rod(tip, tip + Vector3(s * .009, .021, 0), .035, "e6f4ff", 8, true, .021)
-		fingers = f.finish(self)
-	# Roll the gesture slightly without twisting the forearm. The support
-	# root is still posed when the glove has been detached.
-	fingers.position = hand.position
-	if hand.visible:
-		fingers.position += hand.basis.z * .134
-	var side = 2 * j - 1
-	var wave = .103 * sin(t * 7.4) * extension
-	fingers.basis = (Basis(Vector3.UP, side * 1.23) * Basis(Vector3.BACK, wave)).scaled_local(
-		Vector3(lerpf(.18, 1., extension), maxf(.001, extension), 1.)
-	)

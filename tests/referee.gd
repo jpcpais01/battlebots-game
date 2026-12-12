@@ -132,6 +132,8 @@ func extraction(game, maker, hz):
 	var hand = bot.limbs[side][2]
 	var path = PackedVector3Array()
 	var last = hand.basis.z
+	var swings = 0
+	var direction = 0
 	var height = root.get_visible_rect().size.y
 	for i in 4 * hz:
 		b.update(1. / hz)
@@ -141,8 +143,14 @@ func extraction(game, maker, hz):
 			assert(hand.basis.z.angle_to(last) < 11. / hz)
 		last = hand.basis.z
 		if b.exiting > 1.5:
-			var tip = bot.fingers.to_global(Vector3(.176, .42, 0))
-			var sign_pos = game.cam.unproject_position(tip)
+			var elbow = bot.limbs[side][1]
+			var arm = hand.position - elbow.position
+			assert(absf(arm.length() - elbow.scale.y * .5) < .0001)
+			assert(arm.angle_to(hand.basis.z) < .35)
+			if absf(arm.z) > .12 and signf(arm.z) != direction:
+				direction = signf(arm.z)
+				swings += 1
+			var sign_pos = game.cam.unproject_position(hand.global_position)
 			var pip = game.cam.unproject_position(b.referee.global_position)
 			assert(sign_pos.y / height > .055)
 			assert(absf(pip.x - sign_pos.x) / height > .35)
@@ -151,5 +159,6 @@ func extraction(game, maker, hz):
 			path.append(hand.global_position)
 		if b.completed:
 			break
+	assert(swings == 4)
 	assert(b.completed and bot.position.length() < 3.)
 	return path

@@ -478,7 +478,7 @@ static func solve(kit, p, time):
 	var recoil = p.get("recoil", V)
 	var down = p.get("down", 0.)
 	var grab = p.get("grab", 0.)
-	var rest = p.get("peace", 0.)
+	var wave_time = p.get("wave_time", 0.)
 	var high = p.get("high", 0.)
 	var haul = p.get("haul", 0.)
 	var twist = p.get("twist", 0.)
@@ -795,8 +795,10 @@ static func solve(kit, p, time):
 					if extra > 0. and progress > 0.:
 						var soften = extra * extra / (extra + length1 * .18)
 						hand = hand.move_toward(shoulder, soften * weight)
-			if j == p.get("salute_side", 1):
-				hand = hand.lerp(Vector3(s * .68, 1.29, -.96), rest)
+			var waving = wave_time > .79 and j == p.salute_side
+			if waving:
+				var lift = smoothstep(.79, 1.48, wave_time)
+				hand = hand.lerp(Vector3(s * .68, 1.29, -.96), lift)
 			if punching:
 				# During the windup the shoulder can advance past a drawn-back
 				# hand. Keep the forearm folded in front of its socket.
@@ -843,6 +845,15 @@ static func solve(kit, p, time):
 				wrist = seated[2]
 			else:
 				wrist = seat_wrist(elbow, hand, wrist, flex)
+			if waving:
+				# Swing the entire forearm about its solved elbow, keeping
+				# the glove seated and the link length unchanged on every kit.
+				var u = clampf((wave_time - 1.32) / 1.92, 0., 1.)
+				var gain = smoothstep(0., .14, u) * (1. - smoothstep(.81, 1., u))
+				var angle = sin(TAU * (2.18 * u - .18 * u * u)) * (.58 - .12 * u)
+				var swing = Basis(Vector3.RIGHT, gain * angle)
+				hand = elbow + swing * (hand - elbow)
+				wrist = (swing * Basis.from_euler(wrist)).get_euler()
 			if s == side and p.has("stop_plane"):
 				# The aligned wrist changes the tip of an extended piston.
 				# Resolve the contact with that axis before recording the pose.

@@ -1,5 +1,11 @@
 # Playtest record
 
+## 0.6.8 — A wave goodbye
+
+- Removed the mechanical peace sign. On the stretcher, the remaining forearm and glove rotate together about the elbow through two easing cycles. A dizzy face, sparkle and heart rise from the tracked helmet position. In two arena captures the first icon path covered the swinging arm, so the icons now drift along the projected stretcher axis.
+- Verified arm choice, elbow length, cuff alignment, four swing directions and matched travel on all four makes at 30, 60 and 120 Hz, including damaged arms and missing gloves. Repeated the referee suite on the exported game files from the signed APK. Knockdown, career and simulated AR passed, including returning to the arena during the wave. Inspected arena frames at 960×540 and a simulated AR frame at 1280×720. The silent preview in build/Wave-0.6.8.mp4 contains 101 frames.
+- Android version code 24 uses the same certificate as 0.6.7. Verified v2/v3 and v4 with the matching signature file, alignment, package name and BattleAR plugin. No physical phone test. APK SHA-256 is `e5e612d4e62651452c2a5dbf8a23b92a9a00cc2ed10b8ced5eecc15ae2f275f3`.
+
 ## Two-hour polish session · Follow-up 5 of 5 — From knockout to stretcher, Android 0.6.7
 
 - Completed the session locally on Godot 4.7.2. The opening fall pass (`6d055c5`) and all five follow-ups landed. They cover grounded recovery (`bf7c6e0`), turning and contact response (`d6c9378`), armor and foot shadows (`4084bd8`), camera and attack effects (`8370e0f`) and this final pass. Nothing was published.

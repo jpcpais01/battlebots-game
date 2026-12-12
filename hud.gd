@@ -837,6 +837,76 @@ func coaching(y):
 		icon("mic", hud_x + 440, y, 23, SKY)
 
 
+# Original helmet stickers. Project from the live head socket so a moving
+# AR camera and the broadcast camera see the same little send-off.
+func goodbye(b):
+	var t = b.exiting - 1.08
+	if t <= 0. or t >= 2.21:
+		return
+	var bot = b.bots[1 - b.sim.result]
+	var cam = game.cam
+	var head = bot.head.global_position
+	if cam.is_position_behind(head):
+		return
+	var origin = cam.unproject_position(head)
+	if !get_viewport_rect().has_point(origin):
+		return
+	var radius = origin.distance_to(cam.unproject_position(head + cam.global_basis.x * .165 * bot.scale.y))
+	var unit = clampf(radius, 12., 37.)
+	# Drift toward the foot of the stretcher, away from the waving
+	# glove. Project the bed axis continuously through an AR orbit.
+	var side = clampf(cam.global_basis.x.dot(bot.global_basis.z.normalized()) * 1.5, -1., 1.)
+	for i in 3:
+		var age = t - [.0, .24, .45][i]
+		var u = age / [2.05, 1.54, 1.76][i]
+		if u <= 0. or u >= 1.:
+			continue
+		var fade_out = 1. - smoothstep(.74, 1., u)
+		var pop = smoothstep(0., .14, u) * (1. + .115 * sin(PI * minf(u / .32, 1.)))
+		var lift = 1.08 + 1.53 * (1. - pow(1. - u, 4)) + 2.48 * u
+		var spread = smoothstep(.0, .17, u)
+		var drift = (side * 3.87 + [0., -1.54, 1.58][i]) * spread + .13 * sin(6. * u + i)
+		var pos = origin + Vector2(drift, -lift + [0., .98, 1.21][i]) * unit
+		var zoom = [.97, .44, .59][i] * pop * (.77 + .23 * fade_out)
+		draw_set_transform(pos, .19 * sin(6. * u + i * 2.), Vector2.ONE * unit * zoom / 32.)
+		sticker(i, minf(pop, 1.) * fade_out)
+	draw_set_transform(Vector2.ZERO)
+
+
+func sticker(kind, alpha):
+	var ink = Color(INK, alpha)
+	var gleam = Color(WHITE, alpha)
+	if kind == 0:
+		# A punch-drunk grin, crossed eyes and a tongue.
+		draw_circle(Vector2.ZERO, 34., ink, true, -1., true)
+		draw_circle(Vector2.ZERO, 30., Color(Color("ff962e"), alpha), true, -1., true)
+		draw_circle(Vector2(0, -3), 27., Color(Color("ffdb47"), alpha), true, -1., true)
+		draw_arc(Vector2.ZERO, 26., 3.94, 4.77, 12, gleam, 2.6, true)
+		for x in [-12, 12]:
+			for d in [-5, 5]:
+				draw_line(Vector2(x - 5, -7 - d), Vector2(x + 5, -7 + d), ink, 4.5, true)
+		draw_arc(Vector2(0, 3), 12., 0., PI, 16, ink, 4.5, true)
+		draw_line(Vector2(6, 12), Vector2(9, 18), ink, 14., true)
+		draw_circle(Vector2(9, 18), 7., ink, true, -1., true)
+		draw_line(Vector2(6, 13), Vector2(9, 18), Color(Color("ff5276"), alpha), 9., true)
+		draw_circle(Vector2(9, 18), 4.5, Color(Color("ff5276"), alpha), true, -1., true)
+		return
+	var outline = PackedVector2Array()
+	if kind == 1:
+		for i in 8:
+			outline.append(Vector2.UP.rotated(i * PI / 4.) * (33. if i % 2 == 0 else 12.))
+	else:
+		for i in 40:
+			var a = TAU * i / 40.
+			var y = -13. * cos(a) + 5. * cos(2. * a) + 2. * cos(3. * a) + cos(4. * a)
+			outline.append(Vector2(30. * pow(sin(a), 3.), y * 1.8 - 3.))
+	draw_colored_polygon(outline, Color(SKY if kind == 1 else Color("ff4067"), alpha))
+	outline.append(outline[0])
+	draw_polyline(outline, ink, 5., true)
+	if kind == 2:
+		draw_arc(Vector2(-14, -10), 8., 3.45, 4.96, 7, gleam, 4., true)
+
+
 func live():
 	if game.ar and game.ar.state != game.AR.State.LOCKED:
 		placement()
@@ -846,6 +916,7 @@ func live():
 		pause_screen()
 		return
 	if b.exiting > 0:
+		goodbye(b)
 		return
 	var top = hud_top
 	var y = h - hud_bottom - 35

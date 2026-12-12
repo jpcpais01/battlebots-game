@@ -397,15 +397,13 @@ func stretcher(dt):
 	bot.position = pickup.lerp(destination, u * u * (2. - u))
 	bot.position.y += lift * (.603 + .032 * sin(exiting * 4.8))
 	var carried = Bout.Rig.solve(bot.parts, {
-		"down": 1., "salute_side": bot.salute_side(), "peace": smoothstep(.79, 1.55, exiting)
+		"down": 1., "salute_side": bot.salute_side(), "wave_time": exiting
 	}, sim.clock + exiting)
 	if exiting < .54:
 		Bout.Rig.mix_pose(carried, poses[1 - sim.result], 1. - smoothstep(0., .54, exiting))
 	bot.pose(carried, WALKOUT + sim.clock + exiting)
 	if before < 1.12 and exiting >= 1.12:
 		sound.play("pip_salute", -13.)
-	if exiting >= 1.12:
-		bot.salute(smoothstep(1.12, 1.48, exiting), exiting - 1.48)
 	stretch.position = bot.position - Vector3.UP * (.128 * bot.scale.y)
 	bots[sim.result].visible = false
 	completed = exiting >= 3.37
