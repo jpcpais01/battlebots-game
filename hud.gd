@@ -297,8 +297,7 @@ func home():
 	button("fight", "QUICK FIGHT", x, h - my - 124, dx, 82, true, "play")
 	var rx = w - mx - 218
 	var top = h * .5 - 187
-	draw_circle(Vector2(rx + 5, top), 4.6, SKY)
-	txt("ACTIVE BOT", rx + 21, top, 17, SKY)
+	factory_label(game.parts, rx, top)
 	txt(Spec.names[game.bot_name], rx - 3, top + 47, 42, WHITE, 0, 2, true, .95)
 	region("name", rx - 5, top + 16, 231, 63)
 	icon("edit", rx + 208, top + 49, 24, DIM)
@@ -315,6 +314,13 @@ func home():
 	path([cx + 2, cy - 13, cx + 8, cy - 9, cx + 2, cy - 6], DIM)
 	path([cx - 26, cy, cx - 66, cy], LINE, 1.)
 	path([cx + 26, cy, cx + 66, cy], LINE, 1.)
+
+
+func factory_label(kit, x, y):
+	var maker = kit[1]
+	var model = Spec.lines[maker] if kit.count(maker) == 6 else "HYBRID"
+	marque(maker, x + 12, y)
+	txt(Spec.makers[maker] + "  /  " + model, x + 34, y, 17, Color(Spec.fx[maker]), 0, 1, false, .91)
 
 
 func marque(j, x, y):
@@ -337,13 +343,14 @@ func marque(j, x, y):
 func customize():
 	gradient_sides()
 	var shop = game.page == "shop"
+	var factory = game.factory
 	bar("PARTS SHOP" if shop else "GARAGE")
 	var x = mx
 	var top = h * .5 - 218
 	var dx = 267
 	for i in 6:
 		var y = top + i * 74
-		var sel = game.slot == i
+		var sel = !factory and game.slot == i
 		region("slot/" + str(i), x, y, dx, 65)
 		panel(x, y, dx, 65, Color("1a2e3e") if sel else DARK, ORANGE if sel else LINE)
 		if sel:
@@ -351,24 +358,60 @@ func customize():
 		txt(Spec.slots[i].to_upper(), x + 21, y + 21, 18, WHITE, 0, 2, true)
 		txt(Spec.makers[game.parts[i]], x + 22, y + 45, 16, DIM)
 		icon("next", x + dx - 26, y + 32, 23, ORANGE if sel else DIM)
+	if factory:
+		txt("EQUIPPED", x, top - 23, 17, DIM)
+	if !shop:
+		button("sets", "FACTORY SETS", x, top + 447, dx, 65, false, "", factory)
 	var rx = w - mx - 273
-	txt(Spec.slots[game.slot].to_upper(), rx, top + 10, 23, WHITE, 0, 2, true)
+	txt("FACTORY SETS" if factory else Spec.slots[game.slot].to_upper(), rx, top + 10, 23, WHITE, 0, 2, true)
 	for j in 4:
 		var y = top + 43 + j * 87
-		var id = ("preview/" if shop else "equip/") + str(j)
+		var id = ("setpreview/" if factory else "preview/" if shop else "equip/") + str(j)
 		region(id, rx, y, 273, 76)
-		var active = game.parts[game.slot] == j
-		var sel = game.preview == j if shop else active
+		var active = game.parts.count(j) == 6 if factory else game.parts[game.slot] == j
+		var sel = game.preview == j if shop or factory else active
 		panel(rx, y, 273, 76, Color("182a3bf4") if sel else DARK, SKY if sel else LINE)
 		marque(j, rx + 23, y + 37)
 		txt(Spec.makers[j], rx + 45, y + 19, 15, Color(Spec.fx[j]), 0, 1)
-		txt(Spec.models[game.slot][j].to_upper(), rx + 44, y + 46, 17, WHITE, 0, 2, true, .83)
-		if game.has_part(game.slot, j):
+		txt(
+			Spec.lines[j] if factory else Spec.models[game.slot][j].to_upper(),
+			rx + 44,
+			y + 46,
+			17,
+			WHITE,
+			0,
+			2,
+			true,
+			.83
+		)
+		if factory and !active:
+			var count = game.set_owned(j)
+			txt(
+				"OWNED" if count == 6 else "%d / 6" % count,
+				rx + 257,
+				y + 38,
+				16,
+				DIM if count == 6 else GOLD,
+				2
+			)
+		elif game.has_part(game.slot, j):
 			txt("EQUIPPED" if active else "OWNED", rx + 257, y + 38, 14, SKY if active else DIM, 2)
 		else:
 			icon("credit", rx + 196, y + 38, 20, GOLD)
 			txt(Spec.price(game.slot, j), rx + 257, y + 38, 17, GOLD, 2)
-	if shop:
+	if factory:
+		var ready = game.set_owned(game.preview) == 6
+		var fitted = game.parts.count(game.preview) == 6
+		button(
+			"fitset" if ready else "findpart",
+			("EQUIPPED" if fitted else "FIT SET") if ready else "PARTS SHOP",
+			rx,
+			top + 403,
+			273,
+			66,
+			!fitted
+		)
+	elif shop:
 		var owned = game.has_part(game.slot, game.preview)
 		button(
 			"buy",
@@ -381,7 +424,7 @@ func customize():
 		)
 	else:
 		button("shop", "PARTS SHOP", rx, top + 403, 273, 66, true, "shop")
-	if shop:
+	if shop or factory:
 		var old = Spec.stats(game.parts)
 		var fresh = game.hero.stats
 		var changes = []
@@ -397,7 +440,7 @@ func customize():
 				var x1 = mid - width1 * .5 + j * 100. + 50
 				txt(p[0] + "  %+d" % p[1], x1, my + 50, 16, SKY if p[1] > 0 else ORANGE, 1)
 	var current = game.hero.parts[game.slot]
-	var label = Spec.talents[game.slot][current]
+	var label = Spec.technology[current] if factory else Spec.talents[game.slot][current]
 	panel(rx, top + 481, 273, 40, DARK)
 	txt(label, rx + 136, top + 500, 17, Color(Spec.fx[current]), 1)
 	var py = h - my - 52
@@ -689,6 +732,10 @@ func live():
 		txt("REPLAY   ×0.4", mid + 7, h - my - 61, 19, WHITE, 1, 2, true)
 		button("skip", "SKIP", w - mx - 124, h - my - 91, 125, 62)
 	elif b.delay > 0:
+		for i in 2:
+			var x = mx if i == 0 else w - mx - 246
+			panel(x, h - my - 85, 246, 52, DARK)
+			factory_label(b.bots[i].parts, x + 15, h - my - 59)
 		txt(
 			"QUICK FIGHT" if game.match_type == "quick" else Spec.cups[game.cup].to_upper(),
 			mid,

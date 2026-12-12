@@ -24,7 +24,15 @@ static func plant(a, dt):
 	var speed = a.vel.length()
 	for j in 2:
 		var s = 2 * j - 1
-		var goal = a.pos + rot * Vector3(.297 * s, .125, -.308 * s) * a.height
+		var legs = a.kit[5]
+		var goal = (
+			a.pos
+			+ (
+				rot
+				* Vector3([.31, .246, .396, .238][legs] * s, .125, -[.32, .37, .229, .406][legs] * s)
+				* a.height
+			)
+		)
 		if a.parts[5] <= 0:
 			goal = a.pos + rot * Vector3(.186 * s, .125, .02) * a.height
 		goal += a.vel.limit_length(1.9) * .113
@@ -42,10 +50,11 @@ static func plant(a, dt):
 		a.step = 0 if d0 > d1 else 1
 		a.start_foot = a.feet[a.step]
 		a.phase = 0.
-	a.phase = minf(1., a.phase + dt * (4.8 + speed * 1.7))
+	a.phase = minf(1., a.phase + dt * ([4.8, 6.45, 4.2, 5.3][a.kit[5]] + speed * 1.7))
 	var x = a.phase
 	a.feet[a.step] = (
-		a.start_foot.lerp(targets[a.step], smoothstep(0, 1, x)) + Y * sin(PI * x) * (.064 + .034 * speed)
+		a.start_foot.lerp(targets[a.step], smoothstep(0, 1, x))
+		+ Y * sin(PI * x) * ([.066, .093, .047, .052][a.kit[5]] + .034 * speed)
 	)
 	if x >= 1:
 		a.step = -1
@@ -53,9 +62,14 @@ static func plant(a, dt):
 
 static func solve(kit, p, time):
 	var idle = p.is_empty()
-	var wave = sin(time * 2.14)
+	var body = kit[1]
+	var legs = kit[5]
+	var arms = kit[3]
+	var wave = sin(time * [2.1, 3.8, 1.42, 1.18][body])
 	var bounce = (
-		wave * .014 if idle else sin(time * [7.2, 8.5, 6.1, 7.63][kit[5]]) * [.022, .032, .011, .019][kit[5]]
+		wave * [.023, .033, .009, .017][legs]
+		if idle
+		else sin(time * [7.2, 8.5, 6.1, 7.63][kit[5]]) * [.022, .032, .011, .019][kit[5]]
 	)
 	var wind = p.get("wind", 0.)
 	var punch = p.get("hit", 0.)
@@ -85,7 +99,7 @@ static func solve(kit, p, time):
 	var rhythm = sin(time * 5.31 + p.get("stride", 0.) * .47)
 	var sway = (1. - down) * (1. - block) * (1. - kick) * (1. - punch) * (1. - grab) if !idle else 0.
 	var turn = (
-		-.23
+		[-.16, -.312, .061, -.315][body] + wave * .05
 		if idle
 		else (
 			.29
@@ -98,15 +112,20 @@ static func solve(kit, p, time):
 		)
 	)
 	var shift = (
-		sin(time * 3.47) * .048 * sway
+		sin(time * [3.47, 4.96, 2.1, 2.93][legs]) * [.051, .079, .023, .051][legs] * sway
 		+ slip * .286
 		- side * .18 * kick
 		+ support * limp * .17
 		+ side * .084 * wind
 	)
 	var lean = -recoil * .128 + knee * .135 + kick * .293 + grab * .103 + punch * .137 - wind * .093
+	if idle:
+		shift = [.024, -.089, .0, .061][legs] + wave * [.018, .052, .009, .022][legs]
+		lean = [.076, .13, -.047, .015][legs]
+	else:
+		low += [.026, .018, .062, -.01][legs] * (1. - kick)
 	var pelvis = Vector3(
-		shift, (1.235 if idle else 1.119) * leg_len + bounce - low + kick * high * .138, lean
+		shift, (Spec.idle_height[legs] if idle else 1.119) * leg_len + bounce - low + kick * high * .138, lean
 	)
 	pelvis = pelvis.lerp(Vector3(0, .307, -.06), down)
 	pelvis.y -= rise * .125
@@ -117,7 +136,11 @@ static func solve(kit, p, time):
 	)
 	var hips = Transform3D(Basis.from_euler(hip_angles), pelvis)
 	var body_pitch = (
-		(.035 if idle else .137)
+		(
+			[.169, .234, .054, -.074][body]
+			if idle
+			else .137 + (.052 if body == 0 else -.066 if body == 3 else 0.) * sway
+		)
 		+ wind * .17
 		+ punch * .105
 		- recoil * .5
@@ -134,12 +157,17 @@ static func solve(kit, p, time):
 	var head = Transform3D(
 		Basis.from_euler(
 			Vector3(
-				.08 + wave * .022 + block * .24 - recoil * .56,
-				-turn * .79 + (.21 if idle else 0.),
+				(
+					(.08 if !idle else [-.065, -.146, .018, .014][kit[0]])
+					+ wave * .022
+					+ block * .24
+					- recoil * .56
+				),
+				-turn * .79 + ([.25, .515, .101, .34][kit[0]] + .084 * sin(time * 1.6) if idle else 0.),
 				slip * .24
 			)
 		),
-		Vector3(0, .714, .018)
+		Vector3(0, Spec.neck[body], [.064, .037, .086, .013][body])
 	)
 	var torso = hips * chest
 	var frame = {
@@ -152,15 +180,20 @@ static func solve(kit, p, time):
 		"spin": spin,
 		"side": side,
 		"effect": p.get("effect", -1),
-		"charge": p.get("charge", 0.)
+		"charge": p.get("charge", 0.),
+		"brace": block
 	}
 	var target = p.get("target", Vector3(0, 1.9, 1.49))
 	for j in 2:
 		var s = 2 * j - 1
 		var lead = 1. if s < 0 else 0.
-		var shoulder = torso * Vector3(.448 * s, .392, 0)
+		var shoulder = torso * Vector3(Spec.span[body] * s, Spec.socket_y[body], 0)
 		var hand = (
-			Vector3(s * .596, 1.166 + wave * .025, .335 - s * .109)
+			Vector3(
+				[.58, .44, .49, .695][arms] * s,
+				[1.18, 1.21, 1.48, .995][arms] + lead * [.122, .392, .078, .143][arms] + wave * .036,
+				[.428, .174, .521, .135][arms] - s * [.087, .48, .086, .23][arms]
+			)
 			if idle
 			else Vector3(s * .285, 1.967 + bounce - low - .132 * lead, .403 + .21 * lead)
 		)
@@ -174,6 +207,14 @@ static func solve(kit, p, time):
 		)
 		if !idle:
 			hand += Vector3(.034 * rhythm, .059 * sin(time * 6.13 + s), .077 * rhythm * s) * sway
+			hand += (
+				Vector3(
+					[.063, .017, -.068, .062][arms] * s,
+					[-.068, -.088, .078, .034][arms],
+					[.041, .14, .044, .154][arms] * lead
+				)
+				* sway
+			)
 			var guard_depth = .628 if p.get("deep_guard", false) else .527
 			hand = hand.lerp(Vector3(s * .144, 2.135 - low, guard_depth + .025 * s), block)
 			hand += Vector3(slip * .31, .072 * step, -recoil * .19)
@@ -184,6 +225,7 @@ static func solve(kit, p, time):
 				var chamber = Vector3(.146 * s, -.203, -.281) * wind
 				if action == "Jab":
 					chamber *= .34
+				chamber.z -= p.get("draw_back", 0.)
 				if action == "Pile Driver":
 					chamber += Vector3(0, .65, .1) * wind
 				var arc = p.get("arc", 0.)
@@ -201,12 +243,16 @@ static func solve(kit, p, time):
 			shoulder, hand, Vector3(s * (.6 + wind * .25), -1, -.48).lerp(Vector3(s, .16, .51), down), length1
 		)
 		var wrist = Vector3(
-			-.26 if idle else -.82 + .83 * extension + grab * .68,
+			[-.3, -.48, -.78, -.056][kit[4]] if idle else -.82 + .83 * extension + grab * .68,
 			-.193 * s * (1. - extension),
 			s * extension * (.17 + .54 * p.get("arc", 0.))
 		)
 		var hip = hips * Vector3(.166 * s, 0, 0)
-		var foot = Vector3(s * .286, .125, -s * .174) if idle else p.get(j, Vector3(.34 * s, .125, -s * .322))
+		var foot = (
+			Vector3(s * [.341, .208, .444, .228][legs], .125, -s * [.22, .398, .129, .229][legs])
+			if idle
+			else p.get(j, Vector3(.34 * s, .125, -s * .322))
+		)
 		var ankle = Vector3(0, .255 * s, 0)
 		var knee_pos
 		if s == side and kick > 0:
@@ -259,7 +305,7 @@ static func shapes(a):
 	var limbs = PackedInt32Array()
 	var volumes = [points, radii, zones, limbs]
 	add(volumes, skull * Vector3(0, .047, .046), [.19, .175, .217, .18][a.kit[0]], 0)
-	add(volumes, chest * Vector3(0, .375, .047), .273, 1)
+	add(volumes, chest * Vector3(0, .375, .047), [.276, .24, .307, .223][a.kit[1]], 1)
 	add(volumes, hips * Vector3(0, .205, .05), .192, 2)
 	for j in 2:
 		var k = j * 8
@@ -270,7 +316,12 @@ static func shapes(a):
 		var r = Spec.leg_size[a.kit[5]]
 		var wrist = Basis.from_euler(pose[k + 3])
 		var piston = pose.ram if pose.side == s else 0.
-		add(volumes, chest * Vector3(.229 * s, .367, .043), .179, 1)
+		add(
+			volumes,
+			chest * Vector3(Spec.span[a.kit[1]] * .53 * s, .367, .043),
+			[.17, .149, .198, .145][a.kit[1]],
+			1
+		)
 		add(volumes, root * pose[k], [.153, .14, .181, .143][a.kit[3]] if arm else 0., 3, j)
 		add(volumes, root * pose[k + 1], .095 if arm else 0., 3, j)
 		add(volumes, root * pose[k + 1].lerp(pose[k + 2], .53), .116 if arm else 0., 3, j)

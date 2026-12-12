@@ -2,17 +2,18 @@
 
 [Previous Android APK (0.1.0)](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.1.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.1.0)
 
-Version 0.2.2 targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+Version 0.3.0 targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the release template and a local test signing identity. It has not been submitted to a store.
 
 ## Play
 
 - **Garage** — Select a slot and fit a part, tap a paint swatch or drag the model to rotate it. The pencil beside the bot name cycles through callsigns. Six slots and four manufacturers give 4,096 equipment combinations before paint.
+- **Factory Sets** — In the garage, preview a complete set in your current paint. The left column lists your equipped parts. **Fit Set** equips all six at once when available. Otherwise **Parts Shop** previews the first missing part. Selecting a slot or leaving the garage cancels a preview.
 - **Parts Shop** — Preview the model and rating differences before buying. Forge emphasizes power, Kite speed, Bastion armor and Vector reach. Parts also change height and mass. In Settings, **Unlock all parts** lets you experiment for free. Turning it off replaces unowned components with stock components.
-- **Quick Fight** — Your current bot meets a randomly assembled opponent. The colored bar is health. The white bar is energy. The robot diagram on each side shows that fighter’s remaining part integrity. The opponent can lose armor without losing the underlying frame.
+- **Quick Fight** — Most rivals match four or more parts to their chest manufacturer. Some quick fights draw all six parts independently. The introduction labels mixed builds by chest manufacturer. The colored bar is health. The white bar is energy. The robot diagram on each side shows that fighter’s remaining part integrity. The opponent can lose armor without losing the underlying frame.
 - **Coaching** — Tap Attack, Defend or Target Head. Each call biases decisions for five simulation seconds. A new call replaces the previous one. Calls cannot force an animation, guarantee a hit or interrupt a knockdown. Pause explains the damage key.
-- **World Tour** — Select a cup from the globe or list. Win three consecutive fights in that cup to earn its title and a bonus. A loss ends that run. Other cities retain their own progress. Wins, purchases, paint, options and cup records are stored in the local career file.
+- **World Tour** — Select a cup from the globe or list. Win three consecutive fights in that cup to earn its title and a bonus. Each round features a different manufacturer. The finalist wears a complete set. A loss ends that run. Other cities retain their own progress. Wins, purchases, paint, options and cup records are stored in the local career file.
 - **Voice Coach** — Optional and off by default. From Settings, train one example of each phrase and grant microphone access if prompted. Wait for the prompt before speaking. Use headphones and a quiet room. It compares patterns locally and may miss or confuse similar calls. Retrain a cue or clear all samples in the same menu. Stored features are in `user://calls.cfg`. Raw microphone audio stays in memory during processing. No cloud recognition or account is involved.
 
 ## Reading damage
@@ -34,7 +35,9 @@ The powered moves come from the installed fists and legs. Mix manufacturers free
 | Bastion | Overlapping shields and a pressure stack that absorbs recoil | Pile Driver drives down through a guard | Quake Stomp takes away balance |
 | Vector | Split rails and a rotating gyroscope with a shorter special cooldown | Lance Strike extends on telescoping rails | Comet Heel delivers extra push |
 
-To compare the silhouettes, enable **Unlock all parts** in Settings, fit six parts from the same maker in the garage and drag to turn the bot. Keep the paint the same as you change manufacturers. Head sensors change tracking and response time. Torso and arm designs affect rotation, guard, reach, acceleration and armor. The garage shows the selected part's ability.
+Open **Garage → Factory Sets** and drag the bot to compare the designs from any angle. Forge Foundry leans into the fight on exposed hydraulics with a flywheel between the exhaust stacks. Kite Alpine shifts weight quickly and adjusts its ceramic wings as it charges. Bastion Rampart braces behind layered forearm shields and raises its back plates on guard. Vector Orbital has a narrow open chassis with a rotating optical ring and long arms.
+
+Mixing parts also mixes their movement. The chest sets the shoulder sockets and head position, the arms set extension and resting guard, and the legs determine stance and step timing. Head sensors change tracking and response time. Torso and arm designs affect rotation, guard, reach, acceleration and armor. The garage shows the selected part's ability.
 
 ## Run and export
 
@@ -62,14 +65,16 @@ The Android preset targets ARM64 with OpenGL ES 3, SDK 36 and a minimum API leve
 
 ## Verification
 
-Run the development engine for assertions. Use separate save storage for the career test.
+Run the development engine for assertions. Use separate save storage for tests that exercise the garage or career.
 
 ```sh
+XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/factory.gd
 godot --headless -s tests/contact.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/damage.gd
 godot --headless -s tests/simulation.gd
+godot --headless -s tests/factory_bouts.gd
 godot --headless -s tests/voice_test.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/career.gd
 ```
 
-The contact test checks tunneling, misses, guard interception, disabled parts, momentum, planting and all eight special moves. The simulation test covers 200 seeded matchups. The career test injects cup outcomes to cover reward branches, reloads the save, then plays a full quick fight through replay, evacuation and results. The voice test exercises synthetic tones with tempo changes. See [playtest notes](PLAYTEST.md) for limitations.
+The factory tests check slot alignment and stance for every combination, garage previews and equipment, then compare complete factory sets over 72 fights. The contact test checks tunneling, misses, guard interception, disabled parts, momentum, planting and all eight special moves. The simulation test covers 200 seeded matchups. The career test injects cup outcomes to cover reward branches, reloads the save, then plays a full quick fight through replay, evacuation and results. The voice test exercises synthetic tones with tempo changes. See [playtest notes](PLAYTEST.md) for limitations.

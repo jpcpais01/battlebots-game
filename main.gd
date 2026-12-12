@@ -1,5 +1,5 @@
 extends Node3D
-const WorkshopLight = ["37edff", "23f5ff", "ffc344", "bf62ff"]
+const WorkshopLight = ["ff922e", "23f5ff", "ffc344", "bf62ff"]
 const Hall = preload("res://hall.gd")
 const Chassis = preload("res://chassis.gd")
 const Spec = preload("res://spec.gd")
@@ -22,6 +22,7 @@ var page = "home"
 var shop_from = "home"
 var slot = 0
 var preview = 0
+var factory = false
 var paint = 0
 var bot_name = 0
 var coins = 1200
@@ -41,6 +42,7 @@ var paused = false
 var payout = 0
 var fade = 1.
 var rotation_target = -.46
+var garage_fit = 1.
 var notice = ""
 var bubble = 0.
 var rng_seed = 0
@@ -125,16 +127,31 @@ func rebuild():
 	var kit = parts.duplicate()
 	if page == "shop":
 		kit[slot] = preview
+	elif factory:
+		kit.fill(preview)
 	hero.build(kit, paint)
+	var frame = kit[1]
+	var crown = Spec.neck[frame] + [.196, .255, .182, .352][kit[0]]
+	if frame == 1:
+		crown = maxf(crown, 1.055)
+	var total = hero.stats[5] / 192. * (.37 + crown + Spec.idle_height[kit[5]] * Spec.leg_scale[kit[5]])
+	garage_fit = clampf(total / 2.54, .966, 1.30)
 	hero.rotation.y = rotation_target
-	Hall.mist(hero.head, Vector3(0, .047, .237), Color(WorkshopLight[kit[0]], .44), .52, .194)
+	Hall.mist(
+		hero.head,
+		Vector3(0, .047, [.219, .264, .216, .19][kit[0]]),
+		Color(WorkshopLight[kit[0]], .44),
+		.52,
+		.194
+	)
 
 
 func go(next):
 	if next == "shop" and page != "shop":
 		shop_from = page
 	voice.stop()
-	if page == "shop" and next != "shop":
+	if (page == "shop" and next != "shop") or factory:
+		factory = false
 		page = next
 		rebuild()
 	page = next
@@ -171,6 +188,14 @@ func has_part(i, j):
 	return unlock or (owned[i] & (1 << j)) != 0
 
 
+func set_owned(maker):
+	var count = 0
+	for i in 6:
+		if has_part(i, maker):
+			count += 1
+	return count
+
+
 func start(kind):
 	match_type = kind
 	if bout:
@@ -180,13 +205,11 @@ func start(kind):
 	var ink = (paint + 1 + randi() % (Spec.paints.size() - 1)) % Spec.paints.size()
 	if paint in [0, 4] and ink in [0, 4]:
 		ink = 1
-	var opponent = Spec.random_kit()
+	var opponent = Spec.rival_kit(parts, (cup + round_no) % 4 if kind == "cup" else -1, round_no)
 	if kind == "cup":
 		foe = (cup * 2 + round_no + 1) % Spec.names.size()
 		if foe == bot_name:
 			foe = (foe + 1) % Spec.names.size()
-		for j in range(2 + round_no):
-			opponent[j] = (cup + round_no) % 4
 	arena.set_event(
 		Spec.venues[cup] if kind == "cup" else "1 V 1",
 		["28b2e8", "e56d21", "df2950", "1dbd92", "714eef"][cup] if kind == "cup" else "41729d"
@@ -271,10 +294,30 @@ func action(id):
 		"venue":
 			cup = idx
 			save()
+		"sets":
+			factory = !factory
+			preview = parts[1] if factory else parts[slot]
+			rebuild()
+		"setpreview":
+			preview = idx
+			rebuild()
+			audio.play(["ram", "coil", "slam", "jet"][idx], -17.)
+		"fitset":
+			if factory and set_owned(preview) == 6:
+				parts.fill(preview)
+				save()
+				tell(Spec.makers[preview] + " equipped")
+		"findpart":
+			for i in 6:
+				if !has_part(i, preview):
+					slot = i
+					go("shop")
+					break
 		"slot":
 			slot = idx
 			preview = parts[slot]
-			if page == "shop":
+			if page == "shop" or factory:
+				factory = false
 				rebuild()
 		"equip":
 			if has_part(slot, idx):
@@ -364,11 +407,11 @@ func _process(dt):
 	if garage.visible:
 		hero.rotation.y = lerp_angle(hero.rotation.y, rotation_target, minf(1, dt * 11.))
 		hero.pose({}, time)
-		var total = hero.stats[5] / 192. * (1.46 + 1.235 * Spec.leg_scale[hero.parts[5]])
-		var fit = clampf(total / 2.69, .955, 1.165)
+		var customizing = page in ["garage", "shop"]
+		var fit = garage_fit * (1.044 if customizing else 1.)
 		var scale_cam = lerpf(cam.position.z / 6.3, fit, minf(1., dt * 8.))
 		cam.position = Vector3(0, 1.87, 6.3 * scale_cam)
-		cam.look_at(Vector3(0, 1.36 * scale_cam, 0))
+		cam.look_at(Vector3(0, (1.258 if customizing else 1.32) * scale_cam, 0))
 	elif page == "world":
 		var size = get_viewport().get_visible_rect().size
 		globe.position.x = -.166 * size.x / size.y * 3.59

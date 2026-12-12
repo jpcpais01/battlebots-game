@@ -148,6 +148,13 @@ func transition(a, name1, length):
 	a.grabbed = false
 
 
+func arm_range(a, distance):
+	# A compact arm needs room to close. Cap any extra standoff at the
+	# actual length gained across both links, even for long-range moves.
+	var scale = Spec.arm_scale[a.kit[3]]
+	return minf(distance * a.height * scale, (distance + scale - 1.) * a.height)
+
+
 func choose(i, d):
 	var a = fighters[i]
 	var b = fighters[1 - i]
@@ -162,7 +169,8 @@ func choose(i, d):
 	var pressure = aggression + a.momentum * .132 + (.118 if b.energy < 20 else 0.)
 	var option = "Step"
 	var length = rand.randf_range(.19, .41)
-	var range1 = 1.96 * a.height * Spec.arm_scale[a.kit[3]]
+	var range1 = arm_range(a, 1.96)
+	var advantage = range1 - arm_range(b, 1.96)
 	if rand.randf() < .27:
 		a.orbit *= -1
 	if b.down > .1 or b.rest > 0:
@@ -202,6 +210,10 @@ func choose(i, d):
 			"Clinch": 10 if close else 0,
 			"Throw": 10 * a.mass / 130. if close else 0
 		}
+		# Use straight shots to exploit an open lane at the edge of reach.
+		if d > 1.90 and advantage > .17:
+			pool["Jab"] *= 1.72
+			pool["Cross"] *= 1.63
 		if b.guard > .32:
 			pool["Low kick"] *= 1.83
 			pool["Throw"] *= 1.54
@@ -348,6 +360,9 @@ func sample(a):
 				p.spin = -a.side * 1.14 * reach
 		else:
 			p.hit = reach
+			# Leave room for the lead arm to accelerate at short range.
+			if a.state in ["Jab", "Cross", "Lance Strike"]:
+				p.draw_back = clampf((arm_range(a, 1.96) - p.target.z * a.height) * .68, 0., .39) * p.wind
 			p.arc = m[6]
 			p.dip = m[7]
 			if a.effect in [0, 3]:
@@ -428,7 +443,7 @@ func motion(i, dt):
 				if a.state == "Quake Stomp":
 					reach -= .283
 				if a.state not in KICKS and a.state not in GRABS:
-					reach *= Spec.arm_scale[a.kit[3]]
+					reach = arm_range(a, m[4])
 				walk = clampf((d - reach + .045) * 5.5, -.51, 2.67)
 			elif a.clock < a.entry + a.exit and !a.connected:
 				walk = .48
@@ -436,10 +451,18 @@ func motion(i, dt):
 					walk = 2.53
 			elif a.connected and a.state == "Rocket Knee":
 				walk = -1.52
+			elif (
+				a.connected
+				and a.state in ["Jab", "Cross", "Lance Strike"]
+				and arm_range(a, 1.96) > arm_range(b, 1.96) + .17
+			):
+				# Angle off after landing a straight to preserve the reach advantage.
+				walk = clampf((d - 1.96 * a.height) * 3., -1.64, 0.)
+				circle = .92 * a.orbit
 			if a.grabbed and a.state == "Throw":
 				circle = a.side * 1.6
 		elif a.state == "Step":
-			var pocket = 1.715 * a.height * Spec.arm_scale[a.kit[3]]
+			var pocket = arm_range(a, 1.715)
 			walk = clampf((d - pocket) * 4.3, -1.62, 2.25)
 			circle = .71 * a.orbit
 		elif a.state == "Circle":

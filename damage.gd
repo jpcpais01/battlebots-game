@@ -66,7 +66,11 @@ func socket(bot, zone, side):
 		[bot.head, Vector3(0, .026, .162), Z],
 		[bot.chest, Vector3(.107 * s, .347, .176), Vector3(.42 * s, .1, 1.)],
 		[bot.core, Vector3(.13 * s, .254, .096), Vector3(.9 * s, .14, .67)],
-		[bot.chest, Vector3(.434 * s, .393, 0), Vector3(s, -.31, .11)],
+		[
+			bot.chest,
+			Vector3((bot.Spec.span[bot.parts[1]] - .025) * s, bot.Spec.socket_y[bot.parts[1]], 0),
+			Vector3(s, -.31, .11)
+		],
 		[limb[1], Vector3(0, -.466, 0), Vector3.DOWN],
 		[limb[3], Vector3(0, -.472, 0), Vector3.DOWN]
 	][zone]

@@ -15,6 +15,7 @@ var limbs = []
 var shields = []
 var knuckles = []
 var shafts = []
+var panels = {}
 
 
 func node(parent):
@@ -37,6 +38,7 @@ func build(spec, ink):
 	w.core(core)
 	actuator = w.actuator
 	shields = [w.head(head), w.chest(chest)]
+	panels = w.moving
 	for s in [-1, 1]:
 		var pieces = []
 		for j in 6:
@@ -70,6 +72,19 @@ func pose(state, time):
 	chest.transform = a.chest
 	head.transform = a.head
 	core.rotation = Vector3(0, a.twist, a.lean)
+	# The helmet and cuirass are independently swappable. Extra mechanisms
+	# inherit their own armor mesh's visibility when a plate is torn off.
+	if panels.has(3):
+		panels[3][0].rotation.z = time * .56 + a.charge * .45
+	match parts[1]:
+		0:
+			panels[0][0].rotation.z = -time * 3.1 - a.charge
+		1:
+			for panel in panels[1]:
+				panel.rotation.z = -signf(panel.position.x) * (.077 * sin(time * 2.6) + a.charge * .24)
+				panel.rotation.x = .062 * sin(time * 2.6 + .5) - .18 * a.charge
+		2:
+			panels[2][0].position.y = .21 + .009 * sin(time * 1.6) + a.brace * .087
 	match parts[2]:
 		0:
 			actuator.rotation.z = time * 2.7 + 1.3 * a.charge

@@ -1,5 +1,14 @@
 # Playtest record
 
+## Version 0.3.0
+
+- Compared the four factory builds with identical orange paint at 1280 × 720, checked the rear mechanisms, and rendered two cup finals with all four makers. The garage can preview unowned sets and return to a mixed build without spending credits.
+- `tests/factory.gd` solves idle and guard poses for 4,096 equipment combinations. It checks finite joint coordinates, shoulder alignment, arm reach and foot height. It also checks previews, fitting, cup equipment, shop navigation and the visibility of moving attachments on broken armor. The pose checks do not test every mesh for clipping during every attack.
+- All attack types, blocks, counters and knockdowns occurred in 200 seeded simulations averaging 20.31 seconds. The career, voice, contact and damage tests passed.
+- `tests/factory_bouts.gd` compares each pairing over 12 fights, alternating corners. During tuning, Vector went from 5 to 15 wins in 36 bouts after limiting extra attack distance to the extra length of the arms, moving away after long straight punches and drawing back the fist when crowded. The final counts were Forge 20, Kite 12, Bastion 25 and Vector 15. These are tuning seeds. Bastion beat Vector 11–1, so that matchup deserves more testing.
+- On Mesa llvmpipe at 960 × 540, the final isolated benchmark measured 101.7 ms median and 194 draws in the garage, then 117.6 ms and 148 draws during the opening fight. The opening includes new factory identifiers and the new opponent selection changes the matchup. These software timings cannot predict Android frame rates.
+- Android version code 5 passed signature verification and 16 KB zip alignment checks. Its certificate matches version 0.2.2. Physical device testing remains outstanding.
+
 ## Version 0.2.2
 
 The fight HUD now reads from the displayed replay frame. The damage test verifies each manufacturer's starting durability, independent fighter state, partial damage, the detached side and restoration of HP, energy and slot integrity on rewind. A graphical check at 960 × 432 and 1280 × 720 covers the live and paused layouts, including a stress case with every slot damaged. Screen cutouts on physical phones still need verification.

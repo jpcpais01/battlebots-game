@@ -38,9 +38,17 @@ func paint(col, lit = false):
 		tint.a = 1.
 	elif col == "080c12":
 		tint.a = .79
-	elif col in ["9caebb", "d8e6e9", "c47740", "deb15e", "81919f", "a4b7c8", "b2bed1"]:
+	elif col in ["403c39", "956037"]:
+		tint.a = .51
+	elif col == "e1ece9":
+		tint.a = .39
+	elif col == "26313b":
+		tint.a = .09
+	elif col == "201c37":
+		tint.a = .68
+	elif col in ["8177ad", "9caebb", "d8e6e9", "c47740", "deb15e", "81919f", "a4b7c8", "b2bed1"]:
 		tint.a = .59
-	elif col in ["1b2330", "394557", "090d15"]:
+	elif col in ["1b2330", "394557", "090d15", "101927"]:
 		tint.a = 0.
 	else:
 		tint.a = .29
@@ -211,3 +219,36 @@ func plate(outline, z, depth, col, bevel = .012):
 			if j == 0:
 				tri(trans * Vector3(center.x, center.y, z), band[k], band[i])
 		last = band
+
+
+# Variable-section fairing with interpolated normals. Sections go from the
+# lower tip to the upper tip, with independent lateral and depth offsets.
+func fairing(rows, col, n = 12):
+	paint(col)
+	var bands = []
+	var normals = []
+	for row in rows:
+		var pts = []
+		for i in n:
+			var a = i * TAU / n
+			pts.append(trans * Vector3(row[3] + row[1] * cos(a), row[0], row[4] + row[2] * sin(a)))
+		bands.append(pts)
+	for k in bands.size():
+		var normal = []
+		for i in n:
+			var tangent = bands[k][(i + 1) % n] - bands[k][(i + n - 1) % n]
+			var along = bands[mini(k + 1, bands.size() - 1)][i] - bands[maxi(k - 1, 0)][i]
+			normal.append(along.cross(tangent).normalized())
+		normals.append(normal)
+	for k in range(1, bands.size()):
+		for i in n:
+			for corner in [0, 1, 2, 2, 1, 3]:
+				var u = k - 1 + (corner % 2)
+				var v = (i + int(corner / 2)) % n
+				st.set_normal(normals[u][v])
+				st.add_vertex(bands[u][v])
+				vertices += 1
+	for k in [0, bands.size() - 1]:
+		var row = rows[k]
+		for i in n:
+			tri(trans * Vector3(row[3], row[0], row[4]), bands[k][i], bands[k][(i + 1) % n])

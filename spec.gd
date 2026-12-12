@@ -2,7 +2,8 @@ extends RefCounted
 
 const slots = ["Head", "Chest", "Core", "Arms", "Fists", "Legs"]
 const makers = ["FORGE", "KITE", "BASTION", "VECTOR"]
-const lines = ["MK I", "RUSH", "HAUL", "AXIS"]
+const lines = ["FOUNDRY", "ALPINE", "RAMPART", "ORBITAL"]
+const technology = ["Twin hydraulics", "Active aerofoils", "Layered armor", "Magnetic suspension"]
 const colors = ["ff6827", "20dfdb", "ffc336", "ab8aff"]
 const focus = ["Power", "Speed", "Armor", "Reach"]
 const paints = ["ff5515", "02c5cc", "ffb706", "9562ff", "e92736", "b9d1e0", "81dd31"]
@@ -53,6 +54,26 @@ static func random_kit():
 	return parts
 
 
+# Keep a recognizable chassis on most rivals. The remaining sockets are
+# randomized independently, with more matching parts in later cup rounds.
+static func rival_kit(player, theme = -1, stage = 0):
+	var kit = random_kit()
+	if theme < 0 and randf() < .18:
+		return kit
+	var maker = theme
+	if maker < 0:
+		maker = randi() % 4
+		if maker == player[1] and player.count(maker) >= 4:
+			maker = (maker + 1 + randi() % 3) % 4
+	kit[0] = maker
+	kit[1] = maker
+	var sockets = [2, 3, 4, 5]
+	sockets.shuffle()
+	for i in randi_range(2, 4) if theme < 0 else 2 + stage:
+		kit[sockets[i]] = maker
+	return kit
+
+
 # Rows follow the six garage slots, columns the four manufacturers.
 const models = [
 	["Furnace", "Kestrel", "Citadel", "Prism"],
@@ -71,7 +92,13 @@ const talents = [
 	["Rising knee thrust", "Sweeping high kick", "Buckles stance", "Jet-assisted push"]
 ]
 const fx = ["ff7722", "43eeff", "ffce53", "ce80ff"]
-const arm_scale = [1., .98, 1.03, 1.17]
-const leg_scale = [1., 1.02, .985, 1.095]
+# Chests set the location of their shoulder sockets. Arms and legs set
+# extension and gait independently so hybrid builds retain their mechanics.
+const span = [.466, .373, .519, .398]
+const socket_y = [.411, .392, .464, .416]
+const idle_height = [1.177, 1.144, 1.131, 1.256]
+const neck = [.697, .763, .623, .796]
+const arm_scale = [1.035, .955, .99, 1.205]
+const leg_scale = [1., 1.06, .969, 1.102]
 const glove_size = [.15, .122, .167, .127]
 const leg_size = [.111, .099, .134, .097]

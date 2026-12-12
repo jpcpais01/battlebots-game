@@ -41,8 +41,13 @@ void fragment(){
 	float bare=step(.49,COLOR.a);
 	float enamel=step(.18,COLOR.a)-bare;
 	float glass=step(.73,COLOR.a);
+	// Distinct factory finishes share the same reflection lookup.
+	float ceramic=step(.35,COLOR.a)-bare;
+	float cast=bare-step(.55,COLOR.a);
+	float anodized=step(.64,COLOR.a)-glass;
+	float matte=step(.05,COLOR.a)-step(.18,COLOR.a);
 	float grain=fract(52.982*fract(dot(floor(lp*vec3(39.,425.,52.)),vec3(.06711,.005837,.011))));
-	float rough=3.0-enamel*1.0-bare*1.0-glass*1.0;
+	float rough=3.-enamel-bare-glass+matte+cast*.74-ceramic*.72-anodized*.86;
 	vec3 spec=environment(r,rough);
 	float key=max(0.,dot(n,vec3(-.44,.78,.45)));
 	float soft=max(0.,dot(n,vec3(.85,.38,.35)));
@@ -50,10 +55,13 @@ void fragment(){
 	float amber=max(0.,dot(n,vec3(-.81,.06,-.58)));
 	vec3 illumination=vec3(.15,.18,.24)+vec3(1.,.945,.84)*key*1.07+vec3(.46,.61,.79)*soft*.83;
 	vec3 albedo=COLOR.rgb;
+	albedo*=1.+cast*(grain-.5)*.24;
+	albedo+=anodized*vec3(.11,.053,.27)*(1.-facing);
 	vec3 c=albedo*illumination*(1.-bare*.27);
 	vec3 f0=mix(vec3(.086)+albedo*.092,albedo*.72+.084,bare);
 	f0=mix(f0,vec3(.32,.44,.49),glass);
-	c+=spec*mix(f0,vec3(.81),fresnel);
+	f0+=ceramic*vec3(.08,.095,.105)+anodized*vec3(.118,.09,.28);
+	c+=spec*mix(f0,vec3(.81),fresnel)*(1.-matte*.66);
 	c+=edge*edge*edge*vec3(.57,.81,1.)+fresnel*vec3(.15,.23,.34);
 	c+=vec3(.98,.31,.069)*amber*amber*amber*amber*.89;
 	c*=.54+.46*smoothstep(-.05,.48,wp.y);
