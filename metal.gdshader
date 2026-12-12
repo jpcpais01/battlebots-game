@@ -13,6 +13,7 @@ varying vec3 lp;
 varying vec3 wn;
 
 global uniform bool economy;
+global uniform vec3 room_light;
 global uniform mat4 fighter_a;
 global uniform mat4 fighter_b;
 varying float visibility;
@@ -168,6 +169,7 @@ void fragment(){
 	float incidence=max(0.,dot(delta,n))*inversesqrt(range2);
 	c+=flash_color*(flash.w/(range2*range2))*(.048+.21*incidence);
 	// Soft rolloff preserves contour highlights in the mobile LDR framebuffer.
+	c*=room_light;
 	vec3 shoulder=max(c-.79,vec3(0));
 	c=min(c,vec3(.79))+shoulder/(1.+shoulder*4.74);
 	ALBEDO=c;

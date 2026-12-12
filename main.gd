@@ -48,6 +48,11 @@ var bubble = 0.
 var rng_seed = 0
 var scale_3d = 1.
 var quiet = false
+const AR = preload("res://ar_view.gd")
+var ar
+var choosing = ""
+var ar_tracking = false
+var view_origin = "home"
 
 const SAVE = "user://career.cfg"
 
@@ -147,6 +152,9 @@ func rebuild():
 
 
 func go(next):
+	choosing = ""
+	if ar and next != "fight":
+		close_ar()
 	if next == "shop" and page != "shop":
 		shop_from = page
 	voice.stop()
@@ -196,7 +204,8 @@ func set_owned(maker):
 	return count
 
 
-func start(kind):
+func start(kind, in_room = false):
+	view_origin = "world" if kind == "cup" else "home"
 	match_type = kind
 	if bout:
 		bout.visible = false
@@ -218,11 +227,74 @@ func start(kind):
 	bout = Broadcast.new(cam, audio, arena, [parts, opponent], [paint, ink], rng_seed, scale_3d >= 1.)
 	add_child(bout)
 	go("fight")
+	if in_room:
+		ar = AR.new()
+		add_child(ar)
+		arena.visible = false
+		bout.tracked_camera = true
+		bout.referee.visible = false
+		bout.visible = false
+		lighting.visible = false
+		audio.pause_match(true)
+		ar.open()
+	bout.update(0.)
+	if !in_room:
+		walkout()
+
+
+func walkout():
+	audio.pause_match(false)
 	audio.play("walkout", -9.)
 	audio.reaction(.68)
-	bout.update(0.)
 	if voice.enabled:
 		voice.begin(-1)
+
+
+func close_ar():
+	ar.close()
+	ar.queue_free()
+	ar = null
+	ar_tracking = false
+	cam.set_perspective(36., .05, 4000.)
+	bout.visible = true
+	bout.tracked_camera = false
+	bout.referee.visible = true
+	arena.visible = true
+	lighting.visible = true
+	bout.camera(0.)
+
+
+func switch_to_arena():
+	var opening = !ar.started
+	close_ar()
+	paused = false
+	fade = .45
+	if opening:
+		walkout()
+	else:
+		audio.pause_match(false)
+		if voice.enabled:
+			voice.begin(-1)
+
+
+func track_room(dt):
+	var tracking = ar_tracking
+	ar.poll(cam, dt)
+	var locked = ar.state == AR.State.LOCKED
+	ar_tracking = locked
+	bout.visible = locked or ar.state == AR.State.PREVIEW
+	lighting.visible = bout.visible
+	if !locked and tracking:
+		voice.stop()
+		audio.pause_match(true)
+	elif locked and !ar.started:
+		ar.started = true
+		walkout()
+	elif locked and !tracking and !paused:
+		audio.pause_match(false)
+		if voice.enabled:
+			voice.begin(-1)
+	return locked
 
 
 func finish():
@@ -246,6 +318,16 @@ func finish():
 
 
 func back():
+	hud.queue_redraw()
+	if choosing:
+		choosing = ""
+		return
+	if ar and !ar.started:
+		go(view_origin)
+		return
+	if ar and ar.state != AR.State.LOCKED:
+		switch_to_arena()
+		return
 	match page:
 		"fight":
 			paused = !paused
@@ -286,13 +368,30 @@ func action(id):
 		"shop":
 			preview = parts[slot]
 			go("shop")
-		"fight":
-			start("quick")
-		"again":
-			start(match_type)
-		"cup":
-			round_no = runs[cup]
-			start("cup")
+		"fight", "again", "cup":
+			choosing = "quick" if id == "fight" else match_type if id == "again" else "cup"
+		"normal", "augmented":
+			if choosing:
+				if choosing == "cup":
+					round_no = runs[cup]
+				start(choosing, id == "augmented")
+		"arena":
+			if ar:
+				switch_to_arena()
+		"size":
+			if ar and !ar.started:
+				ar.size_index = idx
+				ar.state = AR.State.SCAN
+		"place":
+			if ar and ar.state == AR.State.PREVIEW:
+				ar.place = true
+		"retry":
+			if ar and !ar.started:
+				ar.close()
+				ar.queue_free()
+				ar = AR.new()
+				add_child(ar)
+				ar.open()
 		"venue":
 			cup = idx
 			save()
@@ -405,7 +504,7 @@ func _notification(what):
 			save()
 			if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 				back()
-			elif what == NOTIFICATION_APPLICATION_PAUSED and page == "fight":
+			elif what == NOTIFICATION_APPLICATION_PAUSED and page == "fight" and (!ar or ar.started):
 				paused = true
 				audio.pause_match(true)
 		if what == NOTIFICATION_WM_CLOSE_REQUEST:
@@ -431,7 +530,7 @@ func _process(dt):
 		var size = get_viewport().get_visible_rect().size
 		globe.position.x = -.166 * size.x / size.y * 3.59
 		globe.orient(cup, dt)
-	elif page == "fight" and !paused:
+	elif page == "fight" and (!ar or track_room(dt)) and !paused:
 		# Reserve the score and coach strips plus any phone safe-area inset.
 		bout.frame_margin = clampf((114. + hud.my) / hud.h, Broadcast.BASE_MARGIN, .205)
 		bout.update(dt)
@@ -441,6 +540,8 @@ func _process(dt):
 			finish()
 	if garage.visible:
 		lighting.redraw(cam, [hero], true, scale_3d < 1.)
+	elif ar and bout.visible:
+		lighting.redraw(cam, bout.bots, false, scale_3d < 1.)
 	elif arena.visible and bout and !paused:
 		lighting.redraw(cam, bout.bots, false, scale_3d < 1., bout.referee)
 	if redraw:

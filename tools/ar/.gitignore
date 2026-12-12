@@ -1,0 +1,5 @@
+.gradle/
+src/main/assets/
+src/main/res/mipmap*/
+!src/main/res/mipmap-anydpi-v26/
+local.properties

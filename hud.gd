@@ -97,7 +97,7 @@ func _input(e):
 		if e.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			if drag_at.distance_to(e.position) > 10.:
 				dragged = true
-			if dragged and pressed == "" and game.garage.visible:
+			if dragged and pressed == "" and game.garage.visible and !game.choosing:
 				game.rotation_target += e.relative.x * .012
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		queue_redraw()
@@ -693,7 +693,82 @@ func damage_report(i, cy):
 		rect(x + 127, y + 14, 118 * ratios[j], 3, tint)
 
 
+func view_picker():
+	regions.clear()
+	rect(0, 0, w, h, Color("020811cd"))
+	var cy = h * .5
+	panel(mid - 421, cy - 219, 842, 438, DARK, LINE, 21.)
+	button("back", "", mid - 396, cy - 197, 58, 55, false, "back")
+	txt("CHOOSE YOUR VIEW", mid, cy - 163, 34, WHITE, 1, 2, true)
+	for i in 2:
+		var x = mid - 191 + 382 * i
+		var id = "normal" if i == 0 else "augmented"
+		var col = ORANGE if i == 0 else SKY
+		var active = hover == id or pressed == id
+		region(id, x - 182, cy - 105, 364, 212)
+		panel(x - 182, cy - 105, 364, 212, Color("1b3142" if active else "102031"), col if active else LINE)
+		rect(x - 154, cy - 105, 83, 3, col)
+		draw_set_transform(Vector2(x, cy - 43))
+		if i == 0:
+			for z in [0, 15]:
+				path([-48,z-6,-23,z-19,23,z-19,48,z-6,48,z+6,23,z+19,-23,z+19,-48,z+6,-48,z-6], col, 3.)
+			for k in [-48,-23,23,48]:
+				var y = 6 if abs(k) == 48 else 19
+				path([k,y,k,y+15], col, 3.)
+		else:
+			for sx in [-1,1]:
+				for sy in [-1,1]:
+					path([sx*27,sy*30,sx*43,sy*30,sx*43,sy*15], col, 3.)
+			path([-22,-10,0,-21,22,-10,22,10,0,22,-22,10,-22,-10,0,1,22,-10], col, 3.)
+			path([0,1,0,22], col, 3.)
+		draw_set_transform_matrix(Transform2D.IDENTITY)
+		txt("NORMAL" if !i else "AUGMENTED REALITY", x, cy + 29, 26, col, 1, 2, true)
+		txt("Watch from the arena" if !i else "Place bots on a real surface", x, cy + 70, 18, WHITE, 1)
+	txt("AR uses your rear camera and Google Play Services for AR (ARCore).", mid, cy + 146, 17, DIM, 1)
+	txt("Google’s Privacy Policy applies. Choose a safe area away from traffic.", mid, cy + 174, 17, DIM, 1)
+
+
+func placement():
+	var ar = game.ar
+	var msg = ar.MESSAGE.get(ar.state, "Finding a surface…")
+	if ar.state < 0:
+		panel(mid - 357, h * .5 - 141, 714, 282, DARK, LINE)
+		txt("AR UNAVAILABLE", mid, h * .5 - 81, 31, WHITE, 1, 2, true)
+		txt(msg, mid, h * .5 - 19, 20, DIM, 1)
+		button("arena", "NORMAL VIEW", mid - 132, h * .5 + 41, 264, 65, true)
+		if !ar.started:
+			button("back", "BACK", mid - 321, h * .5 + 41, 165, 65)
+			if ar.state != -1:
+				button("retry", "RETRY", mid + 156, h * .5 + 41, 165, 65)
+		return
+	fade(0, 0, w, 165, Color("020814fa"), Color("05091000"), true)
+	fade(0, h, w, -154, Color("020611d6"), Color("05091000"), true)
+	panel(mid - 293, my + 26, 586, 59, DARK)
+	txt(msg, mid, my + 55, 19, WHITE, 1)
+	button("arena", "NORMAL VIEW", w - mx - 182, my + 26, 182, 59)
+	if ar.started:
+		return
+	button("back", "", mx, my + 26, 62, 59, false, "back")
+	var ready = ar.state == ar.State.PREVIEW
+	var target = Vector2(mid, h * .62)
+	var color = SKY if ready else WHITE
+	draw_circle(target, 4, color)
+	for k in 4:
+		draw_arc(target, 26, k * PI / 2. + .24, (k + 1) * PI / 2. - .24, 16, color, 3., true)
+	var y = h - my - 96
+	for i in 3:
+		button("size/" + str(i), ["45 CM", "90 CM", "3 M"][i], mid - 370 + i * 139, y, 128, 65, false, "", ar.size_index == i)
+	if ready:
+		button("place", "PLACE & FIGHT", mid + 66, y, 304, 65, true)
+	else:
+		panel(mid + 66, y, 304, 65, DARK)
+		txt("FINDING SURFACE" if ar.state else "CONNECTING", mid + 218, y + 32, 18, DIM, 1, 2, true)
+
+
 func live():
+	if game.ar and game.ar.state != game.AR.State.LOCKED:
+		placement()
+		return
 	var b = game.bout
 	var sim = b.sim
 	if b.exiting > 0 and !game.paused:
@@ -799,6 +874,8 @@ func live():
 		txt("×   Broken part", mid + 112, h * .5 - 70, 17, Color("ff704a"), 1)
 		button("back", "RESUME", mid - 146, h * .5 - 42, 292, 69, true)
 		button("home", "LEAVE FIGHT", mid - 146, h * .5 + 46, 292, 69)
+		if game.ar:
+			button("arena", "NORMAL VIEW", mid - 146, h * .5 + 134, 292, 60)
 
 
 func results():
@@ -888,7 +965,9 @@ func _draw():
 			live()
 		"result":
 			results()
-	if game.bubble > 0:
+	if game.choosing:
+		view_picker()
+	elif game.bubble > 0:
 		panel(mid - 153, my + 24, 306, 52, DARK, SKY)
 		txt(game.notice, mid, my + 50, 17, WHITE, 1)
 	if game.fade > 0:

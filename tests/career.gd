@@ -58,6 +58,8 @@ func test():
 	game.action("world")
 	game.action("venue/2")
 	game.action("cup")
+	assert(game.choosing != "")
+	game.action("normal")
 	game.action("back")
 	assert(game.paused)
 	game.action("back")
@@ -76,20 +78,28 @@ func test():
 	game.action("world")
 	game.action("venue/2")
 	game.action("cup")
+	assert(game.choosing != "")
+	game.action("normal")
 	assert(game.round_no == 1)
 	game.bout.sim.result = 0
 	game.finish()
 	game.action("again")
+	assert(game.choosing != "")
+	game.action("normal")
 	assert(game.round_no == 2)
 	game.bout.sim.result = 0
 	game.finish()
 	assert(game.cups[2] == 1 and game.runs[2] == 0 and game.payout == 840)
 	game.action("cup")
+	assert(game.choosing != "")
+	game.action("normal")
 	game.bout.sim.result = 1
 	game.finish()
 	assert(game.runs[2] == 0 and game.cups[2] == 1 and game.payout == 65)
 	game.action("home")
 	game.action("fight")
+	assert(game.choosing != "")
+	game.action("normal")
 	var saw_replay = false
 	var salute = false
 	for i in 2000:

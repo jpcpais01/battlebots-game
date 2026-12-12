@@ -50,6 +50,7 @@ var display = []
 var flash_rgb = Vector3.ZERO
 var foley
 var referee
+var tracked_camera = false
 var fine: bool
 
 
@@ -413,10 +414,12 @@ func update(dt):
 		fx[i].visible = exiting <= 0
 		if exiting <= 0:
 			fx[i].render(bots[i], poses[i], dt * (.4 if slow >= 0 else 1.))
-	camera(dt)
-	if history.is_empty():
+	if !tracked_camera:
+		camera(dt)
+	if history.is_empty() and !tracked_camera:
 		referee.introduce(delay, cam)
 	if exiting > 0.:
-		referee.escort(exiting, bots[1 - sim.result], cam)
+		if !tracked_camera:
+			referee.escort(exiting, bots[1 - sim.result], cam)
 		render_time = sim.clock + exiting
 	impacts.render(wear, render_time, cam, sound)

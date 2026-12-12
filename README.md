@@ -2,9 +2,17 @@
 
 [Download BattleBots 0.5.0 for Android](https://raw.githubusercontent.com/jpcpais01/battlebots-game/refs/tags/v0.5.0/BattleBots.apk) · [Release notes](https://github.com/jpcpais01/battlebots-game/releases/tag/v0.5.0)
 
-The local 0.5.6 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
+The local 0.6.0 build targets ARM64 phones running Android 7.0 or later with OpenGL ES 3.
 
-An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the release template and a local test signing identity. It has not been submitted to a store.
+An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
+
+## Local 0.6.0 update — Augmented reality on Android
+
+Quick Fight, cup rounds and rematches offer **Normal** and **Augmented Reality**. Normal requires no camera. On an [ARCore-compatible phone](https://developers.google.com/ar/devices), choose AR, grant camera access and install or update Google Play Services for AR if prompted. Scan a textured, well-lit table or clear level ground. Move sideways slowly, keeping the surface in view. Stay away from traffic and drop-offs.
+
+Select the width of the entire fighting area (45 cm, 90 cm or 3 m). Aim the reticle at the center. Both fighters appear once the tracked horizontal surface has enough room in every direction. Tap **Place & Fight** to lock that location. Move the phone to follow the action. The fight and slow-motion replays use the same anchor. Losing tracking freezes the fight. Point back at the surface to resume, or use **Normal View** to continue the same match. Pause also offers this switch. AR hides the arena and Pip. Coaching, damage, fight physics and rewards stay the same.
+
+ARCore finds upward-facing planes. It cannot certify that an area is empty or safe. Shiny, featureless or dark surfaces can be difficult to scan. The game has no real-object occlusion or collision model. The AR bridge passes camera frames to the GPU and does not record them. Google Play Services for AR is provided by Google under the [Google Privacy Policy](https://policies.google.com/privacy) and [ARCore terms](https://developers.google.com/ar/develop/terms). AR is optional. Other platforms can use Normal View.
 
 ## Local 0.5.6 update
 
@@ -40,7 +48,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The local 0.5.6 package uses Android version code 15 and the same signing certificate as 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The local 0.6.0 package uses Android version code 16 and the same signing certificate as 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -93,17 +101,18 @@ Mixing parts also mixes their movement. The chest sets the shoulder sockets and 
 
 ## Run and export
 
-Open `project.godot` with Godot 4.7.2 and run the main scene. The project has no add-on dependencies. Install the matching export templates for packaging. The Linux executable has the project embedded. For Android, set the Java SDK and Android SDK paths in the Godot editor and configure release signing using Godot's environment variables or local export credentials. Signing secrets are excluded from the project. A different signing identity cannot update the supplied test APK in place.
+Open `project.godot` with Godot 4.7.2 and run the main scene. The Android host in `tools/ar` adds the ARCore 1.58.0 SDK and the BattleAR plugin. Install the matching export templates for packaging. The Linux executable has the project embedded. For Android, set the Java SDK and Android SDK paths in the Godot editor and set ANDROID_HOME and Godot's GODOT_ANDROID_KEYSTORE_RELEASE_PATH, GODOT_ANDROID_KEYSTORE_RELEASE_USER and GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD variables. Use an absolute keystore path, the same password for key and store, JDK 21, Gradle 8.14.3, SDK platform 36, build tools 35.0.0, Python 3 and unzip. Signing secrets are excluded from the project. A different signing identity cannot update the supplied test APK in place.
 
 ```sh
 godot --headless --import
 godot
 mkdir -p build
-godot --headless --export-release Android build/BattleBots.apk
+godot --headless --export-release Android build/template.apk
+tools/ar/package.sh build/template.apk build/BattleBots.apk
 godot --headless --export-release Linux build/BattleBots.x86_64
 ```
 
-The Android preset targets ARM64 with OpenGL ES 3, SDK 36 and a minimum API level of 24. A compatible phone can install the test APK directly. The only requested runtime permission is microphone access. For a future iOS version, export on macOS with matching templates, provide the microphone purpose string, set the bundle identifier and signing team in Xcode and validate device rendering and microphone behavior. No iOS binary is included.
+The Android preset targets ARM64 with OpenGL ES 3, SDK 36 and a minimum API level of 24. A compatible phone can install the test APK directly. The intermediate template alone has no AR bridge. Distribute the final BattleBots.apk. The package script checks the game assets, version, placement bounds, alignment and signature. Update versionCode and versionName in tools/ar/build.gradle alongside export_presets.cfg. Runtime permissions cover microphone coaching and AR camera access. For a future iOS version, export on macOS with matching templates, provide the microphone purpose string, set the bundle identifier and signing team in Xcode and validate device rendering and microphone behavior. No iOS binary is included.
 
 ## Implementation
 
@@ -132,6 +141,7 @@ godot --headless -s tests/bake_occlusion.gd
 Run the development engine for assertions. Use separate save storage for tests that exercise the garage or career.
 
 ```sh
+XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/ar_view.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/factory.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/referee.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/framing.gd
@@ -150,6 +160,8 @@ godot --headless -s tests/voice_test.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/audio_test.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/career.gd
 ```
+
+The AR test uses simulated poses. To check the GLES background orientation, run it without `--headless` at `--resolution 1280x720` with `AR_SHOTS` pointing to an existing temporary directory. On Android check permission denial and retry, initial ARCore installation, plane boundaries, tracking while circling the anchor, focus loss and camera release, replay, Eco, thermal behavior and update installation over the previous version.
 
 The inertia test checks loaded boots, braking, strike commitment and independent openings. The framing test projects visible helmet corners, aperture rims, vane tips and soles through the broadcast camera at 30 and 120 updates per second. The lighting test checks batch capacity and detached limbs. Run it without `--headless` at 960 × 540 or larger to also check the effect of pose shadows on rendered armor and their removal in Eco.
 

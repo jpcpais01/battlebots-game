@@ -23,6 +23,10 @@ textures/vram_compression/import_etc2_astc=true
 [audio]
 driver/enable_input=true
 [shader_globals]
+room_light={
+"type": "vec3",
+"value": Vector3(1, 1, 1)
+}
 economy={
 "type": "bool",
 "value": false
