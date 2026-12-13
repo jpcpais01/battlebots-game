@@ -57,6 +57,13 @@ func check_surf(beach):
 			lo = minf(lo,foam)
 			hi = maxf(hi,foam)
 	assert(lo < .1 and hi > .9)
+	# Keep the boat batched and the underwater hull below the virtual
+	# waterline at the high point of the swell.
+	var mesh = beach.boat.mesh
+	assert(mesh.get_surface_count() == 1)
+	assert(mesh.surface_get_array_index_len(0) <= 2000 * 3)
+	assert(mesh.get_aabb().position.y < -.09)
+	assert(beach.boat.material_override.shader == preload("res://sloop.gdshader"))
 	# Absolute time should give identical motion on either side of a cut.
 	beach.drift(1.34)
 	var pose = beach.boat.transform
@@ -65,6 +72,9 @@ func check_surf(beach):
 	beach.drift(1.34)
 	assert(beach.boat.transform.is_equal_approx(pose))
 	assert(is_equal_approx(beach.coast.get_shader_parameter("sea_time"),1.34))
+	assert(is_equal_approx(beach.boat.material_override.get_shader_parameter("sea_time"),1.34))
+	var water_pose = Vector2(pose.origin.y, beach.boat.rotation.z)
+	assert(beach.coast.get_shader_parameter("vessel_pose").is_equal_approx(water_pose))
 	assert(beach.coast.get_shader_parameter("vessel") == Vector2(pose.origin.x,pose.origin.z))
 	beach.drift(beach.clock)
 
@@ -194,7 +204,7 @@ func test():
 	game.go("home")
 	assert(game.hero.get_parent() == beach.seat and beach.visible)
 	print(
-		"PASS surf texture, boat timing, Full and Eco grove meshes, backdrop save, profile, call, cancel, phone pickup, view choice, skip, four kits and two wrapped Eco hybrids at 30/60/120 Hz"
+		"PASS surf texture, sloop mesh, reflection and timing, Full and Eco grove meshes, backdrop save, profile, call, cancel, phone pickup, view choice, skip, four kits and two wrapped Eco hybrids at 30/60/120 Hz"
 	)
 	game.queue_free()
 	await process_frame

@@ -154,34 +154,6 @@ func furniture():
 	f.finish(seat, material)
 
 
-func sloop():
-	var f = Forge.new()
-	f.shell([[-.05,.42,.056,0],[.08,.607,.152,0],[.143,.67,.16,0]], "f5efe3", 24)
-	f.shell([[.023,.545,.132,0],[.06,.604,.149,0]], "183854", 24)
-	f.box(Vector3(-.12,.167,0), Vector3(.41,.084,.219), "e6dcc8", .022)
-	f.box(Vector3(-.11,.173,0), Vector3(.34,.041,.225), "163049", .009)
-	f.rod(Y*.1,Y*1.72,.013,"574433",6)
-	f.rod(Y*.326,Y*.326-X*.626,.014,WOOD,6)
-	for side in [-1,1]:
-		var high = 1.67 if side < 0 else 1.49
-		f.rod(X*.645*side+Y*.14,Y*high,.004,"cfc6ae",4)
-		# Narrow battens follow the belly of each sail.
-		for j in 11:
-			var u = j/11.
-			var v = (j+1)/11.
-			var a = Y * lerpf(.385,high,u) + X*.03*side
-			var b = Y * lerpf(.385,high,v) + X*.03*side
-			var width = X*(.56*side) + Y*(-.106 if side > 0 else .014)
-			var bulge = width*.48 + Z*.105
-			f.paint("fb652d" if side < 0 and j in [1,2,7] else "fff9ec")
-			f.quad(a,b,b+bulge*(1.-v),a+bulge*(1.-u))
-			f.paint("cb4023" if side < 0 and j in [1,2,7] else "cfdbde")
-			f.quad(a+bulge*(1.-u),b+bulge*(1.-v),b+width*(1.-v),a+width*(1.-u))
-	f.paint("ff7137")
-	f.tri(Y*1.73,Y*1.635,Y*1.69-X*.24)
-	boat = f.finish(self, matte)
-
-
 func shore():
 	var land = MeshInstance3D.new()
 	land.mesh = preload("res://headlands.res")
@@ -215,7 +187,7 @@ func shore():
 	grove.material_override.set_shader_parameter("fibres",preload("res://fibres.png"))
 	grove.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(grove)
-	sloop()
+	boat = preload("res://sloop.gd").new().build(self)
 	f = Forge.new()
 	for i in 6:
 		var p = Vector3(
@@ -238,10 +210,12 @@ func drift(t):
 	# Keep the boat and its projected reflection on the same clock as
 	# the waves, including a return from another screen.
 	coast.set_shader_parameter("sea_time", t)
+	boat.material_override.set_shader_parameter("sea_time", t)
 	var x = -5. + 2. * sin(t * .084)
 	var phase = 1.65 * (11. + .18 * x - 3.1 + .36 * sin(x * 1.1)) + t * 1.84 - 2.45
 	boat.position = Vector3(x, .042 * cos(phase) + .014 * sin(t * 2.7), -11.)
 	coast.set_shader_parameter("vessel", Vector2(boat.position.x, boat.position.z))
 	boat.rotation.z = -.039 * sin(phase) + .012 * sin(t * 2.7)
+	coast.set_shader_parameter("vessel_pose", Vector2(boat.position.y, boat.rotation.z))
 	gulls.position = Vector3(sin(t * .12) * 7., 2.46 + .34 * sin(t * .71), -13.)
 	gulls.rotation.z = .14 * sin(t * .8)

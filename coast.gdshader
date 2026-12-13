@@ -11,6 +11,7 @@ uniform sampler2D fronds : filter_linear,repeat_disable;
 global uniform bool economy;
 uniform float chair_scale=1.;
 uniform vec2 vessel;
+uniform vec2 vessel_pose; // heave and pitch
 varying vec3 ray;
 void vertex(){
 	ray=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz-CAMERA_POSITION_WORLD;
@@ -169,15 +170,25 @@ void fragment(){
 				float sx=hull.x+trail*sky.x;
 				float sy=sky.y*trail;
 				float spread=.036+.026*max(0.,trail);
-				float canvas=1.-smoothstep(.59-spread,.59+spread,abs(sx)+.43*(sy-.31));
-				canvas*=smoothstep(.25,.39,sy);
-				float stripe=1.-smoothstep(.12,.21,abs(sy-.59));
-				vec3 fabric=mix(vec3(.96,.96,.89),vec3(.97,.34,.12),stripe*step(sx,0.));
-				float keel=(1.-smoothstep(.51,.73,abs(sx)))*(1.-smoothstep(.10,.24,sy));
+				// Undo the boat's heave and small pitch before testing the sail plan.
+				sy-=vessel_pose.x;
+				sx+=sy*vessel_pose.y;
+				sy-=sx*vessel_pose.y;
+				float main_height=clamp((sy-.364)/1.345,.0,1.);
+				float luff=.748-.688*clamp((sy-.221)/1.329,.0,1.);
+				float left=.039-(1.-main_height)*(.652+.31*main_height);
+				float right=luff-.598*(1.-clamp((sy-.295)/1.255,.0,1.));
+				float main_edge=max(max(left-sx,sx-.039),max(.38-sy,sy-1.71));
+				float jib_edge=max(max(right-sx,sx-luff),max(.38-.21*sx-sy,sy-1.55));
+				float canvas=1.-smoothstep(-spread,spread,min(main_edge,jib_edge));
+				float stripe=sy-.29*sx;
+				float orange=1.-smoothstep(.125,.125+spread,min(abs(stripe-.78),abs(stripe-1.43)*2.));
+				vec3 fabric=mix(vec3(.979,.966,.9),vec3(1.,.352,.08),orange*step(sx,.039));
+				float keel=(1.-smoothstep(.65,.75,abs(sx)))*(1.-smoothstep(.15,.23,sy));
 				keel*=smoothstep(-.18,-.01,sy);
 				bounce=mix(bounce,fabric,canvas);
-				bounce=mix(bounce,vec3(.06,.14,.18),keel);
-				sea*=.66+.34*smoothstep(.03,.41,length(hull*vec2(.43,1.)));
+				bounce=mix(bounce,mix(vec3(.043,.123,.205),vec3(.82,.83,.77),smoothstep(.11,.15,sy)),keel);
+				sea*=.59+.41*smoothstep(.04,.44,length(hull*vec2(.41,1.)));
 			}
 			float fresnel=1.-clamp(-dot(dir,water_n),0.,1.);
 			fresnel*=fresnel;
@@ -191,6 +202,13 @@ void fragment(){
 			sunpath*=sunpath;
 			sea+=vec3(1.,.87,.59)*(.076*halo+1.14*sunpath*sunpath*smoothstep(.005,.041,-dir.y));
 			sea=mix(sea,vec3(.57,.823,.971),(1.-smoothstep(.0,.035,-dir.y))*.68);
+			// A broken ribbon of reflected light on the displacement ripples.
+			if(abs(hull.x)<1. && abs(hull.y)<.51){
+				float beam=.185*(1.-smoothstep(-.144,.734,hull.x)*.83);
+				float rim=max(abs(hull.x)-.68,abs(hull.y)-beam)+.064*height;
+				float ripple=1.-smoothstep(.002,.042,abs(rim-.036));
+				sea=mix(sea,vec3(.78,.97,1.),ripple*smoothstep(.29,.78,bubbles+.21*fine.b)*.71);
+			}
 			sand=mix(sand,sea,smoothstep(-.035,.52,line));
 			if(edge<5.7){
 				// Lace is carried up the beach with the surge. The aerated

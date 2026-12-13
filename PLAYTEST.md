@@ -1,5 +1,12 @@
 # Playtest record
 
+## 0.23.3 — Under sail
+
+- Compared the original and new sloop from a fixed close camera at 1440 × 674 and checked the home and phone pickup shots at 1920 × 900. The old boat showed a flat bottom above the sea and a crease down both sails. The new hull continues below a moving waterline. The cabin, stern buoy, railings and dark hull are visible against the shallows. The pennant and curved sails flex on the same clock as the swell. The water uses a simplified projection of the hull and sails with heave and pitch.
+- The sloop went from 537 to 1,848 triangles in one surface. The isolated close shot reported three draw calls both times on Mesa llvmpipe. No additional reflection camera, texture assets or per-frame mesh rebuild. This measures draw count only. No phone performance or live AR test.
+- Godot 4.7.2, disposable profiles. Passed the sloop surface and triangle budget, submerged hull, reflection pose, timing and surf checks plus the home, profile, call, cancel, phone pickup, view choice, skip, four kits and two hybrids at 30/60/120 Hz across Full and Eco. The 60-release history passed touch, wheel, scrollbar, modal and Back checks at 960 × 432.
+- Fresh Godot assets on the verified 0.23.2 Android host. APK grew by 4,292 bytes. Verified version code 60, package, ARM64, host and AR bridge contents, assets, alignment, matching certificate and v2/v3 signatures.
+
 ## 0.23.2 — Incoming tide
 
 - Compared the home view, phone pickup and a six-second moving shoreline close-up. The old water had long horizontal streaks and a narrow foam band. Wind ripples now break up the reflected sun and sails. The advancing swell steepens, spills into patches of foam and leaves a wet film. Reduced glare after the first render. Boat and swell use the same clock. Reflections use a projected sail, island map and sky colours, with no second camera.
