@@ -54,7 +54,9 @@ func check_arc(kit, lift, hz):
 func check_bout(glove_clash = false):
 	# Reproduce the interrupted jab directly. Footwork changes can
 	# change which attack the AI chooses in a complete seeded bout.
-	var sim = Bout.new([KITS[0], KITS[1]], 8)
+	# Seed 17 keeps the two timings on the same piston line with
+	# execution variance. Seed 8 now slips the jab through before it.
+	var sim = Bout.new([KITS[0], KITS[1]], 17)
 	for j in 2:
 		var fighter = sim.fighters[j]
 		# At the longer range the gloves meet first. A slightly earlier

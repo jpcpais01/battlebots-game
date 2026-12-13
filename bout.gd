@@ -51,12 +51,16 @@ var grip_span = 0.
 var clearance = 1.598
 # Keep footwork choices independent of the hit/decision RNG.
 var steps = RandomNumberGenerator.new()
+# Independent of decisions and damage. Sample once per intention, never
+# once per frame. A replay or a dry pose query consumes no random draws.
+var execution = RandomNumberGenerator.new()
 
 
 func _init(pair, game_seed):
 	rand.seed = game_seed
 	outcomes.seed = game_seed ^ 0x7d6a53
 	steps.seed = game_seed ^ 0x37a6
+	execution.seed = game_seed ^ 0x7531ca
 	for i in 2:
 		var kit = pair[i]
 		var stats = Spec.stats(kit)
@@ -109,6 +113,15 @@ func _init(pair, game_seed):
 			"connected": false,
 			"strike_stop": 1.,
 			"aim": Vector3.ZERO,
+			"sight": Vector3.ZERO,
+			"bias": Vector3.ZERO,
+			"curve": 1.,
+			"effort": 1.,
+			"cast": 0.,
+			"catch_step": Vector3.ZERO,
+			"load_error": 0.,
+			"mass_offset": Vector3.ZERO,
+			"mass_rate": Vector3.ZERO,
 			"stun": 0.,
 			"down": 0.,
 			"guard": 0.,
@@ -138,7 +151,7 @@ func _init(pair, game_seed):
 			"guard_flex": Vector3.ZERO,
 			"guard_vel": Vector3.ZERO,
 			"guard_side": -1,
-			"stop_plane": Plane(),
+			"follow": {},
 			"stop_time": 0.,
 			"rest": 0.,
 			"fall_side": 0.,
@@ -177,6 +190,7 @@ func _init(pair, game_seed):
 		a.pose = sample(a)
 		a.vol = Rig.shapes(a)
 		a.prev = a.vol
+		a.mass_offset = Rig.mass_offset(a, a.vol)
 
 
 func call_coach(text):
@@ -234,6 +248,7 @@ func transition(a, name1, length):
 	a.connected = false
 	a.strike_stop = 1.
 	a.stop_time = 0.
+	a.follow.clear()
 	a.effect = -1
 	a.grabbed = false
 
@@ -394,6 +409,12 @@ func choose(i, d):
 		pool["Low kick"] *= 1. - .48 * opening
 		if b.last == 0:
 			pool["Low kick"] *= 1.24
+		# Heavy kicks require enough time and support to move the
+		# free boot back under the torso. A probe is easier on a bad base.
+		var footing = 1. - .76 * a.load_error
+		pool["High kick"] *= footing
+		pool["Low kick"] *= sqrt(footing)
+		pool["Jab"] *= 1. + .43 * a.load_error
 		if b.balance < .5:
 			pool["Low kick"] *= 1.65
 		if abs(b.slip) > .3:
@@ -471,16 +492,37 @@ func attack(i, option, head_call = false):
 	if a.is_counter:
 		pace *= .857
 		a.counter = 0.
+	# Execution varies with footing, fatigue and lateral motion. Fast
+	# probes cost less rotation. A loaded swing takes longer to unwind.
+	var lateral = (b.vel - a.vel).dot(Basis(Y, a.yaw).x)
+	var fatigue = 1. - smoothstep(7., 67., a.energy)
+	var strain = clampf((1. - a.balance) + .38 * fatigue + a.load_error * .46, 0., 1.)
+	var effort = execution.randf_range(-1., 1.)
+	a.effort = 1. + .115 * effort - .16 * strain
+	a.curve = execution.randf_range(.85, 1.14) - .08 * strain
+	a.cast = execution.randf_range(-.075, .075) + clampf(lateral * .033, -.074, .074)
+	var spread = .047 + strain * .12 + minf(.079, absf(lateral) * .037) + a.shock * .11
+	a.bias = Basis(Y, a.yaw) * Vector3(
+		execution.randf_range(-spread, spread), execution.randf_range(-spread, spread) * .79,
+		execution.randf_range(-.07, .081) - strain * .072
+	)
+	if option not in GRABS:
+		pace *= 1. + .072 * strain + execution.randf_range(-.055, .061)
 	var entry = m[0] * pace
 	if a.state in PUNCHES and a.connected and a.chain in [1, 2] and option in PUNCHES:
 		# A change of hand uses the outgoing shoulder turn as its load.
 		# Reusing the lead hand still requires a full windup.
 		if (option != "Jab" or a.side > 0) and a.broken[3] < 0 and a.broken[4] < 0:
 			entry *= lerpf(1., .82, a.balance)
-	transition(a, option, entry + (m[1] + m[2]) * pace)
+	var sweep = m[1] * pace
+	var recover = m[2] * pace
+	if option not in GRABS:
+		sweep *= 1. - .47 * (a.effort - 1.)
+		recover *= 1. + .13 * strain + .073 * effort
+	transition(a, option, entry + sweep + recover)
 	a.entry = entry
-	a.exit = m[1] * pace
-	a.recover = m[2] * pace
+	a.exit = sweep
+	a.recover = recover
 	a.side = -a.side if option != "Jab" else -1
 	for slot in [5] if is_kick else [3, 4]:
 		if a.broken[slot] >= 0:
@@ -518,18 +560,28 @@ func attack(i, option, head_call = false):
 		if option == Spec.models[4 + j][a.kit[4 + j]]:
 			a.effect = j * 4 + a.kit[j + 4]
 			a.cool[j] = [7., 6., 8., 5.3][a.kit[2]]
+	a.sight = b.vel
 	a.aim = aim_at(a, b)
 	events.append(["wind", i, option, a.effect])
 
 
-func aim_at(a, b):
+# Track the chosen piece of moving armor, including motion relative to
+# the hips. A planted knee and a swinging knee have different leads.
+func aim_at(a, b, dt = 0.):
 	var idx = [0, 1, 2, 4, 7, 9][a.zone]
-	if a.zone == 5 and b.broken[5] == 0:
-		idx = 18
+	if a.zone == 5:
+		if b.broken[5] == 0 or (b.broken[5] < 0 and b.step == 0):
+			idx = 18
 	var point = b.vol[0][idx]
-	# Lead the target while winding up, then commit to the line of attack.
-	var prediction = [.063, .09, .032, .115][a.kit[0]]
-	return point + b.vel.limit_length(1.8) * prediction
+	if a.state in GRABS:
+		return point + b.vel.limit_length(1.8) * [.063, .09, .032, .115][a.kit[0]]
+	var response = [16., 21., 12., 18.][a.kit[0]]
+	if dt > 0.:
+		var observed = (point - b.prev[0][idx]) / dt
+		var trend = b.vel + (observed - b.vel).limit_length(2.6) * .64
+		a.sight = a.sight.lerp(trend, 1. - exp(-response * dt))
+	var ahead = clampf((a.entry - a.clock) * .49 + a.exit * .59, .06, .204)
+	return point + a.sight.limit_length(2.5) * ahead + a.bias
 
 
 func sample(a, dt = 0.):
@@ -606,11 +658,20 @@ func sample(a, dt = 0.):
 				p.motor = a.motor
 				p.dt = dt
 				p.rate = [31., 36., 28., 30.][a.kit[5 if a.state in KICKS else 4]]
-			p.arc = m[6]
-			p.dip = m[7]
-			if a.state not in KICKS and a.stop_time > 0. and t < a.stop_time + .1:
-				p.stop_plane = a.stop_plane
-				p.stop_weight = 1. - smoothstep(.018, .1, t - a.stop_time)
+			p.arc = m[6] * a.curve
+			p.dip = m[7] * a.curve
+			# One continuous arc from the loaded shoulder or hip, with
+			# transverse momentum past the intended point of contact.
+			p.cast = a.cast
+			if a.state not in PUNCHES and a.state not in ["High kick", "Low kick"]:
+				# Powered guides constrain lateral play, especially on the
+				# initial bypass around the guard.
+				p.cast *= .14
+				p.arc = maxf(m[6], p.arc)
+				p.dip = m[7] * lerpf(1., a.curve, .22)
+			p.hip_turn *= a.effort
+			p.chest_turn *= a.effort
+			if a.state not in KICKS and a.stop_time > 0. and t < a.stop_time + .15:
 				p.tip = 0. if a.broken[4] == int(a.side > 0) else .063 + p.get("ram", 0.)
 			# Leave room for the lead arm to accelerate at short range.
 			if a.state in ["Jab", "Cross", "Lance Strike"]:
@@ -666,7 +727,10 @@ func traction(a, desired: Vector3, busy: bool, dt: float):
 		free_leg = int(a.side > 0)
 	if a.broken[5] >= 0 and free_leg != a.broken[5]:
 		load = 0.
-	var force = (desired - a.vel) * (6. if busy else 10.)
+	# Brake in the direction of the tipping motion. The existing
+	# traction limit still applies while a supporting leg is stretched.
+	var brake = a.catch_step * minf(4.6, a.vel.length() * 3.)
+	var force = (desired - brake - a.vel) * (6. if busy else 10.)
 	var axis = force.normalized()
 	var center = a.pos + a.lean * .38
 	var feet = a.feet
@@ -737,7 +801,7 @@ func motion(i, dt):
 	if !busy:
 		var regen = (4.4 if moving else 14.6) * (1. if a.parts[2] > 0 else .68)
 		a.energy = minf(100., a.energy + dt * regen * (1.25 if a.kit[2] == 1 else 1.))
-		a.balance = minf(1., a.balance + dt * (.174 if moving else .39))
+		a.balance = minf(1., a.balance + dt * (.174 if moving else .39) * (1. - a.load_error))
 		# Read a windup once, with a sensor delay. Committed attacks cannot
 		# be cancelled into a perfect block after the fact.
 		if a.state in ["Step", "Circle", "Angle", "Feint"] and b.strikes > a.seen and MOVES.has(b.state) and d < 2.35:
@@ -760,21 +824,22 @@ func motion(i, dt):
 			# Only ordinary punches can overlap the next preparation.
 			# Kicks keep their full landing and powered hands fully retract.
 			var carry = 0.
+			var returning = moving and a.state not in GRABS and a.state not in KICKS
 			if moving and !a.connected:
 				a.chain = 0
 			elif link and a.state in PUNCHES:
 				carry = Rig.reset_time(a) - a.clock
 			choose(i, d)
 			moving = MOVES.has(a.state)
-			if carry > 0.:
+			if returning:
 				a.blend_from = a.pose
-				a.blend_start = -dt
+				a.blend_start = -dt * .42
 				# Leave the outgoing glove time to fold, even on a late link.
 				a.blend_time = clampf(carry + dt, .108, .14)
 				if moving:
 					var limit = a.entry * Rig.LIFT_START if a.state in KICKS else a.entry
-					a.blend_time = minf(a.blend_time, dt + limit)
-				a.flow = true
+					a.blend_time = minf(a.blend_time, limit - a.blend_start)
+				a.flow = carry > 0.
 	var walk = 0.
 	var circle = 0.
 	var tracking = false
@@ -784,9 +849,10 @@ func motion(i, dt):
 			if a.clock <= a.entry:
 				# Sensors can refine an estimate during preparation. Stop
 				# correcting for last-moment slips as the shoulder fires.
-				var track = 1. - smoothstep(.47, .94, a.clock / a.entry)
-				var aim = aim_at(a, b)
-				a.aim += (aim - a.aim).limit_length(dt * 4.8) * track
+				var track = 1. - smoothstep(.54, 1., a.clock / a.entry)
+				var aim = aim_at(a, b, dt)
+				var turn_in = 1. - exp(-dt * (14. + 12. * a.balance))
+				a.aim += ((aim - a.aim) * turn_in).limit_length(dt * 5.2) * track
 				var reach = m[4] * a.height
 				if a.state == "Rocket Knee":
 					reach -= .41
@@ -867,7 +933,8 @@ func motion(i, dt):
 	if moving and !busy and a.clock >= a.entry and a.clock < a.entry + a.exit and !a.connected:
 		if a.stroke == Vector3.ZERO:
 			a.launch = Basis(Y, a.yaw).z
-			a.stroke = (a.aim - a.pos) / a.height + a.launch * .105
+			var reach = .118 + .104 * (a.effort - 1.)
+			a.stroke = (a.aim - a.pos) / a.height + a.launch * reach
 		# A lunge pushes along the planted line even if the opponent
 		# circles away. Retain the transverse momentum of the approach.
 		desired = a.launch * desired.length() + a.vel.slide(a.launch) * .78
@@ -991,40 +1058,98 @@ func collision(i, dt):
 	return Rig.contact(a, b, indices, dt, start, finish, a.state in GRABS)
 
 
-func stop_strike(a, b, hit, dt, clash = false):
+func stop_strike(a, b, hit, dt, clash = false, block = false):
 	# The sweep locates contact inside the fixed tick. Re-sample at that
 	# extension before recording damage, live display and replay.
 	var when = a.clock - dt * (1. - hit[6])
 	a.strike_stop = clampf((when - a.entry) / a.exit, 0., 1.)
+	# A braced surface returns momentum. A yielding or glancing contact
+	# leaves time for the distal link and torso to finish their arcs.
+	var k = hit[5]
+	var j = hit[4]
+	var incoming = (a.vol[0][k] - a.prev[0][k]) / dt
+	var relative = incoming - (b.vol[0][j] - b.prev[0][j]) / dt
+	var shear = relative.slide(hit[2]).length() / maxf(.01, relative.length())
+	var give = clampf((a.mass / b.mass) * (.79 + .32 * shear) * (.72 + .28 * a.balance), .46, 1.18)
+	if block or clash:
+		give *= .26 if block else .12
+	var span = minf(.09, a.exit * .40) * give
+	# Reserve time to gather the leg or fold the arm after a late contact.
+	var reset = a.clock + span + (.29 if a.state in KICKS else .191)
+	a.duration = maxf(a.duration, reset / Rig.CHAIN_AT)
+	a.stop_time = a.clock
+	a.follow = {"source": k, "normal": hit[2], "span": span,
+		"carry": minf(1. - a.strike_stop, span / a.exit * (.34 + .16 * shear))}
 	if a.state in INSIDE:
-		# Stop the driving linkage at time of impact. There is no extended
-		# fist motor to solve, and the feet remain on this tick's anchors.
 		a.pose = sample(a)
 		a.vol = Rig.shapes(a)
 		return
 	if a.state not in KICKS:
 		var inv = Basis(Y, -a.yaw)
-		var j = hit[4]
 		var radii = b.vol[1][j] + a.vol[1][hit[5]]
 		var center = b.vol[0][j] - hit[2] * radii
 		if clash:
 			# Both active surfaces stop at the same swept point.
 			center = hit[1] - hit[2] * a.vol[1][hit[5]]
-		a.stop_plane = Plane(inv * hit[2], inv * (center - a.pos) / a.height)
-		a.stop_time = a.clock
 		a.motor.contact = inv * (center - a.pos) / a.height
 	elif !a.motor.is_empty():
 		# Back the striking foot up to its actual swept contact. A knee
 		# strike is driven by the thigh and does not use this motor.
-		var k = hit[5]
 		var correction = a.prev[0][k].lerp(a.vol[0][k], hit[6]) - a.vol[0][k]
 		a.motor.contact = a.motor.pos + Basis(Y, -a.yaw) * correction / a.height
-		a.stop_time = a.clock
 	a.pose = sample(a)
 	if a.motor.has("contact"):
 		var normal = Basis(Y, -a.yaw) * hit[2]
-		a.motor.velocity = a.motor.velocity.slide(normal) * .32
+		var inward = maxf(0., a.motor.velocity.dot(normal))
+		var rebound = -.21 if clash or block else .29 * give
+		a.motor.velocity = a.motor.velocity.slide(normal) * .71 + normal * inward * rebound
 		a.motor.erase("contact")
+	a.vol = Rig.shapes(a)
+
+
+# Non-scoring continuation. Both rigs have advanced before this pass,
+# so a retreat frees the strike and a deflected glove can slide around
+# the armor. No attraction to a surface that has moved out of the way.
+func separate_links(a, b):
+	if a.follow.is_empty() or !a.connected or a.motor.is_empty():
+		return
+	var age = a.clock - a.stop_time
+	if age <= 0. or age >= .145:
+		return
+	var k = a.follow.source
+	var radius = a.vol[1][k]
+	if radius <= 0.:
+		return
+	# A brushed glove can uncover the helmet or chest in the next
+	# tick. Test nearby plates too, but never award a second hit.
+	var center = a.vol[0][k]
+	var normal = Vector3.ZERO
+	var depth = .004
+	for j in b.vol[1].size():
+		var extent = b.vol[1][j]
+		if extent <= 0.:
+			continue
+		var delta = b.vol[0][j] - center
+		var limit = extent + radius - depth
+		if delta.length_squared() >= limit * limit or limit <= 0.:
+			continue
+		var axis = delta.normalized()
+		if axis.dot(a.follow.normal) < .12:
+			continue
+		depth = extent + radius - delta.length()
+		normal = axis
+	if normal == Vector3.ZERO:
+		return
+	var inv = Basis(Y, -a.yaw)
+	var axis = inv * normal
+	var amount = minf(.105, depth) * (1. - smoothstep(.098, .145, age))
+	var origin = a.motor.pos
+	if a.state not in KICKS:
+		origin = inv * (a.vol[0][k] - a.pos) / a.height
+	a.motor.contact = origin - axis * (amount / a.height)
+	a.motor.velocity -= axis * maxf(0., a.motor.velocity.dot(axis))
+	a.pose = sample(a)
+	a.motor.erase("contact")
 	a.vol = Rig.shapes(a)
 
 
@@ -1147,7 +1272,7 @@ func impact(i, hit, dt, clash = false):
 	var block = !clash and !grab and guard_link and in_front and brace > .37
 	a.connected = true
 	if !grab:
-		stop_strike(a, b, hit, dt, clash)
+		stop_strike(a, b, hit, dt, clash, block)
 	# Normal impulse of two masses with small restitution. Support, arm
 	# leverage and the active assembly determine effective striking mass.
 	var drive = strike_mass(a, hit[5])
@@ -1190,6 +1315,14 @@ func impact(i, hit, dt, clash = false):
 		b.guard_vel += (n + push * .58).normalized() * minf(7.8, impulse * .045)
 	if zone in [3, 4] and !block:
 		damage *= .775
+		# A loose arm gives at the hinge before the chassis takes the load.
+		if guard_link and !clash and b.state not in MOVES:
+			var arm_side = b.vol[3][hit[4]]
+			if arm_side != b.guard_side:
+				b.guard_flex = Vector3.ZERO
+				b.guard_vel = Vector3.ZERO
+			b.guard_side = arm_side
+			b.guard_vel += n * minf(7.4, impulse * .047)
 	var side = maxi(0, b.vol[3][hit[4]])
 	var wear = 1. - Integrity.condition(b, zone, side)
 	if wear >= 1.:
@@ -1233,7 +1366,7 @@ func impact(i, hit, dt, clash = false):
 		a.range_bias = lerpf(a.range_bias, room, .66)
 		if a.chain in [1, 2]:
 			var contact = a.entry + a.exit * a.strike_stop
-			var fraction = .73 - .13 * a.balance + .08 * (1. - a.energy / 100.)
+			var fraction = .73 - .13 * a.balance + .08 * (1. - a.energy / 100.) + .06 * a.load_error
 			a.link_at = lerpf(contact, Rig.reset_time(a), fraction)
 	# Resolve a single graded reaction using the actual swept contact. A
 	# successful grip, intercepted blow or clash cannot score a knockout.
@@ -1340,6 +1473,9 @@ func tick(dt):
 		a.vol = Rig.shapes(a)
 	if result != -1:
 		return
+	for i in 2:
+		if !fighters[i].follow.is_empty():
+			separate_links(fighters[i], fighters[1-i])
 	if grip >= 0:
 		resolve_grip(dt)
 	else:
@@ -1388,6 +1524,15 @@ func resolve_strikes(dt):
 		if past < 0. or past >= dt:
 			continue
 		var gap = a.pos.distance_to(b.pos)
+		if a.state not in GRABS:
+			# No opponent impulse to check this swing. Carry the remaining
+			# angular momentum into the loaded boot and open the free arm.
+			var arc = MOVES[a.state][6] * a.curve
+			var leverage = clampf(a.load_error + .57 * arc, .0, 1.)
+			var overrun = leverage * a.effort * (.64 if a.state == "Jab" else 1.)
+			a.turn_rate -= a.side * overrun * 1.74
+			a.unsteady = maxf(a.unsteady, .87 * overrun)
+			a.balance = maxf(0., a.balance - .185 * overrun)
 		if a.state in PUNCHES and gap > arm_range(a, 1.81):
 			a.range_bias = lerpf(a.range_bias, -.17, .72)
 		if b.down == 0. and gap < 2.42:

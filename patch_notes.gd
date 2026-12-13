@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.12.0", "Follow-through", "Bots read movement as they wind up. Slip late and a punch can sail past. Clean hits carry through, while a braced guard absorbs more of the drive. Watch how a bot swings its arm and steps out to catch its weight after missing a kick."],
 	["0.11.1", "Sunset over Pearl Bay", "The Skin Shop has a warmer view over the bay. Look for the sloping glass spire, the twisting tower above the air taxi pad and the last sunlight on the water."],
 	["0.11.0", "Inside fighting", "Watch for a quick fake followed by a step to the side. Bots can drive a shoulder through a guard, turn a short elbow across an opening or risk a head ram. A damaged helmet makes the ram less likely. All eight powered specials are still available."],
 	["0.10.0", "Pearl Bay", "The Skin Shop overlooks a new waterfront with air taxis and a working landing pad. All 20 finishes have new materials, names and helmet fittings. Your collection and equipped finish carry over. Updated factory armor, menus, capsule reveal and ringside displays."],

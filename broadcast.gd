@@ -114,8 +114,9 @@ func react(event):
 		cheer = 1.
 	shake = minf(.054, damage * .0028)
 	last_impact = sim.clock
-	if damage >= 10:
-		hit_pause = .063 if large else .039
+	# Only the heaviest contacts get a brief dip in playback speed.
+	if large:
+		hit_pause = .016 + .022 * smoothstep(13., 26., damage)
 	banner = .69
 	caption = event[2]
 	var remaining = event[14] if event.size() > 14 else a.parts[zone]
@@ -503,7 +504,7 @@ func update(dt):
 	else:
 		var hold = minf(hit_pause, dt)
 		hit_pause -= hold
-		accumulator += dt - hold * .8
+		accumulator += dt - hold * .46
 		replay_cooldown -= dt
 		while accumulator >= 1. / 60:
 			accumulator -= 1. / 60
