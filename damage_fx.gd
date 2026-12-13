@@ -8,7 +8,7 @@ var vapor
 var hot = 0
 var cool = 0
 var prev = -1.
-var clouds = []
+var mist_count = 0
 var rand = RandomNumberGenerator.new()
 var view
 var eco = false
@@ -51,12 +51,12 @@ func draw_flare(p, basis, color, star = false):
 	hot += 1
 
 
-func draw_soft(p, basis, color, kind, seed1):
+func draw_soft(p, basis, color, kind, seed1, age = 0.):
 	if cool >= vapor.instance_count:
 		return
 	vapor.set_instance_transform(cool, Transform3D(basis, p))
 	vapor.set_instance_color(cool, color)
-	vapor.set_instance_custom_data(cool, Color(float(kind) * .5, fposmod(seed1, 1.), fposmod(seed1 * 3.1, 1.)))
+	vapor.set_instance_custom_data(cool, Color(float(kind) * .5, fposmod(seed1, 1.), fposmod(seed1 * 3.1, 1.), age))
 	cool += 1
 
 
@@ -68,86 +68,120 @@ func ribbon(velocity, w, h):
 
 
 func prepare(e, index):
-	# Store initial conditions once, then evaluate the ballistic arc at the
-	# displayed simulation time. Slow motion shows the same spark paths.
+	# A shower starts at the contact patch. The wide spray carries the
+	# sliding velocity, with a second, slower release from the torn edge.
 	rand.seed = 8821 + index * 487
 	e.spray = []
+	e.airborne = 0.
+	e.oil = []
 	var force = e.force
-	for j in int(4 + force * 24 + int(e.broken) * 13):
-		var dir = Vector3(rand.randf_range(-1., 1.), rand.randf_range(-.74, 1.), rand.randf_range(-1., 1.))
-		# Eject chips out of the plate, carrying some of the tangential
-		# motion of a sliding blow. Fine hot particles travel further.
-		dir = dir.slide(e.normal) + e.normal * rand.randf_range(.12, .95)
-		var velocity = dir.normalized() * rand.randf_range(1.7, 4.9) * (.58 + force * .88)
-		velocity += e.skid * rand.randf_range(.13, .52)
+	var up = Y if absf(e.normal.y) < .94 else Z
+	var u = up.cross(e.normal).normalized()
+	var v = e.normal.cross(u)
+	for j in int(6 + force * 36 + int(e.broken) * 12):
+		var angle = rand.randf_range(0., TAU)
+		var radial = u * cos(angle) + v * sin(angle)
+		var carry = rand.randf_range(.15, .55)
+		var lift = rand.randf_range(.08, .96) * (1. - .61 * e.shear)
+		var dir = (radial + e.normal * lift).normalized()
+		var velocity = dir * rand.randf_range(1.63, 5.85) * (.54 + force * .89)
+		velocity += e.skid * carry + Y * .39
 		var kind = EMBER
-		var width = rand.randf_range(.008, .021)
-		if j % 7 == 1 and e.grade > .51 and e.zone in [1, 2, 3, 5]:
+		var width = rand.randf_range(.011, .026)
+		if j % 9 == 1 and e.grade > .51 and e.zone in [1, 2, 3, 5]:
 			kind = OIL
 			velocity *= .37
 			width *= 1.38
-		elif j % 5 == 2 and force > .28:
+		elif j % 7 == 2 and force > .28:
 			kind = CHIP
-			velocity *= .6
-			width = rand.randf_range(.022, .059) * (.52 + force * .5)
-		var floor_t = (
-			(velocity.y + sqrt(velocity.y * velocity.y + 19.62 * maxf(0., e.contact.y - .018))) / 9.81
-		)
-		var life = rand.randf_range(.16, .51) if kind == EMBER else floor_t + .54
-		e.spray.append([velocity, life, width, kind, floor_t])
+			velocity *= .56
+			width = rand.randf_range(.027, .067) * (.52 + force * .5)
+		var delay = 0. if j % 3 != 0 else rand.randf_range(.016, .096)
+		var start = e.contact + e.normal * .011 + radial * e.radius * rand.randf_range(.04, .31)
+		start.y = maxf(.019, start.y)
+		var floor_t = (velocity.y + sqrt(velocity.y * velocity.y + 19.62 * (start.y - .018))) / 9.81
+		var life = rand.randf_range(.18, .64) * (.76 + force * .39) if kind == EMBER else floor_t + .54
+		if kind == OIL:
+			e.oil.append(j)
+		else:
+			e.airborne = maxf(e.airborne, delay + life)
+		e.spray.append([velocity, life, width, kind, floor_t, start, delay])
 	e.chip_color = Color(e.source.paint)
 
 
 func impact(e, age):
-	var flash = 1. - smoothstep(.0, .098, age)
+	var flash = 1. - smoothstep(.0, .108, age)
 	if flash > .01:
-		var s = (.21 + .46 * e.force) * flash
+		var s = (.24 + .52 * e.force) * flash
 		var tint = Color(.24, .69, 1., flash) if e.charged else Color(1., .51, .127, flash)
 		draw_flare(e.contact, view.scaled_local(Vector3(s, s, 1)), tint, true)
-	for i in range(0, e.spray.size(), 2 if eco else 1):
+	if e.force > .39 and age < .48:
+		# A short puff of powdered coating, distinct from a steam leak.
+		var cloud = e.contact + (e.normal + e.skid * .19) * age * .62 + Y * age * .45
+		var size = e.radius + age * .89
+		var alpha = e.force * .54 * (1. - smoothstep(.04, .48, age))
+		draw_soft(cloud, view.scaled_local(Vector3(size, size, 1.)), Color(.57, .51, .46, alpha), MIST, e.when, age)
+	# After the final hot particle expires, visit only the oil spots.
+	var settled = age > e.airborne
+	var count = e.oil.size() if settled else e.spray.size()
+	for index in range(0, count, 2 if eco and !settled else 1):
+		var i = e.oil[index] if settled else index
+		if settled and eco and i % 2:
+			continue
 		var particle = e.spray[i]
 		var v = particle[0]
 		var span = particle[1]
 		var width = particle[2]
 		var kind = particle[3]
 		var floor_t = particle[4]
-		if age > span and kind != OIL:
+		var elapsed = age - particle[6]
+		if elapsed < 0. or (elapsed > span and kind != OIL):
 			continue
-		var a = minf(age, floor_t)
-		var center = e.contact + v * a - Y * 4.905 * a * a
+		var a = minf(elapsed, floor_t)
+		var center = particle[5] + v * a - Y * 4.905 * a * a
 		var speed = v - Y * 9.81 * a
 		if kind == OIL:
-			if age >= floor_t:
-				var size = width * 5.3 * (.46 + .54 * smoothstep(0., .32, age - floor_t))
+			if elapsed >= floor_t:
+				var size = width * 5.3 * (.46 + .54 * smoothstep(0., .32, elapsed - floor_t))
 				var alpha = .86 * (1. - smoothstep(2.3, 4., age))
 				draw_soft(center, Basis(Vector3.RIGHT * size, Z * size * .73, Y), Color(0, 0, 0, alpha), OIL, i * .683)
 			else:
 				draw_soft(center, ribbon(speed, width, width * 1.87), Color.WHITE, OIL, i * .217)
 			continue
-		if age > floor_t:
-			var b = age - floor_t
+		if elapsed > floor_t:
+			a = elapsed - floor_t
 			speed = Vector3(speed.x * .48, -speed.y * .31, speed.z * .48)
-			center += speed * b - Y * 4.905 * b * b
-			speed -= Y * 9.81 * b
+			center += speed * a - Y * 4.905 * a * a
+			speed -= Y * 9.81 * a
 			if center.y < .014:
 				continue
 		if kind == CHIP:
-			var angle = i * 1.78 + age * (17. + i * .63)
+			var angle = i * 1.78 + elapsed * (17. + i * .63)
 			var tilt = cos(angle * 1.71)
 			var size = Vector3(width, width * (.16 + absf(tilt) * .62), 1.)
 			var col = e.chip_color if tilt > 0 else Color(.54, .62, .72)
 			col = col.darkened((1. - absf(tilt)) * .69)
 			draw_soft(center, (view * Basis(Z, angle)).scaled_local(size), col, CHIP, i * .47)
 			continue
-		var fade = maxf(.0, 1. - age / span)
-		var length1 = .016 + speed.length() * .038 * fade
-		var col = Color(1., .16 + .63 * fade * fade, .025 + .31 * fade * fade, minf(1., fade * 2.))
+		# Integrate the trail backwards to its last position. Truncate it at
+		# the instant of release and on the rebound so it never stabs through
+		# the shell or the mat. Project onto the sensor to avoid long streaks
+		# when looking straight down the spray.
+		var fade = 1. - elapsed / span
+		var exposure = minf(a, .013 + .031 * fade)
+		var trail = (speed + Y * 4.905 * exposure) * exposure
+		var length1 = .021 + trail.slide(view.z).length()
+		var col = Color(1., .12 + .72 * fade * fade, .017 + .32 * fade * fade, minf(1., fade * 2.4))
 		if e.charged:
 			col = Color(.18, .46 + .39 * fade, 1., col.a)
-		draw_flare(center, ribbon(speed, width * (.38 + .67 * fade), length1), col)
+		var mid = center - trail * .5
+		draw_flare(mid, ribbon(speed, width * (.43 + .68 * fade), length1), col)
 		if !eco and i % 3 == 0:
-			col.a *= .32
-			draw_flare(center, ribbon(speed, width * 3.4, length1 * 1.37), col)
+			col.a *= .38
+			draw_flare(mid, ribbon(speed, width * 3.8, length1 * 1.32), col)
+		if !eco and i % 4 == 1 and fade > .36:
+			var size = width * 1.86
+			draw_flare(center, view.scaled_local(Vector3(size, size, 1.)), Color(1., .88, .61, fade))
 
 
 func arc(tip, ends, age, pressure):
@@ -175,47 +209,82 @@ func arc(tip, ends, age, pressure):
 	draw_flare(a, view.scaled_local(Vector3(.174, .174, 1.)), col, true)
 
 
+# Sample a moving nozzle at fixed emission times. A puff keeps its release
+# pose while the damaged arm moves away. Store only those poses, so rewinding
+# also restores a plume in mid-flight with no live particle simulation.
+func plume(e, tip, cycle, burst, active, strength):
+	var step = .052
+	var lifetime = .97
+	var limit = 14 if eco else 32
+	if cycle > active + lifetime or mist_count >= limit:
+		return
+	if !e.has("jets"):
+		e.jets = {}
+	var p = tip * Vector3(.36, -.05, .39)
+	var axis = tip.basis.z.normalized()
+	if cycle < active:
+		var pressure = strength * (1. - smoothstep(.0, active, cycle))
+		var length1 = .17 + .37 * pressure
+		var jet = p + axis * (length1 * .37)
+		draw_soft(jet, ribbon(axis, .072, length1), Color(.83, .95, 1., pressure), MIST, e.when, cycle)
+		mist_count += 1
+	for j in range(floori(minf(cycle, active) / step), -1, -1):
+		if eco and j % 2:
+			continue
+		var age = cycle - step * j
+		if age >= lifetime or mist_count >= limit:
+			break
+		var slot = burst * 32 + j
+		var phase = fposmod(e.when * 23. + slot * 2.4, TAU)
+		var pressure = strength * (1. - smoothstep(.0, active, step * j))
+		if !e.jets.has(slot):
+			var spread = tip.basis.x.normalized() * sin(phase) + tip.basis.y.normalized() * cos(phase)
+			e.jets[slot] = [p, axis * (1.53 + pressure * 3.42) + spread * .63]
+		var launch = e.jets[slot]
+		var drift = Vector3(sin(phase) * .17, .39 + age * .54, cos(phase) * .17)
+		var center = launch[0] + launch[1] * (1. - exp(-5.4 * age)) * .185 + drift * age
+		var width = .104 + age * (.89 + .12 * sin(phase))
+		# A pipe can point at the floor during a fall. The gas rolls along
+		# the mat, then rises as the jet slows.
+		center.y = maxf(center.y, width * .28)
+		var alpha = pressure * (1. - smoothstep(.03, lifetime, age))
+		var basis = view * Basis(Z, phase + age * (1.43 if j % 2 else -1.13))
+		draw_soft(center, basis.scaled_local(Vector3(width, width * 1.21, 1.)),
+			Color(.79, .891, .97, alpha), MIST, phase, age)
+		mist_count += 1
+
+
 func vent(e, t, dt, sound, cam):
-	if !e.tear or !e.tear.is_visible_in_tree():
+	if !e.tear.is_visible_in_tree():
 		return
 	var age = t - e.when
-	var length = 1.61 if e.broken else 2.43
-	var cycle = fmod(age, length)
-	var active = .53 if e.broken else .33
-	if cycle > active or age > 9.:
-		return
+	var length1 = 1.81 if e.broken else 2.51
+	var burst = floori(age / length1)
+	var cycle = fmod(age, length1)
+	var active = .74 if e.broken else .48
+	var strength = (.63 + .37 * e.grade) * (1. - smoothstep(0., 9., burst * length1))
 	var tip = e.tear.global_transform
-	var axis = tip.basis.z.normalized()
-	var p = tip * Vector3(0, 0, .48)
-	var electric = e.zone in [0, 2, 4] or e.charged
-	var pressure = (1. - cycle / active) * (.72 + .28 * e.grade) * (1. - smoothstep(0., 9., age))
 	if cycle <= dt + .001 and t > hiss_at:
-		var pan = view.x.dot(p - cam.global_position)
+		var pan = view.x.dot(tip.origin - cam.global_position)
 		var pitch = (.97 + e.grade * .17) * (.69 if sound.replay else 1.)
 		sound.play(
-			sound.variant("snap" if electric else "vent", 3), -16. if electric else -14., pitch, pan, 0
+			sound.variant("snap" if e.electric else "vent", 3), -16. if e.electric else -14., pitch, pan, 0
 		)
 		hiss_at = t + .41
-	if electric:
-		arc(tip, e.tear.get_meta("ends"), cycle, pressure)
-	else:
-		var velocity = axis * pressure * 3.9 + Y * .51
-		draw_soft(p + axis * .067, ribbon(axis, .052, .219), Color(.8, .937, 1., pressure * .91), MIST, age)
-		if clouds.size() < (10 if eco else 23) and t >= e.get("next_puff", 0.):
-			clouds.append([p, velocity, t, pressure, fmod(e.when * 23. + floor(cycle * 22.) * 2.4, TAU)])
-			e.next_puff = t + (.089 if eco else .047)
+	if e.electric and cycle < active:
+		arc(tip, e.tear.get_meta("ends"), cycle, strength * (1. - cycle / active))
+	if !e.electric or e.broken:
+		plume(e, tip, cycle, burst, active, strength * (.69 if e.electric else 1.))
 
 
 func render(journal, t, cam, sound):
 	view = cam.global_basis
 	hot = 0
 	cool = 0
+	mist_count = 0
 	var dt = t - prev
 	if dt < 0. or dt > .25:
-		clouds.clear()
 		hiss_at = t
-		for e in journal.events:
-			e.next_puff = t
 		dt = 0.
 	prev = t
 	for j in range(journal.cursor - 1, -1, -1):
@@ -231,24 +300,5 @@ func render(journal, t, cam, sound):
 		if !e.has("spray"):
 			prepare(e, j)
 		impact(e, age)
-	for i in range(clouds.size() - 1, -1, -1):
-		var cloud = clouds[i]
-		var age = t - cloud[2]
-		if age > .66:
-			clouds.remove_at(i)
-			continue
-		var phase = cloud[4]
-		var drift = Vector3(sin(phase) * .24, .54 + age * .53, cos(phase) * .24)
-		var p = cloud[0] + cloud[1] * (1. - exp(-5.3 * age)) * .196 + drift * age
-		var amount = (1. - age / .66) * cloud[3]
-		var width = .094 + age * .93
-		var basis = view * Basis(Z, phase + .87 * age)
-		draw_soft(
-			p,
-			basis.scaled_local(Vector3(width, width * 1.2, 1.)),
-			Color(.77, .892, .991, amount * .81),
-			MIST,
-			phase + age * .29
-		)
 	sparks.visible_instance_count = hot
 	vapor.visible_instance_count = cool

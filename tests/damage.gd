@@ -87,6 +87,56 @@ func walk_over(arm, side):
 	assert(body.samples.size() <= body.HISTORY)
 
 
+func check_impacts(e):
+	var fx = b.impacts
+	assert(!e.electric and e.jets.has(0))
+	assert(e.radius > e.previous.radius)
+	assert(e.material.get_shader_parameter("axis_grade").w > .93)
+	assert(e.tear.mesh.get_surface_count() == 1)
+	assert(e.tear.get_aabb().size.z > 1.)
+	var delay = 0.
+	var kinds = {}
+	for particle in e.spray:
+		var velocity = particle[0]
+		var floor_t = particle[4]
+		var origin = particle[5]
+		var bottom = origin.y + (velocity.y - 4.905 * floor_t) * floor_t
+		assert(absf(bottom - .018) < .001)
+		assert(origin.distance_to(e.contact) < e.radius * .46)
+		kinds[particle[3]] = true
+		delay = maxf(delay, particle[6])
+	assert(delay > .025 and kinds.has(fx.CHIP) and kinds.has(fx.OIL) and kinds.has(fx.EMBER))
+
+	var start = bot.position
+	var economy = fx.eco
+	var first = e.jets[0][0]
+	bot.position += Vector3(.26, 0, 0)
+	fx.eco = false
+	fx.render(b.wear, .49, game.cam, game.audio)
+	assert(e.jets[0][0] == first)
+	assert(e.jets[2][0].is_equal_approx(first + Vector3(.26, 0, 0)))
+	var full = Vector3i(fx.hot, fx.cool, fx.mist_count)
+	assert(full.z > 3 and full.x > 20)
+	var release = e.jets.duplicate(true)
+	fx.eco = true
+	fx.render(b.wear, .49, game.cam, game.audio)
+	assert(fx.hot < full.x and fx.cool < full.y and fx.mist_count < full.z)
+	fx.eco = false
+	bot.position = start
+	b.wear.seek(.16)
+	fx.render(b.wear, .16, game.cam, game.audio)
+	assert(!e.tear.visible and fx.mist_count == 0)
+	b.wear.seek(.49)
+	fx.render(b.wear, .49, game.cam, game.audio)
+	assert(release == e.jets and full == Vector3i(fx.hot, fx.cool, fx.mist_count))
+	# The jet has shut off, but released steam is still expanding.
+	fx.render(b.wear, 1.17, game.cam, game.audio)
+	assert(fx.mist_count > 0)
+	fx.render(b.wear, 2.2, game.cam, game.audio)
+	assert(fx.mist_count == 0 and fx.hot == 0 and fx.cool == e.oil.size())
+	fx.eco = economy
+
+
 func run():
 	check_floor()
 	game.set_process(false)
@@ -118,6 +168,7 @@ func run():
 		assert(second.material.get_shader_parameter("prior_dent").w > 0.)
 		assert(b.impacts.hot > 0 and b.impacts.cool > 0)
 		assert(second.tear.get_meta("ends").size() == 2)
+		check_impacts(second)
 		# Start the next hit while the display is interpolating behind it.
 		b.apply(early, .1)
 		var scrape = hit(15, 11., .34, Vector3(-1, 8, 3), 1.)
@@ -125,6 +176,7 @@ func run():
 		assert(scrape.material.get_shader_parameter("shear").w > .65)
 		assert(scrape.material.get_shader_parameter("deep_dent") == first.material.get_shader_parameter("dent"))
 		assert(scrape.force < second.force)
+		assert(scrape.material.get_shader_parameter("axis_grade").w < .6)
 		var broken = hit(13, -1., .51)
 		assert(broken.tear.get_meta("ends").size() == 4)
 		var late = b.sim.frame()
@@ -170,6 +222,7 @@ func run():
 		for index in [0, 1, 2, 7, 9]:
 			var e = hit(index, 0., b.sim.clock + .01)
 			assert(e.broken and e.tear.is_visible_in_tree())
+			assert(e.electric == (e.zone in [0, 2, 4]))
 			if index == 9:
 				var leg = b.wear.debris.back()
 				assert(leg.node.get_child_count() == 3 and e.tear.get_parent() == bot.hips)
@@ -184,5 +237,5 @@ func run():
 		assert(b.impacts.hot == 0 and b.impacts.cool == 0)
 		assert(b.wear.cursor == 9)
 		await process_frame
-	print("PASS grounded arm contacts, damage tracking, all six slots on four kits, replay rewind, bounded sparks, steam and debris")
+	print("PASS grounded arm contacts, damage tracking, all six slots on four kits, replay rewind, bounded sparks, moving jets, Eco, oil and debris")
 	quit()

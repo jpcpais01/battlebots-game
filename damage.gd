@@ -88,13 +88,49 @@ func grain(axis, drag):
 	return tangent.normalized()
 
 
+# Use the fracture's own coordinates. The cylinder of a severed pivot is
+# still attached to the frame, complete with the broken pin and fasteners.
+func sheared_joint(f, fine):
+	f.rod(-Z * .83, Z * .085, .94, "26313b", 9)
+	f.rod(Z * .085, Z * .21, .79, "81919f", 9)
+	f.rod(Z * .21, Z * .23, .66, "090d15", 9)
+	f.rod(Z * .23, Z * .31, .49, "956037", 9)
+	f.rod(Z * .31, Z * .32, .39, "080c12", 8)
+	var end = Vector3(.28, -.16, .91)
+	f.rod(Z * .27, end, .204, "a4b7c8", 7)
+	f.rod(end, end + Z * .03, .154, "403c39", 6)
+	for i in 4:
+		var root = Vector3(.84, 0, .04).rotated(Z, TAU * (i + .5) / 4.)
+		f.rod(root, root + Z * .17, .116, "403c39", 6)
+		if fine:
+			f.rod(root + Z * .17, root + Z * .19, .069, "d8e6e9", 5)
+
+
+# An opened plate exposes either the copper windings of a power module
+# or a hydraulic ram. Fit the mechanism below the curled sheet edges.
+func internals(f, electric, fine):
+	var a = Vector3(-.72, .12, -.16)
+	var b = Vector3(.75, -.08, .11)
+	f.rod(a, b, .114, "101927" if electric else "d8e6e9", 6)
+	for i in 2:
+		var k = i * .73
+		f.rod(a.lerp(b, k), a.lerp(b, k + .27), .186, "26313b", 6)
+		f.rod(a.lerp(b, k + .1), a.lerp(b, k + .18), .197, "9caebb", 6)
+	if electric:
+		for i in 5 if fine else 3:
+			var k = .29 + (.09 if fine else .15) * i
+			f.rod(a.lerp(b, k), a.lerp(b, k + (.06 if fine else .11)), .142, "c47740", 5)
+	else:
+		f.rod(a.lerp(b, .26), a.lerp(b, .36), .163, "956037", 6)
+
+
 # A split has two opposing lips anchored under the skin. Their folds expose
 # a bright cut edge, the dark inner liner and a loom crossing the opening.
-func torn_edge(parent, p, normal, zone, rupture, paint, tangent, fine):
+func torn_edge(parent, p, normal, zone, rupture, paint, tangent, fine, electric, severity):
 	var f = Forge.new(-1, fine)
-	var size = [.077, .129, .093, .105, .083, .107][zone]
-	var width = .77 if rupture else .43
-	var span = size * (1. if rupture else .83)
+	var size = [.097, .149, .111, .126, .099, .134][zone]
+	var width = .81 if rupture else .39 + .17 * severity
+	var span = size * (1. if rupture else .53 + .46 * severity)
 	var gaps = []
 	for i in 8:
 		var x = i / 3.5 - 1.
@@ -104,21 +140,20 @@ func torn_edge(parent, p, normal, zone, rupture, paint, tangent, fine):
 	var u = grain(axis, tangent)
 	var basis = Basis(u, axis.cross(u), axis)
 	if rupture:
-		# A sheared actuator leaves a recessed barrel and brass bush.
-		f.rod(-Z * .72, Z * .1, .86, "101927", 10)
-		f.rod(Z * .1, Z * .23, .63, "956037", 10)
-		f.rod(Z * .23, Z * .25, .51, "080c12", 10)
+		sheared_joint(f, fine)
+	else:
+		internals(f, electric, fine)
 	for side in [-1, 1]:
 		var last = []
 		for i in 8:
 			var g = gaps[i]
-			var flare = random.randf_range(.12, .48) * (1. - g.x * g.x)
+			var flare = random.randf_range(.13, .57) * (1. - g.x * g.x)
 			var y = g.y + g.z * side
-			var root = Vector3(g.x, y + side * .32, -.21)
+			var root = Vector3(g.x, y + side * .31, -.53)
 			var rim = Vector3(g.x, y, flare + .1)
 			var bend = rim + Vector3(.045, -side * .13, flare * .34)
 			var edge = bend - Z * .085
-			var well = Vector3(g.x, g.y, .026)
+			var well = Vector3(g.x, g.y, -.38 if !rupture else -.1)
 			if i:
 				f.paint("080a10")
 				f.quad(last[4], well, edge, last[3])
@@ -129,22 +164,29 @@ func torn_edge(parent, p, normal, zone, rupture, paint, tangent, fine):
 				f.paint("d8e6e9")
 				f.quad(last[2], bend, edge, last[3])
 				if i in [2, 5] and (rupture or side > 0):
-					var flap = bend + Vector3(.28, side * .26, .4)
+					# A strip still attached by one corner folds back on
+					# itself. Its underside is bare rolled steel.
+					var flap = bend + Vector3(.21, side * .31, .38)
+					var curl = flap + Vector3(-.16, side * .24, -.09)
 					f.paint(paint)
 					f.tri(last[2], bend, flap)
 					f.paint("9caebb")
 					f.tri(flap, edge, bend)
+					f.paint("403c39")
+					f.tri(last[2], flap, curl)
+					f.paint("d8e6e9")
+					f.tri(flap, curl, curl - Z * .085)
 			last = [root, rim, bend, edge, well]
 	# The lip and liner above use normalized dimensions. Forge rods below
 	# share their local frame and the complete fracture costs one draw.
 	var ends = []
 	for i in 4 if rupture else 2:
-		var x = random.randf_range(-.52, -.24) + .21 * i
+		var x = random.randf_range(-.56, -.38) + (.3 if rupture else .67) * i
 		var a = Vector3(x, -width, -.07)
 		var b = Vector3(x - .13, -.15, .41)
 		var c = Vector3(x + .22, .21, .5)
 		var d = Vector3(x + .34, width, -.12)
-		var color = ["c47740", "101927", "af321c", "ce9715"][i]
+		var color = ["af321c", "ce9715", "101927", "c47740"][i]
 		if rupture:
 			a = Vector3(x, -.12, .17)
 			b = Vector3(x * 1.3, .11 * i, .72)
@@ -342,9 +384,9 @@ func record(bot, hit, remaining, broken, when, world):
 	var force = clampf(hit[4] / 23. + hit[8] / 810., .06, 1.)
 	# Part health controls fatigue, local impulse controls how deep this
 	# particular mark is. A tap on damaged armor should still be a tap.
-	var severity = clampf(.64 * grade + .46 * force, .06, 1.)
-	var radius = [.136, .248, .163, .166, .146, .184][zone]
-	radius *= (.23 + .38 * grade + .43 * force) * (1. + shear * .38)
+	var severity = clampf(.45 * grade + .69 * force, .06, 1.)
+	var radius = [.173, .292, .203, .204, .175, .218][zone]
+	radius *= (.34 + .36 * grade + .46 * force) * (1. + shear * .38)
 	var mat = bot.finish_material.duplicate()
 	mat.set_shader_parameter("dent", Vector4(point.x, point.y, point.z, radius))
 	mat.set_shader_parameter("axis_grade", Vector4(axis.x, axis.y, axis.z, severity))
@@ -365,18 +407,19 @@ func record(bot, hit, remaining, broken, when, world):
 				keep = "deep_"
 			for field in ["dent", "axis", "shear"]:
 				mat.set_shader_parameter("deep_" + field, old.get_shader_parameter(keep + field))
+	var electric = zone in [0, 2, 4] or hit[7] == 1
 	var tip = null
 	var contact = mesh.to_global(point)
 	if broken:
 		var joint = socket(bot, zone, side)
 		var along = joint[0].global_basis.inverse() * motion
-		tip = torn_edge(joint[0], joint[1], joint[2], zone, true, bot.paint, along, bot.fine)
+		tip = torn_edge(joint[0], joint[1], joint[2], zone, true, bot.paint, along, bot.fine, electric, severity)
 		# The loose copy inherits the last dent. Earlier replay materials
 		# remain untouched when we switch back to the attached version.
 		mesh.material_override = mat
 		detach(world, bot, zone, side, when, contact, carried, hit[11], hit[8])
 	elif grade > .53 and remaining > 0. and force > .28:
-		tip = torn_edge(mesh, point, axis, zone, false, bot.paint, tangent, bot.fine)
+		tip = torn_edge(mesh, point, axis, zone, false, bot.paint, tangent, bot.fine, electric, severity)
 	# Retain a second, spatially separate split. An unrelated glancing
 	# contact on the same batched shell must not repair an open seam.
 	var splits = previous.splits.duplicate() if previous else []
@@ -394,7 +437,8 @@ func record(bot, hit, remaining, broken, when, world):
 		"node": mesh, "material": mat, "point": point, "axis": axis, "grade": grade,
 		"tear": tip, "broken": broken, "when": when, "zone": zone, "previous": previous,
 		"contact": contact, "normal": normal, "power": hit[4], "source": bot, "side": side,
-		"skid": skid.limit_length(9.), "force": force, "charged": hit[7] == 1
+		"skid": skid.limit_length(9.), "force": force, "charged": hit[7] == 1,
+		"electric": electric, "radius": radius, "shear": shear
 	}
 	events.append(entry)
 	seek(when)

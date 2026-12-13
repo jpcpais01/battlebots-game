@@ -50,12 +50,7 @@ float shade(vec3 p,mat4 body,vec3 source){
 
 void vertex(){
 	lp=VERTEX;
-	if(dent.w>0.){
-		vec3 crush=press(lp,dent,axis_grade,shear);
-		if(prior_dent.w>0.) crush+=press(lp,prior_dent,prior_axis,prior_shear);
-		if(deep_dent.w>0.) crush+=press(lp,deep_dent,deep_axis,deep_shear);
-		VERTEX-=crush*min(1.,.065/max(.001,length(crush)));
-	}
+	VERTEX=crushed(lp);
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 	wn=MODEL_NORMAL_MATRIX*NORMAL;
 	vec3 source=KEY;
@@ -121,7 +116,10 @@ void fragment(){
 		vec3 slope=buckle(lp,dent,axis_grade,shear)*dot(n,mat3(MODEL_MATRIX)*axis_grade.xyz);
 		if(prior_dent.w>0.) slope+=buckle(lp,prior_dent,prior_axis,prior_shear)*dot(n,mat3(MODEL_MATRIX)*prior_axis.xyz);
 		if(deep_dent.w>0.) slope+=buckle(lp,deep_dent,deep_axis,deep_shear)*dot(n,mat3(MODEL_MATRIX)*deep_axis.xyz);
-		n=normalize(n-MODEL_NORMAL_MATRIX*slope);
+		// Tangential slope only. At a corner the struck bevel and the
+		// adjacent panel retain their own orientation.
+		vec3 change=MODEL_NORMAL_MATRIX*slope;
+		n=normalize(n-change+n*dot(n,change));
 	}
 	// A single packed, mip-filtered surface sample per fragment. Use
 	// object coordinates so brushed features stay put during articulation.
