@@ -103,7 +103,7 @@ func run():
 	var base = await capture("studio")
 	frame(.016)
 	assert(room.weight == 0. and deck.slope == Vector3.ZERO and deck.density == 0.)
-	assert(deck.projectors.is_empty())
+	assert(!deck.projector.visible)
 	await capture("ambient")
 	calls = 0
 	room.countdown = 0.
@@ -113,18 +113,18 @@ func run():
 		frame(1./60.)
 	assert(calls <= 10 and calls >= 9 and room.weight == 1.)
 	assert(deck.slope.x > .7 and deck.slope.z < 0.)
-	assert(deck.projectors.size() == 2 and deck.projectors[0].visible)
-	var first = deck.projectors[0]
-	assert(first.used == 16)
-	var original = first.links.duplicate()
-	bots[0].limbs[0][3].visible = false
+	var first = deck.projector
+	var casters = first.used
+	assert(first.visible and casters > 36)
+	var original = first.projection * bots[0].hips.global_position
+	bots[0].damage([1, 1, 1, 1, 1, 0], [-1, -1, -1, -1, -1, 0])
 	frame(.016)
-	assert(first.used == 13 and first.links[31].w == 0.)
-	bots[0].limbs[0][3].visible = true
+	assert(first.used == casters - 3 and !first.copies[casters-1].visible)
+	bots[0].damage([1, 1, 1, 1, 1, 1], [-1, -1, -1, -1, -1, -1])
 	frame(.016)
-	assert(first.used == 16 and first.links[31].w > 0.)
-	assert(first.links[0].x > bots[0].hips.global_position.x)
-	assert(original[0].is_equal_approx(first.links[0]) or absf(original[0].x - first.links[0].x) < .002)
+	assert(first.used == casters and first.copies[casters-1].visible)
+	assert(original.x > bots[0].hips.global_position.x)
+	assert(original.distance_to(first.projection * bots[0].hips.global_position) < .002)
 	var axis = deck.slope
 	var sunny = await capture("warm")
 	shade = true
@@ -167,7 +167,7 @@ func run():
 		frame(.06)
 	assert(!room.reduced and first.visible and calls - before >= 29)
 	deck.redraw(cam, bots, false, true, null, room)
-	assert(first.visible and first.used == 16)
+	assert(first.visible and first.used == casters)
 	room.mode = Light.Mode.ADAPTIVE
 	room.countdown = 0.
 	frame(.016)
@@ -228,7 +228,7 @@ func run():
 	assert(!first.visible and calls == before and !room.reduced and room.weight == 0.)
 	room.clear()
 	deck.redraw(cam, bots)
-	assert(deck.slope == Ground.KEY and !first.visible)
+	assert(deck.slope == Ground.KEY and first.visible and !first.material_override.get_shader_parameter("ar"))
 	var restored = await capture("restored")
 	if display:
 		assert(absf(brightness(restored, bots[0]) / brightness(base, bots[0]) - 1.) < .01)

@@ -60,6 +60,7 @@ func check_pixels():
 				reflected += 1
 	print("Reflected samples ", reflected)
 	assert(reflected > 20)
+	deck.visible = true
 	return true
 
 
@@ -150,11 +151,101 @@ func check_treads(graphical):
 	return true
 
 
+# A pair of narrow, separate plates plus one close to the floor. Omit
+# the geometry from the main camera to isolate just the received light.
+func check_silhouette():
+	var cast = Ground.Projector.new()
+	var frame = Node3D.new()
+	root.add_child(cast)
+	root.add_child(frame)
+	cam.set_orthogonal(3., .1, 25.)
+	cam.look_at_from_position(Vector3(0., 4., 0.), Vector3.ZERO, Vector3.FORWARD)
+	cam.set_cull_mask_value(2, false)
+	var plane = MeshInstance3D.new()
+	plane.mesh = PlaneMesh.new()
+	plane.mesh.size = Vector2(30., 30.)
+	plane.material_override = StandardMaterial3D.new()
+	plane.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	root.add_child(plane)
+	var axis = Vector3(.41, 0., -.46)
+	var centers = []
+	for i in 3:
+		var part = MeshInstance3D.new()
+		part.mesh = BoxMesh.new()
+		part.mesh.size = Vector3(.25, .02, .6)
+		part.layers = 2
+		part.position = Vector3(-.2 + i * .4, 1.5 if i != 2 else .2, .02)
+		frame.add_child(part)
+		centers.append(part.position + axis * part.position.y)
+	cast.project([frame], null, null, [], axis, .065, .51, false)
+	var base = await read_frame()
+	var inside = luminance(base, centers[0])
+	var gap = luminance(base, centers[0].lerp(centers[1], .5))
+	var off = Vector3.RIGHT * .16
+	var high = luminance(base, centers[1] + off)
+	var low = luminance(base, centers[2] + off)
+	print("Projected centers, gap, high and low penumbra ", [inside, gap, high, low])
+	assert(inside < .6 and gap > .84 and low > .95 and high < low - .06)
+	# Move a plate along another plate's light ray. Overlap must not
+	# double the darkness, nor leave an image in its previous position.
+	frame.get_child(1).position = frame.get_child(0).position + (Vector3.UP - axis) * .32
+	cast.project([frame], null, null, [], axis, .065, .51, true)
+	var moved = await read_frame()
+	assert(absf(luminance(moved, centers[0]) - inside) < .02)
+	assert(luminance(moved, centers[1]) > .95)
+	frame.free()
+	cast.free()
+	plane.free()
+	cam.set_cull_mask_value(2, true)
+	cam.set_perspective(28., .05, 4000.)
+	print("PASS live projection, overlap, gaps and contact-hardening")
+	return true
+
+
+func check_casters():
+	var part = bots[0].shields[0]
+	var original = part.material_override
+	var wear = original.duplicate()
+	var dent = Vector4(.012, .12, .035, .18)
+	wear.set_shader_parameter("dent", dent)
+	wear.set_shader_parameter("axis_grade", Vector4(0., 0., 1., .7))
+	wear.set_shader_parameter("shear", Vector4(1., 0., 0., .1))
+	part.material_override = wear
+	deck.redraw(cam, bots)
+	var light = deck.projector
+	var slot = light.finishes.find(wear)
+	assert(slot >= 0)
+	var copy = light.copies[slot]
+	assert(copy.mesh == part.mesh and copy.transform == part.global_transform)
+	assert(copy.material_override.get_shader_parameter("dent") == dent)
+	# No rerasterization just because the observer moved.
+	cam.position.x += .25
+	deck.redraw(cam, bots)
+	assert(!light.dirty)
+	cam.position.x -= .25
+	part.material_override = original
+	deck.redraw(cam, bots)
+	assert(copy.material_override == light.plain)
+	var total = light.used
+	var debris = Node3D.new()
+	root.add_child(debris)
+	debris.add_child(part.duplicate())
+	part.visible = false
+	deck.redraw(cam, bots, false, false, null, null, null, [{"node": debris, "body": {"patches": []}}])
+	assert(light.used == total)
+	debris.free()
+	part.visible = true
+	print("PASS shared caster geometry, damage rewind, detached armor and camera independence")
+
+
 func run():
 	root.add_child(cam)
 	root.add_child(deck)
 	var graphical = DisplayServer.get_name() != "headless"
 	cam.fov = 28.
+	if graphical and !(await check_silhouette()):
+		quit(1)
+		return
 	if !(await check_treads(graphical)) or (graphical and !(await check_livery())):
 		quit(1)
 		return
@@ -170,6 +261,7 @@ func run():
 	if graphical and !(await check_pixels()):
 		quit(1)
 		return
+	check_casters()
 	# Face the camera with both visors, ports and power hubs. Disabling a
 	# chest or changing quality must retire the corresponding bloom.
 	deck.redraw(cam, bots)
@@ -188,24 +280,27 @@ func run():
 		bot.position.y = -2.
 	deck.redraw(cam, bots)
 	var full = deck.used
-	assert(full == 60 and full + 1 <= deck.multimesh.instance_count)
+	assert(full == 40 and full + 1 <= deck.multimesh.instance_count)
+	var casters = deck.projector.used
+	assert(casters > 36 and deck.projector.visible)
 	var right = bots[1]
 	assert(deck.glove(right, 1, 1.).w > 0.)
 	right.damage([1, 1, 1, 1, 0, 1], [-1, -1, -1, -1, 1, -1])
 	assert(deck.glove(right, 1, 1.) == Vector4.ZERO)
 	deck.redraw(cam, bots)
-	assert(deck.used == full - 2)
-	# The whole leg leaves at the hip. Remove both casts, knee
+	assert(deck.used == full - 2 and deck.projector.used < casters)
+	var bare = deck.projector.used
+	# The whole leg leaves at the hip. Remove its meshes, knee
 	# contact, two boot contacts and all three boot reflections.
 	right.damage([1, 1, 1, 1, 0, 0], [-1, -1, -1, -1, 1, 0])
 	deck.redraw(cam, bots)
-	assert(deck.used == full - 2 - 8)
+	assert(deck.used == full - 2 - 6 and deck.projector.used == bare - 3)
 	right.damage([1, 1, 1, 1, 1, 1], [-1, -1, -1, -1, -1, -1])
 	deck.redraw(cam, bots)
-	assert(deck.used == full)
+	assert(deck.used == full and deck.projector.used == casters)
 	deck.redraw(cam, bots, false, true)
 	# A seated fighter retains both wrist contacts in Eco.
-	assert(deck.used == 36)
+	assert(deck.used == 36 and !deck.projector.visible)
 	right.damage([1, 1, 1, 1, 0, 1], [-1, -1, -1, -1, 1, -1])
 	deck.redraw(cam, bots, false, true)
 	assert(deck.used == 35)

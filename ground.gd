@@ -1,16 +1,16 @@
 extends MultiMeshInstance3D
-# One transparent batch for all articulated shadows, contact patches and
-# blurred reflections. No shadow map, second camera or full-screen pass.
+# The contact and reflection batch sits over a shared mesh silhouette.
+# Eco arena and reduced Adaptive AR can use this batch alone.
 const Rig = preload("res://rig.gd")
 const DIM = Color("050919")
 const UP = Vector3.UP
 const KEY = Vector3(.456, 0, -.347)
 var slope = KEY
 var density = 1.
-var spread = .102
+var spread = .046
 var floor_light = null
 const Projector = preload("res://ar_shadow.gd")
-var projectors = []
+var projector
 var used = 0
 var eye: Vector3
 var garage = false
@@ -169,14 +169,15 @@ func reflect_boot(limb, size, maker, paint, width, heel, toe, halo):
 	band(mirror(toe), mirror(toe + UP * .22 * size), width, .44 * gain, .06, cap)
 
 
-func carrier_shadow(deck, eco):
+func carrier_shadow(deck, eco, projected):
 	# The platform takes the load off the boots. Replace the individual
 	# contact patches with its hull shadow and four pools of thruster light.
 	var at = deck.global_transform
 	var size = at.basis.x.length()
 	var a = at * Vector3(0, 0, -.99)
 	var b = at * Vector3(0, 0, .99)
-	cast(a, b, .82 * size)
+	if !projected:
+		cast(a, b, .82 * size)
 	band(a, b, .88 * size, .53 - .41 * smoothstep(.0, .58, at.origin.y), .34)
 	if !eco:
 		var gain = .38 * smoothstep(.17, .39, at.origin.y)
@@ -188,7 +189,7 @@ func carrier_shadow(deck, eco):
 
 # Follow the displayed piece through flight, floor contact and replay.
 # Reuse the collision footprint in the same transparent batch as the boots.
-func loose_shadows(debris, eco):
+func loose_shadows(debris, eco, projected):
 	for item in debris:
 		if !item.node.visible:
 			continue
@@ -200,23 +201,29 @@ func loose_shadows(debris, eco):
 			var b: Vector3 = frame * patch[1]
 			var r: float = patch[2]
 			var low := 1. - smoothstep(r, r + .31, minf(a.y, b.y))
-			if !eco:
+			if !eco and !projected:
 				cast(a, b, r)
 			band(a, b, r * 1.35, .76 * low, .32)
 
 
 func redraw(cam, actors, showroom = false, eco = false, referee = null, room = null, carrier = null, debris = []):
 	slope = KEY
-	density = 1.
-	spread = .102
+	density = 1. if eco else .49
+	spread = .102 if eco else .046
 	floor_light = room
-	var projected = false
-	var active = 0
+	var projected = !eco
 	if room:
 		slope = room.slope
 		density = .62 * room.key_power
 		spread = room.penumbra
 		projected = !room.reduced and room.directional()
+	if projected:
+		if !projector:
+			projector = Projector.new()
+			add_child(projector)
+		projector.project(actors, referee, carrier, debris, slope, spread, density, room != null)
+	elif projector:
+		projector.visible = false
 	garage = showroom
 	eye = cam.global_position
 	used = 0
@@ -249,27 +256,19 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 			second = body
 			second_ink = ink
 		if carrier:
-			carrier_shadow(carrier, eco)
+			carrier_shadow(carrier, eco, projected)
 			continue
 		var down = 1. - smoothstep(.25, .74, chest.y)
 		# Keep a compact shadow under the seat until the legs lift it,
 		# even when the shoulders have already tilted upright.
 		var seated = 1. - smoothstep(.23, .7, hips.y / scale1)
 		var pool = .34 + .39 * maxf(down, seated * .78)
-		if room:
-			# No permanent pool of light beneath a standing or flying bot.
+		if room or projected:
+			# Keep contact occlusion close to the floor, independent of the key.
 			pool *= 1. - smoothstep(.25, 1.19, hips.y / scale1)
 		band(hips, chest, (.76 - .36 * down) * scale1, pool)
 		band(chest, skull, .31 * scale1, .58 * down, .22)
-		if projected:
-			if projectors.size() == active:
-				var patch = Projector.new()
-				add_child(patch)
-				projectors.append(patch)
-			projectors[active].project(bot, hips, chest, skull, body, slope, spread, density,
-				HEEL, Rig.TOE, SOLE_WIDTH)
-			active += 1
-		else:
+		if !projected:
 			cast(hips, chest, .31 * scale1)
 			cast(chest, skull, .228 * scale1)
 		for side in 2:
@@ -315,12 +314,10 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 	RenderingServer.global_shader_parameter_set(&"enamel_b", second_ink)
 	RenderingServer.global_shader_parameter_set(&"fighter_a", first)
 	RenderingServer.global_shader_parameter_set(&"fighter_b", second)
-	if referee and referee.visible:
+	if referee and referee.visible and !projected:
 		var p = referee.position
 		band(p - Vector3.RIGHT * .12, p + Vector3.RIGHT * .12, .25 + p.y * .084, .16, .08)
-	for i in range(active, projectors.size()):
-		projectors[i].visible = false
-	loose_shadows(debris, eco)
+	loose_shadows(debris, eco, projected)
 	multimesh.visible_instance_count = used
 	lamps.multimesh.visible_instance_count = count
 

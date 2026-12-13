@@ -1,13 +1,19 @@
 extends MeshInstance3D
-# A soft projection of the displayed rig, including replay, onto the
-# horizontal AR surface. No second camera, shadow map or screen copy.
-const UP = Vector3.UP
-var links = PackedVector4Array()
-var used = 0
-var bounds: Rect2
-var slope: Vector3
-var spread: float
-var basis_2d: Basis
+# One small, isolated depth-tested pass for the entire light. Share the
+# displayed vertex buffers, including moving panels and loose assemblies.
+# Only transforms and changed dent materials cross into the light's world.
+const SIDE = 384
+const DENTS = [&"dent", &"axis_grade", &"shear", &"prior_dent", &"prior_axis",
+	&"prior_shear", &"deep_dent", &"deep_axis", &"deep_shear"]
+var mask = SubViewport.new()
+var stage = Node3D.new()
+var plain = ShaderMaterial.new()
+var copies: Array[MeshInstance3D] = []
+var finishes: Array[Material] = []
+var used := 0
+var bounds: AABB
+var projection: Basis
+var dirty := false
 
 
 func _init():
@@ -16,68 +22,111 @@ func _init():
 	material_override = ShaderMaterial.new()
 	material_override.shader = preload("res://ar_shadow.gdshader")
 	material_override.render_priority = -9
-	links.resize(32)
+	plain.shader = preload("res://shadow_mask.gdshader")
+	mask.size = Vector2i(SIDE, SIDE)
+	mask.own_world_3d = true
+	mask.transparent_bg = true
+	mask.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	mask.gui_disable_input = true
+	mask.msaa_3d = Viewport.MSAA_2X
+	add_child(mask)
+	var light = Camera3D.new()
+	light.set_orthogonal(2., .1, 16.)
+	light.position.z = 4.
+	mask.add_child(light)
+	mask.add_child(stage)
+	material_override.set_shader_parameter("silhouette", mask.get_texture())
 
 
-func link(a: Vector3, b: Vector3, radius: float):
-	var start = a + slope * maxf(0., a.y)
-	var end = b + slope * maxf(0., b.y)
-	var delta = end - start
-	var h = maxf(0., (a.y + b.y) * .5 - radius)
-	# A broad source loses both edge definition and peak occlusion
-	# as the plate rises. Keep boots sharp at the plane of contact.
-	var blur = .019 + spread * h
-	var outer = radius + blur
-	var inner = maxf(0., radius - blur)
-	var gain = 1. / (outer * outer - inner * inner)
-	var opacity = minf(1., radius * 1.25 / outer)
-	links[used*2] = Vector4(start.x, start.z, delta.x, delta.z)
-	links[used*2+1] = Vector4(1. / maxf(.00001, delta.x*delta.x + delta.z*delta.z),
-		outer * outer * gain, gain, opacity)
-	var p = Vector2(start.dot(basis_2d.x), start.dot(basis_2d.y))
-	var q = Vector2(end.dot(basis_2d.x), end.dot(basis_2d.y))
-	var patch = Rect2(p, Vector2.ZERO).expand(q).grow(outer)
-	bounds = patch if used == 0 else bounds.merge(patch)
+# Damage and replay swap whole materials. The three stored dents are
+# immutable within each one, so ordinary frames need no uniform copies.
+func caster_material(source: Material) -> ShaderMaterial:
+	if source is ShaderMaterial:
+		var dent = source.get_shader_parameter(&"dent")
+		if dent != null and dent.w > 0.:
+			var worn = ShaderMaterial.new()
+			worn.shader = plain.shader
+			for key in DENTS:
+				var value = source.get_shader_parameter(key)
+				if value != null:
+					worn.set_shader_parameter(key, value)
+			return worn
+	return plain
+
+
+func include_mesh(part: MeshInstance3D):
+	if !part.is_visible_in_tree() or !part.mesh:
+		return
+	if used == copies.size():
+		var item = MeshInstance3D.new()
+		item.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		item.material_override = plain
+		stage.add_child(item)
+		copies.append(item)
+		finishes.append(null)
+	var copy = copies[used]
+	if part.mesh != copy.mesh:
+		copy.mesh = part.mesh
+		dirty = true
+	if finishes[used] != part.material_override:
+		finishes[used] = part.material_override
+		copy.material_override = caster_material(part.material_override)
+		dirty = true
+	copy.visible = true
+	var pose = part.global_transform
+	if copy.transform != pose:
+		copy.transform = pose
+		dirty = true
+	var box = Transform3D(projection * pose.basis, projection * pose.origin) * part.get_aabb()
+	bounds = box if used == 0 else bounds.merge(box)
 	used += 1
 
 
-func project(bot, hips, chest, skull, body, axis, softness, power, heels, toes, widths):
+func include_rig(rig: Node3D):
+	if rig and rig.visible:
+		for part in rig.find_children("*", "MeshInstance3D", true, false):
+			include_mesh(part)
+
+
+func project(actors, referee, carrier, debris, axis: Vector3, softness: float, power: float, room: bool):
+	# View from the floor towards the source. Depth retains the lowest
+	# blocker along a ray, keeping the penumbra tight under planted feet.
+	projection = Basis(Vector3.RIGHT, Vector3(axis.x, -axis.z, -1.), Vector3.DOWN)
+	var previous = used
+	dirty = !visible
 	used = 0
-	slope = axis
-	spread = softness
-	var along = slope.normalized() if slope.length_squared() > .001 else Vector3.RIGHT
-	basis_2d = Basis(along.cross(UP), along, UP)
-	var scale1 = bot.scale.x
-	var middle = hips.lerp(chest, .53)
-	link(hips, middle, scale1 * .19)
-	link(middle, chest, body[0].w)
-	link(chest, skull, scale1 * .124)
-	link(skull, skull + bot.head.global_basis.y * .1, body[1].w)
-	for side in 2:
-		var arm = bot.limbs[side]
-		if arm[0].visible:
-			var shoulder = arm[0].global_position
-			var elbow = arm[1].global_position
-			var wrist = arm[2].global_position
-			var shoulder_width = [.15, .137, .175, .133][bot.parts[3]]
-			link(chest.lerp(shoulder, .57), elbow, shoulder_width * scale1)
-			link(elbow, wrist, .116 * scale1)
-			var glove = body[side + 2]
-			if glove.w > 0.:
-				link(wrist, Vector3(glove.x, glove.y, glove.z), .163 * scale1)
-		if arm[3].visible:
-			var hip = arm[3].global_position
-			var knee = arm[4].global_position
-			var boot = arm[5].global_transform
-			var maker = bot.parts[5]
-			link(hip, knee, .137 * scale1)
-			link(knee, boot.origin, .119 * scale1)
-			link(boot * Vector3(0, -.048, heels[maker]), boot * Vector3(0, -.048, toes[maker]), widths[maker] * scale1)
-	for i in range(used, 16):
-		links[2*i+1] = Vector4.ZERO
-	var center = bounds.get_center()
-	global_transform = Transform3D(Basis(basis_2d.x * bounds.size.x, along * bounds.size.y, UP),
-		basis_2d.x * center.x + along * center.y + UP * .009)
-	material_override.set_shader_parameter("links", links)
+	for bot in actors:
+		include_rig(bot)
+	include_rig(referee)
+	if carrier:
+		include_mesh(carrier)
+	for item in debris:
+		include_rig(item.node)
+	for i in range(used, previous):
+		copies[i].visible = false
+		copies[i].mesh = null
+		finishes[i] = null
+		copies[i].material_override = plain
+	visible = used > 0
+	if !visible:
+		return
+	# Fit the complete silhouette, with room for the widest filter tap.
+	# Quantize the texel pitch and snap the center to the floor grid so
+	# another fighter's motion cannot crawl across a stationary tread.
+	var margin = .06 + minf(.28, maxf(0., -bounds.position.z) * softness)
+	var extent = Vector2(bounds.size.x, bounds.size.y) + Vector2.ONE * (margin * 2.)
+	var span = (extent * 4.).ceil() * .25
+	var center = Vector2(bounds.get_center().x, bounds.get_center().y).snapped(span / SIDE)
+	var zoom = Vector3(2. / span.x, 2. / span.y, 1.)
+	var view = Transform3D(projection.scaled(zoom), -Vector3(center.x, center.y, 0.) * zoom)
+	# A paused match can still move in the AR camera. Reuse its mask
+	# while the light direction and the actual scene remain unchanged.
+	if dirty or used != previous or view != stage.transform:
+		stage.transform = view
+		mask.render_target_update_mode = SubViewport.UPDATE_ONCE
+	global_transform = Transform3D(Basis(Vector3.RIGHT * span.x, Vector3.FORWARD * span.y, Vector3.UP),
+		Vector3(center.x, .009, -center.y))
 	material_override.set_shader_parameter("density", power)
-	visible = true
+	material_override.set_shader_parameter("ar", room)
+	material_override.set_shader_parameter("softness", softness)
+	material_override.set_shader_parameter("inverse_span", Vector2.ONE / span)
