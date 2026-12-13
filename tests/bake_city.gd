@@ -147,42 +147,129 @@ func sail(base, h, width, sign_x):
 func twist(base, h):
 	# Rounded triangular floor plates turn around a fixed service core.
 	var previous = []
-	for k in 17:
-		var t = k/16.
+	var floors = 8 if eco else 16
+	var facets = 12 if eco else 18
+	for k in floors+1:
+		var t = float(k)/floors
 		var row = []
-		var radius = .94 - .22*sin(PI*t)
-		for j in 18:
-			var a = TAU*j/18.
-			var d = Z.rotated(Y, a + 1.94*t + .42)
+		var radius = 1.17 - .36*sin(PI*t) - .21*t
+		for j in facets:
+			var a = TAU*j/facets
+			var d = Z.rotated(Y, a + 3.16*t + .42)
 			var crest = .36*cos(a*3.)*pow(t,5.)
 			row.append(base + Y*(h*t + crest) + d*radius*(1.+.105*cos(a*3.)))
 		if k:
 			course(previous,row,"355d88")
-			for j in range(0,18,6 if eco else 3):
-				f.rod(previous[j],row[j],.055 if j%6 == 0 else .016,PORCELAIN,6)
-			if k%4 == 0 or k == 15:
+			for j in range(0,facets,4 if eco else 3):
+				f.rod(previous[j],row[j],.084 if eco or j%6 == 0 else .026,PORCELAIN,4 if eco else 6)
+			if k*(2 if eco else 1) in [2,8,14,15,16]:
 				rim(row,.033,PORCELAIN if k != 15 else BRASS)
 		previous = row
 	crown(previous)
-	for k in [6,12]:
-		var p = base + Y*(h*k/16.)
-		f.rod(p-Y*.11,p,1.05,STEEL,28,false,1.18)
-		f.rod(p,p+Y*.05,1.18,PORCELAIN,28)
-		f.rod(p+Y*.05,p+Y*.087,1.14,BRASS,28)
 
 
-func sky_garden(base, levels, yaw):
-	var axis = Basis(Y,yaw)
+# The moon gate is a habitable loop. Cut two banks of suites around a
+# circular courtyard, set the glazing back behind the bronze reveals.
+func gate(base):
+	var center = base + Y*3.48
+	var axis = Basis(Y, .37)
+	var count = 28 if eco else 64
+	var last = []
+	for i in count+1:
+		var a = TAU*i/count
+		var d = Vector3(sin(a),cos(a),0)
+		var row = []
+		for z in [-.48,.48]:
+			for r in [1.01,1.125,1.53,1.64]:
+				row.append(center+axis*(d*(r+.09*cos(a)) + Z*z))
+		if i:
+			for j in [0,4]:
+				f.paint("e9be81")
+				f.quad(last[j],last[j+1],row[j+1],row[j])
+				f.quad(last[j+2],last[j+3],row[j+3],row[j+2])
+				# Use world-space floors around the opening.
+				pane(last[j+1],last[j+2],row[j+2],row[j+1],last[j+1].x,.38*sin(a),"125a73")
+				if i%2==0 and j==4:
+					f.rod(row[j],row[j+3],.019,BRASS,4)
+			for j in [0,3]:
+				pane(last[j],last[j+4],row[j+4],row[j],0.,.96,"41607a")
+				f.rod(last[j+4],row[j+4],.037,PORCELAIN,4)
+		last = row
+	for s in [-1,1]:
+		var foot = base + axis*X*s*1.12
+		office(foot,.88,1.02,2.77,"296281",.37,false)
+		f.rod(foot+axis*Z*.54,foot+axis*Z*.54+Y*2.7,.045,BRASS,5)
+	office(base,3.8,1.54,1.15,"244560",.37,false)
+	for k in 4:
+		f.box(base+Y*(.3+k*.29),Vector3(3.92,.048,1.68),PORCELAIN,0.,Y*.37)
+
+
+# Continuous rounded balconies step away from the water. Raised planters
+# trace the outer lip of each floor, with a second curve for the soffit.
+func terraces(base, levels, radius, height, shift):
 	for i in levels:
-		var p = base+Y*i*.67 + axis*X*(.15*sin(1.4*i))
-		var r = 1.66 - .054*i
-		office(p,r,1.17,.65,"36777c",yaw,false)
-		f.trans = Transform3D(axis,p)
-		f.box(Y*.65,Vector3(r+.31,.085,1.54),PORCELAIN)
-		f.box(Y*.735+Z*.676,Vector3(r+.18,.115,.14),"3b743f")
-		f.box(X*(r*.5+.092)+Y*.716,Vector3(.11,.115,1.32),"6b922f")
-		f.box(Y*.32+Z*.617-X*.24,Vector3(.13,.64,.12),"b37545")
-		f.trans = Transform3D.IDENTITY
+		var t = float(i)/levels
+		var p = base + Y*height*i + X*(shift*t + .17*sin(t*4.))
+		var w = radius*(1.-.39*t)
+		var bottom = []
+		var top = []
+		var lip = []
+		var count = 9 if eco else 22
+		for j in count:
+			var a = j*TAU/count
+			var d = Vector3(cos(a)*w,0,sin(a)*.69)
+			bottom.append(p+d*.86)
+			top.append(p+d*.86+Y*height)
+			lip.append(p+d+Y*height)
+		course(bottom,top,"246579")
+		crown(lip)
+		for j in count:
+			var a = lip[j-1]
+			var b = lip[j]
+			f.paint(PORCELAIN)
+			f.quad(a,b,b-Y*.056,a-Y*.056)
+			f.paint("634b43")
+			f.quad(a-Y*.056,b-Y*.056,top[j]-Y*.09,top[j-1]-Y*.09)
+			if !eco and j%2==1:
+				f.rod(bottom[j],top[j],.014,BRASS,4)
+			if j > 0 and j <= count/2:
+				var ledge = .062+.029*sin(j*2.35+i)
+				f.paint("204830")
+				f.quad(a,b,b+Y*ledge,a+Y*ledge)
+				var plants = 1 if eco else 3
+				for m in plants:
+					var v = j*plants+m
+					var r = .067+.028*sin(i*3.41+v*1.35)
+					grove(a.lerp(b,m/float(plants)),r,v+i)
+				if (j+2*i)%5 == 0:
+					grove(a.lerp(b,.5),.124,i+j)
+		if i == levels-1:
+			f.rod(p+Y*height,p+Y*(height+.17),w*.46,"506e73",16)
+			f.rod(p+Y*(height+.17),p+Y*(height+.21),w*.51,BRASS,16)
+
+
+# Slender fans rising out of a shared low podium. Their blade profiles
+# tilt in different directions across the inlet.
+func blade(p,h,w,lean,tone):
+	var last = []
+	var facets = 8 if eco else 16
+	var steps = 4 if eco else 8
+	for k in steps+1:
+		var t = float(k)/steps
+		var row = []
+		for j in facets:
+			var a = TAU*j/facets
+			var q = Vector3(cos(a)*w,0,sin(a)*.74).rotated(Y,.69*t)
+			var cut = (.76*q.x+.46*q.z)*pow(t,5.)
+			row.append(p+q*(1.-.42*t*t)+Vector3(lean*t*t,h*t+cut,0.))
+		if k:
+			course(last,row,tone)
+			for j in range(0,facets,4 if eco else 2):
+				f.rod(last[j],row[j],.047 if j%4==0 else .015,PORCELAIN,4)
+			if k == steps or (!eco and k in [4,7]):
+				rim(row,.035,BRASS)
+		last = row
+	crown(last)
 
 
 func districts():
@@ -191,16 +278,26 @@ func districts():
 		var distance = [36.,48.,66.][layer]
 		var x = -distance*1.36
 		while x < distance*1.4:
-			var width = rng.randf_range(1.1,2.4) + layer*.35
+			var width = rng.randf_range(.85,2.07) + layer*.21
 			var z = -distance + rng.randf_range(-2.,2.)
 			var angle = x/(6.2-z)
 			var notch = smoothstep(.015,.17,absf(angle+.092))
-			var h = rng.randf_range(2.05,4.81) + notch*rng.randf_range(.7,4.1) + layer*.42
+			var h = rng.randf_range(1.41,4.17) + notch*rng.randf_range(.31,4.56) + layer*.64
 			var p = Vector3(x,SEA,z)
-			office(p,width,width*.75,h, GLASS[rng.randi()%5],rng.randf_range(-.71,.71),layer==0)
-			if layer < 2 and rng.randf() > .56:
+			# Leave sky visible through the courtyard of the moon gate.
+			h *= lerpf(.37,1.,smoothstep(.032,.077,absf(angle+.304)))
+			var yaw = rng.randf_range(-.71,.71)
+			var tone = GLASS[rng.randi()%6]
+			if h > 5.2 and rng.randf() > .57:
+				for k in 4:
+					var tier = 1.-k*.178
+					office(p+Y*h*k*.25,width*tier,width*tier*.8,h*.25,tone,yaw,false)
+				f.rod(p+Y*h,p+Y*(h+1.62),.068,PORCELAIN,5,false,.009)
+			else:
+				office(p,width,width*.75,h,tone,yaw,false)
+			if h < 5.2 and rng.randf() > .56:
 				office(p+Y*h,width*.71,width*.52,rng.randf_range(.29,1.32),"496a80",.03,false)
-			elif layer == 0:
+			elif layer == 0 and h < 5.2:
 				var tall = .41 + .33*(1.+sin(x*15.3))
 				f.box(p+Y*(h+tall*.5),Vector3(width*.48,tall,width*.44),"52687d")
 				f.box(p+Y*(h+tall),Vector3(width*.52,.056,width*.47),BRASS)
@@ -219,63 +316,73 @@ func districts():
 	save_mesh("res://east_bank.res")
 
 
-# Small clustered crowns give the promenades scale from the roof.
+# Original leaf clusters. Crossed cutouts preserve gaps and filigree
+# branches at the small screen size of the elevated gardens.
+func canopy():
+	var image = Image.create(256,256,false,Image.FORMAT_RGBA8)
+	image.fill(Color(.24,.36,.33,0.))
+	for j in 21:
+		var angle = j*2.4
+		var v = sqrt(j/21.)
+		var p = Vector2(128+87*cos(angle)*v,101-52*sin(angle)*v-16*cos(3.*angle))
+		var foot = Vector2(127,248)
+		var fork = Vector2(128+24*cos(angle)*v,176+12*sin(angle))
+		for k in 100:
+			var line = foot.lerp(fork,k/40.) if k<40 else fork.lerp(p,(k-40)/60.)
+			image.fill_rect(Rect2i(int(line.x),int(line.y),2,3),Color("513829"))
+	for j in 67:
+		var angle = j*2.4
+		var v = sqrt(j/67.)
+		var p = Vector2(128+87*cos(angle)*v,101-52*sin(angle)*v-16*cos(3.*angle))
+		var tone = rng.randf_range(.62,1.)
+		for i in 117:
+			var offset = Vector2.RIGHT.rotated(rng.randf()*TAU)*sqrt(rng.randf())*rng.randf_range(13.,35.)
+			var spot = p+offset
+			var light = clampf((1.13-spot.y*.003-offset.y*.014-offset.x*.012)*tone,.05,1.)
+			var col = Color("102c35").lerp(Color("97bc58"),light*light)
+			image.fill_rect(Rect2i(int(spot.x),int(spot.y),rng.randi_range(2,6),rng.randi_range(2,5)),col)
+	image.generate_mipmaps()
+	if ResourceSaver.save(ImageTexture.create_from_image(image),"res://canopy.res",ResourceSaver.FLAG_COMPRESS)!=OK:
+		failed = true
+
+
 func grove(p, r, index):
-	var leaves = ["30764d","78a633","52742f","e16874","187054","b2b547","348450"]
-	var color = leaves[posmod(index,leaves.size())]
-	if !eco:
-		f.rod(p,p+Y*r*1.35,.014,"533f38",4)
-	var count = 1 if eco else 3
-	for j in count:
-		var mid = p + Y*r*(1.37 + .31*cos(index+j*5.)) + X*r*(j-(count-1)*.5)*.62
-		var radius = r * (1.14 if eco else .71+.17*sin(index*3.+j))
-		f.paint(Color(Color(color).lightened(.053*j),.34))
-		var last = mid + X*radius
-		for k in range(1,6):
-			var b = mid + X.rotated(Y, k*TAU/5.)*radius*(1.+.14*sin(index+k+j*17.))
-			# Use rounded, overlapping canopies near the viewing deck.
-			if r > .15:
-				var upper_a = mid+(last-mid)*.75+Y*radius*.68
-				var upper_b = mid+(b-mid)*.75+Y*radius*.68
-				f.quad(last,upper_a,upper_b,b)
-				f.tri(upper_a,mid+Y*radius*.94,upper_b)
-			else:
-				f.tri(last,mid+Y*radius*.77,b)
-			f.tri(last,b,mid-Y*radius*.71)
-			last = b
+	var leaves = ["85d4be","f1d980","bdd798","acd5b7","7ad1f3","d1eb94","8cdba8"]
+	f.st.set_color(Color(Color(leaves[posmod(index,leaves.size())]),.34))
+	for j in (1 if eco or p.z < -27. else 2):
+		var span = X.rotated(Y,sin(index*4.7)*.43+1.47*j)*r*1.64
+		var points = [p-span,p+span,p+span+Y*r*3.12,p-span+Y*r*3.12]
+		var uv = [Vector2(0,1),Vector2.ONE,Vector2(1,0),Vector2.ZERO]
+		f.st.set_normal(span.cross(Y).normalized())
+		for i in [0,1,2,0,2,3]:
+			f.st.set_uv(uv[i])
+			f.st.add_vertex(points[i])
+		f.vertices+=6
+	f.st.set_uv(Vector2.ZERO)
 
 
 func gardens():
-	# A lower sky park just beyond the foreground rail. The access tower
-	# and planted setbacks move past the more distant bridge on a turn.
-	for step in 3:
-		var p = Vector3(-3.04-.134*step,-2.36+.77*step,-6.14)
-		var extent = 1.99 - step*.167
-		office(p, extent,1.52,.68,"1f6772",.0,false)
-		f.box(p+Y*.694,Vector3(extent+.24,.081,1.66),PORCELAIN)
-		f.box(p+Y*.76+Z*.67,Vector3(extent+.17,.095,.24),"467539")
-		for i in 9:
-			grove(p+Y*.767+Z*.71+X*(i-4)*extent*.12,.063+.025*sin(i+step),i+step)
-	# Copper pavilion and flowering jacarandas on the top deck.
-	var roof = Vector3(-3.28,-.056,-6.14)
-	for k in [-1,1]:
-		f.box(roof+X*k*.38+Y*.14,Vector3(.028,.3,.03),BRASS)
-	f.box(roof+Y*.29,Vector3(1.02,.022,.46),STEEL)
-	for j in 9:
-		f.box(roof+Y*.314+X*(j-4)*.123,Vector3(.044,.033,.52),BRASS)
-	for i in 5:
-		grove(roof+Vector3((i-2)*.38,.01,.38*sin(i*1.32)),.203-.041*cos(i),3 if i%2==0 else 4)
+	var base = Vector3(-3.59,SEA,-6.8)
+	terraces(base,6,1.65,.53,-.42)
+	var roof = base+Y*3.18-X*.55
+	for i in 6:
+		grove(roof+X*(i-2.5)*.317+Z*(.27*sin(i*2.26)),.19+.108*cos(i*3.7),i*2)
+	for side in [-1,1]:
+		f.box(roof+X*.59*side+Y*.165-Z*.27,Vector3(.034,.33,.041),BRASS)
+	for j in 13:
+		f.box(roof+X*(j-6)*.108+Y*.33-Z*.27,Vector3(.052,.026,.55),BRASS)
 
 
 func pavilion(origin):
 	# A folded porcelain canopy, lower at the water's edge. Each petal
 	# carries a thin gold standing seam up to the circular skylight.
 	var last = []
+	var facets = 24 if eco else 48
 	for j in 6:
 		var t = j/5.
 		var row = []
-		for i in 48:
-			var a = TAU*i/48.
+		for i in facets:
+			var a = TAU*i/facets
 			var shell = .5+.5*cos(a*6.)
 			var rise = .49 + .65*t + (.083+.31*t)*shell + .19*cos(a*2.)
 			var radius = 1. + .24*sin(a*3.) - .67*t
@@ -283,9 +390,9 @@ func pavilion(origin):
 			row.append(q)
 		if j:
 			f.paint(PORCELAIN if j%2 else "cdd2d8")
-			for i in 48:
+			for i in facets:
 				f.quad(last[i-1],last[i],row[i],row[i-1])
-			for i in range(0,48,8):
+			for i in range(0,facets,4 if eco else 8):
 				f.rod(last[i],row[i],.023,BRASS,4)
 		else:
 			var low = []
@@ -319,22 +426,44 @@ func quay(side):
 			grove(p+Y*.97+X*(j-4.5)*.216,.127,j)
 
 
+func lift():
+	var pad = Vector3(2.03,.18,-5.27)
+	var base = Vector3(pad.x,SEA,pad.z)
+	office(base,.66,.68,3.35,"184959",0.,false)
+	for j in 6:
+		f.box(base+Y*(.37+j*.52),Vector3(.694,.017,.716),"b7cfd5")
+	for s in [-1,1]:
+		f.box(base+Vector3(s*.326,1.675,.345),Vector3(.036,3.35,.052),PORCELAIN)
+		f.rod(base+Vector3(s*.326,0.,.35),base+Vector3(s*.326,3.35,.35),.016,BRASS,4)
+
+
 func landmarks():
+	lift()
 	sail(Vector3(-4.37,SEA,-19.7),8.36,.824,-1.)
 	sail(Vector3(-5.65,SEA,-21.3),6.32,.68,-1.)
 	twist(Vector3(5.1,SEA,-22.3),8.94)
-	sky_garden(Vector3(7.21,SEA,-20.4),9,-.27)
-	sky_garden(Vector3(-7.3,SEA,-18.46),8,.44)
-	# Sky lobby between the helix and the terraced hotel.
-	f.rod(Vector3(5.34,1.61,-22.),Vector3(7.3,1.61,-20.38),.117,PORCELAIN,8)
+	gate(Vector3(-7.59,SEA+.28,-19.46))
+	terraces(Vector3(7.23,SEA,-19.8),12,1.53,.47,.81)
+	# A glazed footbridge follows the tangent of the helix.
+	var start = Vector3(5.41,1.26,-22.)
+	var end = Vector3(7.86,1.26,-19.8)
+	for s in [-1,1]:
+		f.rod(start+Y*.12*s,end+Y*.12*s,.058,PORCELAIN,6)
+		f.rod(start+Y*.074*s,end+Y*.074*s,.042,BRASS,6)
+	f.rod(start,end,.118,"1d4754",8)
 	for side in [-1,1]:
-		var p = Vector3(side*11.74,SEA,-18.5)
-		office(p,1.38,1.81,7.48,"237890",side*.36)
-		office(p+X*2.15,1.46,1.41,6.09,"336389",side*.36)
-		f.box(p+Vector3(1.,5.6,0),Vector3(3.43,.34,.68), "edb56b")
-		f.box(p+Vector3(1.,5.6,.34),Vector3(1.59,.22,.02), "295166")
+		var p = Vector3(side*12.32,SEA,-19.5)
+		f.box(p+Y*.12,Vector3(7.3,.46,6.6),"466570")
+		office(p+Z*2.+Y*.23,6.4,1.65,.91,"256175",0,false)
+		for j in 3:
+			f.box(p+Z*2.+Y*(.56+.31*j),Vector3(6.54,.063,1.76),PORCELAIN)
+		f.box(p+Z*2.52+Y*1.25,Vector3(6.51,.086,.51),"2b5741")
+		for j in range(0,20,2 if eco else 1):
+			grove(p+Z*2.52+X*(j-9.5)*.32+Y*1.22,.148+.065*sin(j*4.),j)
+		blade(p,7.23+side*.78,1.46,side*1.17,"22778a")
+		blade(p-X*side*1.99,6.2-side*.95,.94,side*.19,"63575e")
 		for k in 3:
-			office(Vector3(side*(9.+k*3.83),SEA,-24.),1.81,1.51,4.7+k*1.17,GLASS[k],.38)
+			office(Vector3(side*(11.7+k*3.64),SEA,-24.),1.81,1.51,4.7+k*1.17,GLASS[k],.38)
 		quay(side)
 	gardens()
 	# A compass-shaped observation lounge on the far side of the water.
@@ -391,6 +520,7 @@ func _initialize():
 	if ResourceSaver.save(win,"res://facade.res",ResourceSaver.FLAG_COMPRESS) != OK:
 		quit(1)
 		return
+	canopy()
 	var sequence = rng.state
 	for lite in [false,true]:
 		eco = lite

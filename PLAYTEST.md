@@ -1,5 +1,13 @@
 # Playtest record
 
+## 0.13.3 — The moon gate
+
+- Replaced repeated pairs of box towers with a circular hotel, tapering glass blades and curved garden terraces. Lowered the district beyond the opening, reworked the helix, layered foliage and moved the landing pad’s shaft into the city mesh. The passenger launch and its wake follow the same channel. Eco omits the launch.
+- Baked static sun depth and a mirrored view of the three districts. The river reprojects this view at quay depth, so the reflections approximate parallax during camera moves and exclude moving vehicles. The podium and capsule sample a softer version. No second camera runs on the phone.
+- Godot 4.7.2 with disposable profiles passed city parallax, launch movement and wake alignment, Eco, landing, legacy save, all 20 draws and rendered previews, equipped battle armor, touch targets and scrolling through 43 releases. Inspected the shop, turn, landing, capsule, opening, prize and Eco at 1280×570 and recorded the shop at 1280×720.
+- Compared identical seeded frames from the 0.13.2 and 0.13.3 APK assets on desktop Mesa llvmpipe GLES. Shop went from 167 calls and 99,528 primitives to 168 calls and 97,332 primitives. Eco went from 171 calls and 47,564 primitives to 171 calls and 46,580 primitives. These counts do not measure shading cost, phone performance or installation.
+- Verified ARM64 games.battlebots.pit 0.13.3 (43), BattleAR, 16 KB alignment, v2/v3/v4, certificate continuity with 0.13.2, both audio banks, all six district meshes, window, canopy, shadow and reflection textures and ZIP integrity. APK SHA-256 f74b3abbcd09f7033e1ef7ff94f25c5060b44405c13b4f1af3b639a48100f733.
+
 ## 0.13.2 — Across the lagoon
 
 - The old cliff faces shared a high-contrast vertical grain and crowded the horizon. Replaced them with five opaque, sloping volcanic landforms, a separate saddle and three palm-covered sandbars. The main peak now falls between the fronds and the first trunk at both tested aspect ratios. The offline lighting map uses height gradients and sun occlusion. The island mesh also supplies a polar water lookup for approximate reflections and shallow water. Filtering the shelf colour before sampling removes the bright streak at the end of each reef.

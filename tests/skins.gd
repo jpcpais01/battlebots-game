@@ -49,6 +49,10 @@ func check_city(gallery):
 	var clock = gallery.clock
 	var scale = game.scale_3d
 	var train = gallery.train.position
+	var launch = gallery.ferry.position
+	assert(gallery.canvas.get_shader_parameter("reflection").get_size() == Vector2(1536,448))
+	assert(gallery.city.get_shader_parameter("shadow_map").get_size() == Vector2(1536,1536))
+	assert(gallery.city.get_shader_parameter("canopy").get_size() == Vector2(256,256))
 	var near_roof = Vector3(0, 1.38, -6)
 	var far_roof = Vector3(0, 1.38, -42)
 	var delta_x = projected_x(near_roof) - projected_x(far_roof)
@@ -63,6 +67,10 @@ func check_city(gallery):
 		game.scale_3d = .77 if level else 1.
 		gallery.update(game, 0.)
 		assert(gallery.districts.size() == 3)
+		assert(gallery.ferry.visible == (level == 0))
+		var pos = gallery.ferry.position
+		assert(pos.x > launch.x and absf(pos.z+10.6+.19*pos.x) < .001)
+		assert(is_equal_approx(gallery.canvas.get_shader_parameter("launch"),60. if level else pos.x))
 		for i in gallery.districts.size():
 			var mesh = gallery.districts[i].mesh
 			assert(mesh == gallery.DISTRICTS[level][i] and mesh.get_surface_count() == 1)

@@ -24,6 +24,7 @@ var city = ShaderMaterial.new()
 var districts = []
 var quality = -1
 var train
+var ferry
 var turn = 0.
 var follow = 0.
 var previous_angle = -.34
@@ -36,16 +37,21 @@ func setup():
 	spool.volume_db = -6.
 	add_child(spool)
 	material.shader = preload("res://showroom.gdshader")
+	material.set_shader_parameter("bay",preload("res://bay_reflection.res"))
 	var sky = MeshInstance3D.new()
 	sky.mesh = BoxMesh.new()
 	sky.mesh.size = Vector3.ONE * 240.
 	canvas.shader = preload("res://estuary.gdshader")
-	canvas.set_shader_parameter("clouds", preload("res://cumulus.png"))
+	canvas.set_shader_parameter("clouds", preload("res://trade_winds.png"))
 	canvas.set_shader_parameter("waves", preload("res://ripples.png"))
+	canvas.set_shader_parameter("reflection", preload("res://bay_reflection.res"))
 	sky.material_override = canvas
 	sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(sky)
 	city.shader = preload("res://glasshouse.gdshader")
+	city.set_shader_parameter("canopy", preload("res://canopy.res"))
+	city.set_shader_parameter("shadow_map", preload("res://bay_shadow.res"))
+	city.set_shader_parameter("clouds", preload("res://trade_winds.png"))
 	city.set_shader_parameter("facade", preload("res://facade.res"))
 	for i in DISTRICTS[0].size():
 		var district = MeshInstance3D.new()
@@ -54,6 +60,7 @@ func setup():
 		district.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(district)
 	metro()
+	launch()
 	airfield()
 	var f = Forge.new()
 	f.rod(-Y * .24, -Y * .008, 1.52, DARK, 80)
@@ -92,27 +99,33 @@ func metro():
 	train.rotation.y = .18776
 
 
+# A twin-hull passenger launch in the channel between the gardens and
+# the first bridge columns. Keep the whole vessel in one indexed surface.
+func launch():
+	var f = Forge.new()
+	for side in [-1,1]:
+		var keel = Z*side*.17
+		f.rod(keel-X*.73,keel+X*.54,.078,"113345",8)
+		f.rod(keel+X*.54,keel+X*.87+Y*.051,.078,"113345",8,false,.014)
+		f.box(keel+Y*.078,Vector3(1.38,.048,.11),"c4dedf",.017)
+		f.box(keel+Y*.112,Vector3(1.31,.019,.115),"cc832d")
+		for i in 6:
+			f.box(keel+X*(i*.153-.39)+Y*.168,Vector3(.009,.133,.008),"718490")
+	f.box(Y*.1,Vector3(1.47,.062,.374),"dbe3dd",.026)
+	f.box(Y*.166,Vector3(.97,.124,.335),"123450",.04)
+	f.box(Y*.24,Vector3(1.03,.026,.376),"f5ede0",.011)
+	f.box(Y*.26+X*.21,Vector3(.34,.057,.239),"89bcc6",.018)
+	f.rod(Y*.23-X*.28,Y*.375-X*.32,.019,"dfe9eb",6)
+	f.box(Y*.375-X*.32,Vector3(.092,.014,.028),"fcbd77",0.,Vector3.ZERO,1,true)
+	ferry = f.finish(self, material)
+
+
+
 func airfield():
 	var f = Forge.new()
 	# Cantilevered deck over a stepped glass elevator core.
-	f.box(PAD - Y * .91, Vector3(.69, 1.56, .68), "233540", .045)
-	for i in 12:
-		var y = PAD - Y * (.211 + i * .106)
-		f.box(y, Vector3(.746, .017, .711), "596876", .004)
-		for j in 6:
-			var key = (i * 7 + j * j + 3 * i * j) % 11
-			var glass = ["57717f", "9daeb0", "234555", "e5bd84", "425568"][key % 5]
-			f.box(
-				y + Vector3((j - 2.5) * .11, .046, .342),
-				Vector3(.096, .056, .005),
-				glass,
-				0.,
-				Vector3.ZERO,
-				1,
-				key == 3 or key == 6
-			)
+	# Glazed shaft below the platform is baked with the waterfront.
 	for s in [-1, 1]:
-		f.box(PAD + Vector3(s * .325, -.837, .351), Vector3(.029, 1.45, .025), "97a6a6")
 		f.rod(
 			PAD + Vector3(s * .29, -.47, .27),
 			PAD + Vector3(s * .479, -.062, .17),
@@ -161,6 +174,12 @@ func airfield():
 func traffic(eco):
 	var rail = fposmod(clock * 2.67 + 13.95, 40.) - 20.
 	train.position = Vector3(rail,-1.853,-14.5-.19*rail)
+	# Keep the wake on the hull, even while the camera orbits.
+	ferry.visible = !eco
+	var x = fposmod(clock*1.34+20.4,32.)-16.
+	ferry.position = Vector3(x,-3.298+.008*sin(clock*2.47),-10.6-.19*x)
+	ferry.rotation = Vector3(0.,.18776,.009*sin(clock*2.06))
+	canvas.set_shader_parameter("launch",ferry.position.x if !eco else 60.)
 	var phase = fposmod(clock, 28.)
 	var approach = 1. - smoothstep(0., 8., phase)
 	var depart = smoothstep(13., 24., phase)

@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.13.3", "The moon gate", "Visit the Skin Shop to see the new circular hotel and gardens above Pearl Bay. Turn your bot to catch the light on the glass towers and watch the skyline ripple across the water."],
 	["0.13.2", "Across the lagoon", "Look past the sailboat for new volcanic peaks, sheltered valleys and palm trees on the sandbars. Sunlight catches the ridges above the lagoon, and the water picks up the shape of the islands."],
 	["0.13.1", "Limestone Cove", "Follow a sailboat past forested cliffs and watch the surf roll up the beach. Tap Play for a closer look at your bot’s gold-rimmed shades, fresh coconut and carved teak table."],
 	["0.13.0", "Pearl Bay in daylight", "Drag your bot in the Skin Shop to look past rooftop gardens toward the new 3D skyline. Follow the train across the bay and watch sunlight slide over the twisting glass tower. Eco mode keeps the new skyline with lighter buildings."],
