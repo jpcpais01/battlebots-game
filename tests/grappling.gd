@@ -29,6 +29,8 @@ func check_pair(x, y, move):
 	var released = -1
 	var landed = false
 	var launch = 0.
+	var release_pos = Vector3.ZERO
+	var tangent = Vector3.ZERO
 	for tick in 170:
 		var pos = a.pos
 		var other = b.pos
@@ -47,6 +49,8 @@ func check_pair(x, y, move):
 			assert(!b.held and !a.grabbed and a.connected)
 			released = tick
 			launch = b.vy
+			release_pos = b.pos
+			tangent = (b.pos - a.pos).normalized().cross(Vector3.UP) * -a.side
 			scored += 1
 			# Compare the final pose with the opponent's actual shoulder
 			# surfaces after the elbow reach limits have been applied.
@@ -83,6 +87,10 @@ func check_pair(x, y, move):
 				assert(reach < 1.215 * Bout.Spec.leg_scale[b.kit[5]])
 		if b.down == 1. and !landed:
 			assert(t >= b.fall_span and t < b.fall_span + DT)
+			# With open mat behind the defender the release must
+			# continue around the pivot and carry past the thrower.
+			var carry = b.pos - release_pos
+			assert(carry.length() > 1.05 and carry.dot(tangent) > .25)
 			landings += 1
 			landed = true
 		if age == 108:

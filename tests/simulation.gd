@@ -43,7 +43,14 @@ func _init():
 					recoverable -= 1
 			if frames % 20 == 1:
 				for a in sim.frame():
-					assert(a[0].is_finite() and a[0].length() < 3.8)
+					# Airborne height is independent of the horizontal
+					# boundary. Check all eight faces of the active ring.
+					var pos = a[0]
+					assert(pos.is_finite() and pos.y >= 0.)
+					for edge in 8:
+						var angle = edge * PI * .25
+						var normal = Vector3(sin(angle), 0, cos(angle))
+						assert(pos.dot(normal) <= sim.fence_radius - Spec.APRON + .001)
 		for a in sim.fighters:
 			assert(a.hp > 0. and a.hp <= Bout.Integrity.CAPACITY)
 			for value in a.parts:

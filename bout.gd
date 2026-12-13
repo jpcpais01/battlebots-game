@@ -726,10 +726,17 @@ func sample(a, dt = 0.):
 			p.grab = smoothstep(0., 1., drive) * (1. - release)
 			if a.grabbed:
 				var phase = grip_time / grip_span
-				var turn = smoothstep(.38, 1., phase)
+				var turn = smoothstep(.31, 1., phase)
 				p.grab = maxf(p.grab, smoothstep(0., .13, grip_time))
 				p.haul = a.side * turn * (.54 if a.state == "Throw" else .24)
 				p.load = sin(PI * minf(1., phase * 1.12)) * .179
+				if a.state == "Throw":
+					# Sit below the catch, drive the hips up, then uncoil
+					# the upper body into the same turn as the release.
+					var rise = smoothstep(.48, .96, phase)
+					p.load += .048 * sin(PI * phase) - .117 * rise
+					p.hip_turn = a.side * (.21 * smoothstep(.18, .77, phase) - .14 * turn)
+					p.chest_turn = -.14 * a.side * (1. - turn) * p.grab
 		else:
 			Rig.sequence(a, p, a.state in KICKS)
 			if a.effect == Spec.FLARE_FX and int(a.side > 0) in [a.broken[3],a.broken[4]]:
@@ -761,6 +768,12 @@ func sample(a, dt = 0.):
 	if a.held:
 		p.press = smoothstep(0., .13, grip_time)
 		p.twist -= fighters[grip].side * p.press * .24
+		if fighters[grip].state == "Throw":
+			var phase = minf(1., grip_time / grip_span)
+			var release = smoothstep(.54, 1., phase)
+			p.load = .118 * sin(PI * phase) - .098 * release
+			p.press *= 1. - .82 * release
+			p.twist += fighters[grip].side * .39 * release
 
 	if a.blend_kick and a.clock < a.blend_time:
 		p.pivot = a.blend_pivot * (1. - smoothstep(0., a.blend_time, a.clock))
@@ -1132,7 +1145,12 @@ func constrain(dt = 1. / 60.):
 		# relative speed so a big reach advantage cannot teleport the feet.
 		min_gap = .98 * (a.height + b.height) * .5
 		var closing = clampf((d - min_gap) * 15., 0., 2.58)
-		var pivot = leader.side * sin(PI * phase) * (1.22 if leader.state == "Throw" else .57)
+		var pivot = leader.side * sin(PI * phase) * .57
+		if leader.state == "Throw":
+			# Retain the tangential speed at release. The other fighter
+			# moves around the thrower in the direction of their hip turn.
+			pivot = leader.side * smoothstep(.19, .94, phase) * 1.63
+			closing -= .46 * smoothstep(.78, 1., phase)
 		var relative = dir * closing + dir.cross(Y) * pivot
 		var change = (relative - (a.vel - b.vel)).limit_length(dt * 32.)
 		a.vel += change * b.mass / (a.mass + b.mass)
@@ -1308,50 +1326,126 @@ func stop_strike(a, b, hit, dt, clash = false, block = false):
 	a.vol = Rig.shapes(a)
 
 
-# Non-scoring continuation. Both rigs have advanced before this pass,
-# so a retreat frees the strike and a deflected glove can slide around
-# the armor. No attraction to a surface that has moved out of the way.
-func separate_links(a, b):
-	if a.follow.is_empty() or !a.connected or a.motor.is_empty():
+# Unilateral, non-scoring contacts. The motor can still turn and slide
+# along a plate, but the next link cannot follow through the first one.
+func separate_links(a, b, dt):
+	if a.follow.is_empty() or !a.connected or a.state in INSIDE:
 		return
 	var age = a.clock - a.stop_time
-	if age <= 0. or age >= .145:
+	var leg = a.state in KICKS
+	if age > (.345 if leg else .244) or a.clock >= Rig.reset_time(a):
 		return
-	var k = a.follow.source
-	var radius = a.vol[1][k]
-	if radius <= 0.:
-		return
-	# A brushed glove can uncover the helmet or chest in the next
-	# tick. Test nearby plates too, but never award a second hit.
-	var center = a.vol[0][k]
-	var normal = Vector3.ZERO
-	var depth = .004
-	for j in b.vol[1].size():
-		var extent = b.vol[1][j]
-		if extent <= 0.:
-			continue
-		var delta = b.vol[0][j] - center
-		var limit = extent + radius - depth
-		if delta.length_squared() >= limit * limit or limit <= 0.:
-			continue
-		var axis = delta.normalized()
-		if axis.dot(a.follow.normal) < .12:
-			continue
-		depth = extent + radius - delta.length()
-		normal = axis
-	if normal == Vector3.ZERO:
-		return
+	var side = int(a.side > 0)
+	var base = 9 * side
+	var tip = base + (11 if leg else 7)
+	var first = tip - (2 if leg else 1)
+	var link = 8 * side + (4 if leg else 0)
 	var inv = Basis(Y, -a.yaw)
-	var axis = inv * normal
-	var amount = minf(.105, depth) * (1. - smoothstep(.098, .145, age))
-	var origin = a.motor.pos
-	if a.state not in KICKS:
-		origin = inv * (a.vol[0][k] - a.pos) / a.height
-	a.motor.contact = origin - axis * (amount / a.height)
-	a.motor.velocity -= axis * maxf(0., a.motor.velocity.dot(axis))
-	a.pose = sample(a)
-	a.motor.erase("contact")
-	a.vol = Rig.shapes(a)
+	var p = a.pose
+	var length = .595 * Spec.leg_scale[a.kit[5]] if leg else .499 * Spec.arm_scale[a.kit[3]]
+	var start = p[link + 2]
+	var changed = false
+	var best_depth = INF
+	var best_pose = []
+	for pass_index in 7:
+		var depth = .003
+		var axis = Vector3.ZERO
+		var joint = -1
+		var surface_speed = 0.
+		for k in range(first, tip + 1):
+			var radius = a.vol[1][k]
+			if radius <= 0.:
+				continue
+			var center = a.vol[0][k]
+			for j in b.vol[1].size():
+				var extent = b.vol[1][j]
+				if extent <= 0.:
+					continue
+				var delta = b.vol[0][j] - center
+				var limit = extent + radius - depth
+				if limit <= 0. or delta.length_squared() >= limit * limit:
+					continue
+				# Keep the approach side even if a fast tip has already
+				# crossed the middle of a small, moving guard sphere.
+				var old = b.prev[0][j] - a.prev[0][k]
+				var n = delta.normalized()
+				if old.dot(delta) <= 0. and old.length_squared() > .0001:
+					n = old.normalized()
+				if n == Vector3.ZERO:
+					n = a.follow.normal
+				depth = extent + radius - delta.dot(n)
+				axis = inv * n
+				joint = k
+				var drift = b.vol[0][j] - b.prev[0][j]
+				surface_speed = (drift / dt - a.vel).dot(n) / a.height
+		if joint < 0:
+			break
+		# A folded knee cannot shorten its thigh. Let the suspension
+		# give under a square check before turning the thigh away.
+		if pass_index == 0 and joint == tip - 2 and depth > .018:
+			var upper = (p[link + 1] - p[link]).normalized()
+			var load = smoothstep(.47, .93, axis.dot(upper))
+			if load > 0.:
+				a.body.center.value -= axis.slide(Y) * minf(.035, depth / a.height) * load
+				a.pose = sample(a)
+				p = a.pose
+				a.vol = Rig.shapes(a)
+				continue
+		# A boot can get caught between the guard and chest. Bias
+		# opposing constraints back toward the approach side and
+		# retain the least embedded solution if they cannot agree.
+		if depth < best_depth:
+			best_depth = depth
+			best_pose = [p[link + 1], p[link + 2], p[link + 3]]
+		if pass_index == 6:
+			p[link + 1] = best_pose[0]
+			p[link + 2] = best_pose[1]
+			p[link + 3] = best_pose[2]
+			a.vol = Rig.shapes(a)
+			break
+		if pass_index >= 2:
+			var toward = inv * (b.pos - a.pos).normalized()
+			axis = (axis + toward * .68).normalized()
+		changed = true
+		var correction = -axis * minf(.14, (depth - .002) / a.height)
+		var socket = p[link]
+		var hinge = p[link + 1]
+		var end = p[link + 2]
+		# Move the knee directly on its thigh arc for a check. A shin
+		# or forearm contact also drives the bend plane away from armor.
+		if joint == tip - 2:
+			var upper = hinge - socket
+			# A nearly straight check cannot retract along the thigh.
+			# Project onto the tangent, bounded by the joint's turn rate.
+			var tangent = correction.slide(upper.normalized())
+			var gain = correction.length_squared() / maxf(.00001, tangent.length_squared())
+			var target = upper + (tangent * minf(gain, 6.)).limit_length(.103)
+			var angle = Quaternion(upper.normalized(), target.normalized())
+			hinge = socket + angle * upper
+			end = socket + angle * (end - socket)
+		else:
+			var pole = hinge - (socket + end) * .5
+			if joint != tip:
+				pole += correction * 1.36
+			end = socket + (end + correction - socket).limit_length(1.994 * length)
+			if leg:
+				end.y = maxf(.125, end.y)
+			hinge = Rig.joint(socket, end, pole, length)
+		p[link + 1] = hinge
+		p[link + 2] = end
+		if !leg:
+			p[link + 3] = Rig.seat_wrist(hinge, end, p[link + 3], .37)
+		if a.motor.has("velocity"):
+			# Remove closing speed only. Never drag a hand after an
+			# escaping opponent or add energy to a withdrawing kick.
+			var closing = a.motor.velocity.dot(axis) - maxf(0., surface_speed)
+			a.motor.velocity -= axis * maxf(0., closing)
+		a.vol = Rig.shapes(a)
+	if changed:
+		if a.motor.has("pos"):
+			a.motor.pos += p[link + 2] - start
+		if !leg:
+			a.body.guard[side].constrain(p[link + 2])
 
 
 # How well can the current stance resist a horizontal impulse? Project
@@ -1428,7 +1522,7 @@ func catch_grip(i):
 	var b = fighters[1 - i]
 	grip = i
 	grip_time = 0.
-	grip_span = .37 if a.state == "Clinch" else clampf(.32 * sqrt(b.mass / a.mass), .27, .39)
+	grip_span = .37 if a.state == "Clinch" else clampf(.414 * sqrt(b.mass / a.mass), .36, .49)
 	a.grabbed = true
 	a.duration = maxf(a.duration, a.clock + grip_span + .336)
 	b.held = true
@@ -1560,9 +1654,13 @@ func impact(i, hit, dt, clash = false):
 		b.energy = maxf(0., b.energy - 13)
 		damage = 5. if a.state == "Clinch" else 13. * a.mass / b.mass
 		var line = (b.pos - a.pos).normalized()
-		var turn = .86 if a.state == "Throw" else .32
+		var turn = -.63 if a.state == "Throw" else .32
 		push = (line + line.cross(Y) * a.side * turn).normalized()
-		var speed_out = 2.92 if a.state == "Throw" else 1.78
+		var speed_out = 1.78
+		if a.state == "Throw":
+			# Extend through the grip, adding to the velocity built in
+			# the pivot. A planted, fresh chassis can do more work.
+			speed_out = 3.32 + .55 * a.balance + .48 * a.energy / 100.
 		impulse = speed_out / (1. / a.mass + 1. / b.mass)
 	if block:
 		b.energy = maxf(0., b.energy - 6.)
@@ -1722,7 +1820,13 @@ func impact(i, hit, dt, clash = false):
 	elif zone == 5:
 		# The leg goes with a sweep while the shoulders tip the other way.
 		direction = (tip + n * (.16 * recoil)).normalized()
-	b.transmitted += direction * minf(12., recoil * 7.) * response
+	# A short local jolt precedes the slower load through the frame.
+	# Gloves and a braced guard cushion more of that leading edge.
+	var shock = direction * minf(12., recoil * 7.) * response
+	var direct = .12 if block or clash else (.41 if zone == 0 else .30)
+	b.impact_vel += shock * direct
+	b.transmitted += shock * (1. - direct)
+	var prior_sink = b.sink_speed
 	if !grab:
 		var lateral = n.slide(Y).length()
 		var crush = maxf(0., lateral - n.y * .61)
@@ -1736,8 +1840,32 @@ func impact(i, hit, dt, clash = false):
 		b.down_time = 0.
 		var lift = 0.
 		if a.state == "Throw":
-			lift = clampf(1.38 * sqrt(a.mass / b.mass), 1.15, 1.64)
-		var knock = push * impulse if grab else n * (recoil * b.mass)
+			var rise = (b.vol[0][2].y - b.prev[0][2].y) / dt
+			lift = clampf(2.06 * sqrt(a.mass / b.mass) + .28 * rise, 1.72, 2.72)
+		var knock = exchange
+		if !grab and !finale and !burning:
+			# The initial collision uses the effective mass of the
+			# striking link. Once support fails, some of the remaining
+			# closing speed of the drive goes into carrying both bodies
+			# apart. Share this impulse too, without scoring it twice.
+			var line = (b.pos - a.pos).normalized()
+			var through = travel.slide(Y)
+			var path = (n.slide(Y) + .52 * through.normalized() + .39 * line).normalized()
+			var behind = maxf(0., through.dot(path) - recoil)
+			var coupling = (.081 + .084 * a.balance) * (1. - .48 * brace_b)
+			if zone == 5:
+				coupling *= .45
+			var carry = minf(1.52, minf(recoil * 1.08, behind * coupling))
+			var extra = path * carry * 2. / (1. / b.mass + 1. / a.mass)
+			b.vel += extra / b.mass
+			a.vel -= extra / a.mass
+			knock += extra
+			# An unloaded suspension no longer continues to drive the
+			# pelvis down. Preserve rising velocity for a lifting blow.
+			b.sink_speed = prior_sink
+			if zone != 5:
+				var rising = clampf(travel.y * .18, 0., 1.2)
+				knock.y += b.mass * minf(recoil, rising + .32 * carry)
 		if finale:
 			var exit = finishing.launch(a, b, fence_radius)
 			lift = maxf(0., exit.y)
@@ -1785,7 +1913,10 @@ func impact(i, hit, dt, clash = false):
 
 func tick(dt):
 	advance(dt)
-	for a in fighters:
+	for i in 2:
+		var a = fighters[i]
+		if !a.follow.is_empty():
+			separate_links(a, fighters[1 - i], dt)
 		# Orient only after contact and paired constraints are final.
 		# A settled fall can reuse its rest dictionary across many ticks.
 		if a.down > 0.:
@@ -1830,9 +1961,6 @@ func advance(dt):
 			bot.rest = .26
 			count = null
 	else:
-		for i in 2:
-			if !fighters[i].follow.is_empty():
-				separate_links(fighters[i], fighters[1-i])
 		if finishing:
 			var owner = finishing.owner
 			if finishing.beat >= 0:
