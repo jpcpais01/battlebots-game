@@ -1,5 +1,13 @@
 # Playtest record
 
+## 0.12.1 — Island light
+
+- Replaced the beige action fill and flat gray keycaps with brighter orange buttons, pressed faces, cut corners and category colors. Used the original Pitlane display face for names, headings and results. The live and replay strips, damage cards and results keep cyan on the player's side and orange opposite, independent of paint or skin. Coaching calls have distinct icons and colored timers. Touch areas remain unchanged.
+- Rebuilt the home island with layered coastal forest, finer palms, a moving sloop, a slatted table, foil covers and more detailed drink and lounger. The sky, wave slopes, caustics, palm shadows and outdoor reflection lookup come from tools/bake_lagoon.py. Outdoor armor reflections use a private copy of the active finish. Added checks for restoration of the shared arena lookup. Water and sunlight are shader approximations. Eco omits the finer sand, wave and glint samples.
+- Godot 4.7.2 with disposable saves passed 54 touch targets at 1280×720 and 1280×570, 39 patch notes at 1120×550, the 20-skin render and save checks, career and simulated AR. The holiday test exercised the call, cancel, phone pickup, view choice, skip, background switching, four factory sets and two Eco hybrids at 30/60/120 Hz. Inspected rendered menus, live and paused HUDs, result and four cutscene angles.
+- Rendered the packaged assets from both APKs at 1280×720 on desktop Mesa llvmpipe GLES. In the opening view, draw calls went from 112 to 105 and rendered primitives from 71,454 to 88,415. Eco went from 112 to 105 calls and 55,176 to 72,137 primitives. Both passed Home, Eco, call and skip. These are scene counts. Physical phone performance, AR tracking and installation remain untested.
+- Verified ARM64 games.battlebots.pit 0.12.1 (39), BattleAR, 16 KB alignment, v2/v3/v4, certificate continuity with 0.12.0, both audio banks and ZIP integrity. APK SHA-256 546eea6827801a75c91cd0eb7cf1cdeb79bd7543982fb1592d0313d595148896.
+
 ## 0.12.0 — Follow-through
 
 - The old impact plane stopped most straight punches at first contact. The new windup estimates the motion of the target part and fades tracking before release. A separate seeded stream varies timing, effort and arc with fatigue, footing and lateral speed. A hit transfers momentum once. The loaded arm or leg continues with the hips and shoulders, sliding against nearby armor. A braced guard and a clash shorten that motion. Only heavy impacts slow live playback briefly.

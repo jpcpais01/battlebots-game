@@ -35,6 +35,8 @@ func test():
 	assert(game.beach and beach.visible and !game.garage.visible)
 	assert(game.audio.beds[0].stream.loop_mode == AudioStreamWAV.LOOP_FORWARD)
 	assert(game.hero.get_parent() == beach.seat and game.hero.scale.is_equal_approx(Vector3.ONE))
+	assert(game.hero.finish_material.get_shader_parameter("studio") == preload("res://sunroom.png"))
+	assert(beach.indoor_finish.get_shader_parameter("studio") == preload("res://studio.png"))
 	var original = game.parts.duplicate()
 	await snap("home")
 	game.action("profile")
@@ -54,6 +56,7 @@ func test():
 			and game.hero.get_parent() == game.garage
 		)
 	)
+	assert(game.hero.finish_material == beach.Forge.alloy)
 	game.action("play")
 	assert(game.choosing == "quick" and game.call_time < 0.)
 	game.back()
@@ -102,6 +105,7 @@ func test():
 	assert(game.choosing == "quick" and !beach.ringtone.playing)
 	game.action("normal")
 	assert(game.page == "fight" and !beach.visible and game.bout.bots[0].skin_id == 12)
+	assert(game.bout.bots[0].finish_material.get_shader_parameter("studio") == preload("res://studio.png"))
 	game.go("home")
 	assert(game.hero.get_parent() == beach.seat and beach.visible)
 	print(

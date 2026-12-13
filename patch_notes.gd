@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.12.1", "Island light", "Watch the sunlight move across the water and catch the robot’s armor. The beach has new islands, a sailboat, palm shadows and a more detailed call for battle. Brighter buttons and icons highlight the main actions. Your fight corner stays cyan and your opponent’s stays orange."],
 	["0.12.0", "Follow-through", "Bots read movement as they wind up. Slip late and a punch can sail past. Clean hits carry through, while a braced guard absorbs more of the drive. Watch how a bot swings its arm and steps out to catch its weight after missing a kick."],
 	["0.11.1", "Sunset over Pearl Bay", "The Skin Shop has a warmer view over the bay. Look for the sloping glass spire, the twisting tower above the air taxi pad and the last sunlight on the water."],
 	["0.11.0", "Inside fighting", "Watch for a quick fake followed by a step to the side. Bots can drive a shoulder through a guard, turn a short elbow across an opening or risk a head ram. A damaged helmet makes the ram less likely. All eight powered specials are still available."],

@@ -12,6 +12,7 @@ var drink
 var shades
 var sip = 0.
 var actor
+var indoor_finish: ShaderMaterial
 var pulse
 var ringtone = AudioStreamPlayer.new()
 var clock = 0.
@@ -102,6 +103,15 @@ func coconut():
 		f.tri(tip, tip + v - Y * .063, tip + v.rotated(Y, TAU / 10) - Y * .063)
 	f.rod(Vector3(.066, .14, .08), Vector3(.073, .14, .102), .064, "8acc26", 16)
 	f.rod(Vector3(.073, .14, .102), Vector3(.074, .14, .105), .054, "dcf979", 16)
+	# Thin pith between the wedges and the cotton edge of the parasol.
+	var lime = Vector3(.075,.14,.106)
+	for i in 8:
+		f.rod(lime, lime + X.rotated(Z,i*TAU/8.)*.051, .0017, "fffcce", 4)
+	for i in 10:
+		var edge = Vector3(.127, 0, 0).rotated(Y, TAU*i/10.)
+		var rim = tip - Y*.063
+		f.rod(rim+edge, rim+edge.rotated(Y,TAU/10.), .003, "fff6c1", 4)
+	f.rod(tip,tip+Y*.018,.008,"ffeaae",6)
 	drink = f.finish(seat, matte)
 
 
@@ -161,6 +171,12 @@ func handset():
 
 func enter(hero):
 	actor = hero
+	# Keep the arena lookup on the shared material, even if the player
+	# changes skins, rebuilds the preview or leaves during the cutscene.
+	indoor_finish = hero.finish_material
+	var outdoor = indoor_finish.duplicate()
+	outdoor.set_shader_parameter("studio", preload("res://sunroom.png"))
+	hero.replace_finish(outdoor)
 	seat.scale = Vector3.ONE * actor.scale.x
 	coast.set_shader_parameter("chair_scale", actor.scale.x)
 	actor.reparent(seat, false)
@@ -171,6 +187,8 @@ func enter(hero):
 func leave(garage):
 	ringtone.stop()
 	if is_instance_valid(actor):
+		actor.replace_finish(indoor_finish)
+		indoor_finish = null
 		actor.reparent(garage, false)
 		actor.transform = Transform3D(Basis.IDENTITY.scaled(seat.scale), Vector3.ZERO)
 		actor.pose({}, clock)

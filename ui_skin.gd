@@ -1,13 +1,13 @@
 extends Control
 const Spec = preload("res://spec.gd")
-const ORANGE = Color("f49761")
-const WHITE = Color("f2f3ef")
-const SKY = Color("9dd6d5")
-const DIM = Color("b4bfc4")
-const LINE = Color("98a4a84d")
-const DARK = Color("10171bf5")
-const GOLD = Color("e6bf84")
-const INK = Color("0c1012")
+const ORANGE = Color("ff863e")
+const WHITE = Color("f6fbff")
+const SKY = Color("5be4ff")
+const DIM = Color("bacfdf")
+const LINE = Color("87c7e85a")
+const DARK = Color("081624f5")
+const GOLD = Color("ffcd66")
+const INK = Color("101422")
 const DISPLAY = preload("res://pitlane.ttf")
 var game
 var w = 1280.
@@ -237,14 +237,13 @@ func icon(kind, x, y, size, color = WHITE):
 
 # Display type has a 700-unit cap on a 1000-unit em. Fit long labels by
 # changing their width, so every label in a column shares the same cap height.
-func title(label, x, y, size, color = WHITE, align = 0, limit = 999., stretch = .88):
+func title(label, x, y, size, color = WHITE, align = 0, limit = 999., stretch = .88, wordmark = false):
 	var text = str(label).to_upper()
-	var wordmark = text == "BATTLEBOTS"
 	var font: Font = DISPLAY if wordmark else caption
 	var length = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var sx = minf(stretch, limit / maxf(length, 1.))
 	var pos = Vector2(roundf(x - length * sx * align * .5), roundf(y + size * .35))
-	draw_set_transform_matrix(Transform2D(Vector2(sx, 0), Vector2(-.15 if wordmark else 0., 1), pos))
+	draw_set_transform_matrix(Transform2D(Vector2(sx, 0), Vector2(-.15 if wordmark else -.085 if size >= 19 else 0., 1), pos))
 	draw_string(font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 
@@ -274,10 +273,23 @@ func ticks(x, y, color, count = 3, size = 14.):
 		stripe(x + j * 7., y - size * .5, 4, size, Color(color, .32 + .68 * (j + 1.) / count), size * .32)
 
 
+# Two opposing cut corners echo the emblem. Use contiguous untextured
+# quads so GLES batches the entire face, including its edge lighting.
 func surface(x, y, dx, dy, top, base, inset = 10.):
-	# Fine highlight on brushed graphite. Keep full rectangular tap areas.
-	fade(x, y, dx, dy, top, base, true)
-	rect(x, y, dx, 1., Color(1, 1, 1, .14 if inset else .08))
+	var c = minf(inset, minf(dx, dy) * .32)
+	var right = x + dx
+	var bottom = y + dy
+	var upper = top.lerp(base, c / dy)
+	var lower = base.lerp(top, c / dy)
+	draw_primitive(PackedVector2Array([
+		Vector2(x,y), Vector2(right-c,y), Vector2(right,y+c), Vector2(x,y+c)
+	]), PackedColorArray([top,top,upper,upper]), no_uv)
+	fade(x, y + c, dx, dy - 2*c, upper, lower, true)
+	draw_primitive(PackedVector2Array([
+		Vector2(x,bottom-c), Vector2(right,bottom-c), Vector2(right,bottom), Vector2(x+c,bottom)
+	]), PackedColorArray([lower,lower,base,base]), no_uv)
+	fade(x, y, dx-c, 1.4, Color(.72,.93,1.,top.a*.46), Color(.59,.83,1.,top.a*.14))
+	fade(x, y, 1., dy-c, Color(.7,.9,1.,top.a*.23), Color(.5,.8,1.,0.), true)
 
 
 func overline(label, x, y, color = SKY):
@@ -287,36 +299,46 @@ func overline(label, x, y, color = SKY):
 
 func button(id, label, x, y, dx, dy, primary = false, symbol = "", active = false):
 	region(id, x, y, dx, dy)
-	var hot = hover == id or pressed == id
-	var top = Color("344248") if hot else Color("1a2227f4")
-	var base = Color("253035") if hot else Color("141a1ff4")
+	var held = pressed == id
+	var hot = hover == id or held
+	var top = Color("285879") if hot else Color("1d384ff5")
+	var base = Color("11283a") if hot else Color("081422f5")
 	var ink = WHITE
 	if primary:
-		top = Color("ffe3c3") if hot else Color("edb081")
-		base = Color("f9b083") if hot else Color("dc9361")
+		top = Color("ffce75") if hot else Color("ffab50")
+		base = Color("ff8031") if hot else Color("ff652b")
 		ink = INK
 	elif active:
-		top = Color("305258")
-		base = Color("203539")
+		top = Color("126387")
+		base = Color("07364b")
 		ink = SKY
-	if pressed == id:
-		y += 2
-		dy -= 2
-		top = top.lightened(.13)
-	surface(x, y, dx, dy, top, base)
+	if held:
+		y += 3.
+		dy -= 3.
+		top = base.lerp(top, .35)
+		base = top.lightened(.18)
+	var edge = 14. if primary else 9.
+	surface(x, y, dx, dy, top, base, edge)
 	var cy = y + dy * .5
 	if primary:
+		fade(x, y, dx-edge, 2, Color("fff1bbf0"), Color("fff0b87a"))
+		rect(x + edge, y + dy - 3, dx - edge, 3, Color("9c311b90"))
+		# Offset fins leave the icon and the whole label unobscured.
+		if symbol:
+			for i in 3:
+				stripe(x + dx - 73 + i * 18, y, 12, dy - 3, Color(.62,.16,.03,.09 + i*.075), 21.)
 		if game.fade > 0.:
-			var sweep = x + 8 + (dx - 67) * reveal()
-			stripe(sweep, y + 3, 22, dy - 8, Color(1, 1, 1, .13 * sin(PI * reveal())), 25.)
-		rect(x, y + dy - 1, dx, 1, Color("f6ddbc88"))
+			var sweep = x + 17 + (dx - 79) * reveal()
+			stripe(sweep, y + 3, 21, dy - 8, Color(1, 1, 1, .19 * sin(PI * reveal())), 25.)
 	elif hot or active:
-		rect(x, y + 12, 3, dy - 12, SKY)
+		rect(x, y, 3, dy-edge, SKY)
+		fade(x+edge, y+dy-2, dx-edge, 2, SKY, Color(SKY, .06))
 	if !label:
-		icon(symbol, x + dx * .5, cy, 29, SKY if hot else ink)
+		icon(symbol, x + dx * .5, cy, 29, WHITE if hot else SKY)
 	elif symbol:
-		icon(symbol, x + 34, cy, 27, ink if primary else SKY)
-		title(label, x + 61, cy, 22 if primary else 19, ink, 0, dx - 74)
+		icon(symbol, x + 34, cy, 31 if primary else 27, ink if primary else SKY)
+		var size = 32 if id == "play" else 23 if primary else 19
+		title(label, x + 61, cy, size, ink, 0, dx - (130 if primary else 74), .98, id == "play")
 	else:
 		title(label, x + dx * .5, cy, 22 if primary else 18, ink, 1, dx - 32)
 
@@ -329,7 +351,7 @@ func modal(label, dx, dy):
 	stripe(x + 25, y, 87, 4, ORANGE)
 	ticks(x + 118, y + 2, ORANGE, 3, 4.)
 	button("back", "", x + 26, y + 25, 62, 58, false, "back")
-	title(label, x + 112, y + 54, 32, WHITE, 0, dx - 183)
+	title(label, x + 112, y + 54, 32, WHITE, 0, dx - 183, .88, true)
 	rect(x + 28, y + 101, dx - 56, 1, LINE)
 
 
@@ -382,7 +404,7 @@ func brand():
 		ORANGE
 	)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
-	title("BATTLEBOTS", x + 67, y, 32, WHITE, 0, 242, .98)
+	title("BATTLEBOTS", x + 67, y, 32, WHITE, 0, 242, .98, true)
 
 
 func bar(label = ""):
@@ -391,7 +413,7 @@ func bar(label = ""):
 		brand()
 	else:
 		button("back", "", mx, my + 21, 64, 61, false, "back")
-		title(label, mx + 88, my + 51, 27, WHITE, 0, 260)
+		title(label, mx + 88, my + 51, 27, WHITE, 0, 260, .88, true)
 	var end = w - mx
 	if !label:
 		button("settings", "", end - 60, my + 21, 60, 60, false, "gear")

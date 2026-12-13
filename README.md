@@ -6,6 +6,12 @@ The Android build targets ARM64 phones running Android 7.0 or later with OpenGL 
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
 
+## 0.12.1 update — Island light
+
+Watch the sailboat cross the sun’s reflection and look for the palm shadows moving over the sand. The robot’s metal and sunglasses pick up the colors of the lagoon. Tap Play for a closer look at the new lounger, books and table during the call.
+
+The menus have brighter icons and a stronger orange action button. In a fight, your corner stays cyan and the opponent’s stays orange, even when both bots wear the same paint. The controls and touch areas stay in place.
+
 ## 0.12.0 update — Follow-through
 
 Watch the hips and shoulders after a clean hit. A punch can keep driving a retreating opponent back, glance off moving armor or come up short against a braced guard. Bots read motion during the windup and commit to a line at release. A late slip can leave a fist swinging through empty space.
@@ -175,7 +181,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.12.0 package uses Android version code 38 and the same signing certificate as 0.11.1 (code 37), 0.11.0 (code 36), 0.10.0 (code 35), 0.9.0 (code 34), 0.8.1 (code 33), 0.8.0 (code 32), 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.12.1 package uses Android version code 39 and the same signing certificate as 0.12.0 (code 38), 0.11.1 (code 37), 0.11.0 (code 36), 0.10.0 (code 35), 0.9.0 (code 34), 0.8.1 (code 33), 0.8.0 (code 32), 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -266,7 +272,7 @@ The Android preset targets ARM64 with OpenGL ES 3, SDK 36 and a minimum API leve
 
 ## Rebuilding the graphics
 
-Run `python3 tools/bake_beach.py` with NumPy, Pillow and SciPy to regenerate the ocean noise, surf and ringtone. The beach scene and props are built by `island.gd` and animated by `holiday.gd`. Use NumPy and Pillow with `python3 tools/bake_skins.py` for the wrap atlas and `python3 tools/bake_skyline.py` for the rooftop panorama. The skyline and bridge are baked. The river ripples in `estuary.gdshader`. The nearer pad, air taxis, capsule and turntable are meshes in `skyline.gd`. Eco freezes the river and removes two distant flights. Run `python3 tools/bake_capsule.py` with NumPy and SciPy to rebuild the capsule sound. The original Pitlane display face is built from polygon outlines in `tools/make_display.py`. Run with Python and fontTools to regenerate `pitlane.ttf`. Regenerate the two picker illustrations with `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 960x448 --fixed-fps 30 --rendering-driver opengl3_es -s tests/bake_views.gd` on a graphical display. Run `godot --headless --import` after regenerating assets.
+Run `python3 tools/bake_beach.py` with NumPy, Pillow and SciPy to regenerate the ocean noise, surf and ringtone. Run `python3 tools/bake_lagoon.py` with the same dependencies to rebuild the clouds, water slopes, caustics, palm shadows and outdoor reflection map. The beach scene and props are built by `island.gd` and animated by `holiday.gd`. Use NumPy and Pillow with `python3 tools/bake_skins.py` for the wrap atlas and `python3 tools/bake_skyline.py` for the rooftop panorama. The skyline and bridge are baked. The river ripples in `estuary.gdshader`. The nearer pad, air taxis, capsule and turntable are meshes in `skyline.gd`. Eco freezes the river and removes two distant flights. Run `python3 tools/bake_capsule.py` with NumPy and SciPy to rebuild the capsule sound. The original Pitlane display face is built from polygon outlines in `tools/make_display.py`. Run with Python and fontTools to regenerate `pitlane.ttf`. Regenerate the two picker illustrations with `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 960x448 --fixed-fps 30 --rendering-driver opengl3_es -s tests/bake_views.gd` on a graphical display. Run `godot --headless --import` after regenerating assets.
 
 The canvas, figure and armor maps are generated offline from original designs. From the project root run `python3 tools/bake_canvas.py`, `python3 tools/bake_fans.py` and `python3 tools/bake_panels.py` with Pillow, NumPy and SciPy installed. Use the existing Pitlane face for the floor lettering. Import the maps before regenerating the picker illustrations.
 

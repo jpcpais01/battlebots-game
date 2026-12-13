@@ -76,20 +76,26 @@ func apply_skin(id: int):
 		crest = null
 	skin_id = id
 	paint = base_paint if !id else SkinBook.INKS[id]
-	var previous = finish_material
+	var material = finish_material
 	if id:
-		if previous == Forge.alloy:
-			finish_material = Forge.alloy.duplicate()
-		finish_material.set_shader_parameter("wrap_tile", SkinBook.coating(id))
+		if material == Forge.alloy:
+			material = Forge.alloy.duplicate()
+		material.set_shader_parameter("wrap_tile", SkinBook.coating(id))
 		var ink = Color(paint)
-		finish_material.set_shader_parameter("wrap_light", Vector3(ink.r, ink.g, ink.b))
-		crest = preload("res://skin_crown.gd").build(shields[0], id, paint, finish_material)
+		material.set_shader_parameter("wrap_light", Vector3(ink.r, ink.g, ink.b))
+		crest = preload("res://skin_crown.gd").build(shields[0], id, paint, material)
 	else:
-		finish_material = Forge.alloy
-	if previous != finish_material:
-		for mesh in find_children("*", "MeshInstance3D", true, false):
-			if mesh.material_override == previous:
-				mesh.material_override = finish_material
+		material = Forge.alloy
+	replace_finish(material)
+
+
+func replace_finish(material):
+	if material == finish_material:
+		return
+	for mesh in find_children("*", "MeshInstance3D", true, false):
+		if mesh.material_override == finish_material:
+			mesh.material_override = material
+	finish_material = material
 
 
 func link(obj, begin, end):
