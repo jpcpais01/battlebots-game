@@ -19,6 +19,8 @@ void vertex(){
 	follow*=follow;
 	float lag=.12+.08*noise+.035*sector;
 	float reaction=smoothstep(.03,.63,cheer)*(1.-smoothstep(.80,1.,cheer+lag));
+	// Reach above the normal cheer on a last-second recovery.
+	reaction=max(reaction,1.42*smoothstep(.82,1.32,cheer));
 	float response=reaction*(.7+.3*noise)+.095*follow;
 	float rise=response*(.13+.095*surge);
 	VERTEX.y+=sin(clock*3.+phase)*.021+rise;

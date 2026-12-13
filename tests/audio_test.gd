@@ -18,7 +18,7 @@ func test():
 	game.set_process(false)
 	var mix = game.audio
 	mix.noise.seed = 49
-	assert(mix.clips.size() == 105 and "flare" in mix.clips and mix.players.size() == 16)
+	assert(mix.clips.size() == 116 and "flare" in mix.clips and mix.players.size() == 16)
 	assert(AudioServer.bus_count == bus_count + 3)
 	for name1 in mix.clips:
 		var s = mix.clips[name1]
@@ -58,6 +58,7 @@ func test():
 	game.start("quick")
 	mix._process(.1)
 	assert(mix.beds[1].playing)
+	check_pip(mix)
 	game.back()
 	mix._process(.5)
 	assert(!mix.beds[1].playing)
@@ -119,7 +120,7 @@ func test():
 	await create_timer(.2).timeout
 	assert(AudioServer.bus_count == bus_count)
 	print(
-		"PASS 105 cues, loops, pool priority, mute, pause, voice isolation, single landing, recovery steps, hit layers and replay"
+		"PASS 116 cues, loops, pool priority, mute, pause, voice isolation, single landing, recovery steps, hit layers and replay"
 	)
 	quit()
 
@@ -191,3 +192,32 @@ func throw_replay(game):
 			break
 	assert(heard == [0, 1])
 	return grip >= 0 and landing > grip and landing < bout.highlight.size() - 1
+
+func check_pip(mix):
+	mix.commentary_enabled = false
+	for beat in range(1, 11):
+		mix.call_number(beat)
+		assert(mix.caller.playing and mix.caller.stream == mix.clips["pip" + str(beat)])
+		assert(mix.caller.stream.get_length() < .8)
+	assert(mix.bell_in > 0.)
+	var before = mix.serial
+	mix._process(.4)
+	assert(mix.serial == before)
+	mix._process(.2)
+	assert(mix.serial == before + 1 and mix.bell_in <= 0.)
+	mix.pause_match(true)
+	assert(!mix.caller.playing)
+	mix.pause_match(false)
+	mix.replay = true
+	mix.call_number(9)
+	assert(!mix.caller.playing)
+	mix.replay = false
+	mix.call_number(9)
+	mix.enabled = false
+	assert(!mix.caller.playing)
+	mix.enabled = true
+	mix.cheer_wait = 2.
+	mix.comeback(9)
+	assert(mix.players[0].stream == mix.clips.miracle and mix.players[0].playing)
+	mix.stop_effects()
+	mix.commentary_enabled = true

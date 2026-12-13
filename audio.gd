@@ -19,6 +19,9 @@ var startup = .35
 var paused = false
 var booth = preload("res://commentary.gd").new()
 var speaker = AudioStreamPlayer.new()
+var caller = AudioStreamPlayer.new()
+var suspense := 0.
+var bell_in := 0.
 var duck := 0.
 var replay = false:
 	set(value):
@@ -44,7 +47,8 @@ var enabled = true:
 		enabled = value
 		if !enabled:
 			quiet_booth()
-			for player in players + beds:
+			stop_effects()
+			for player in beds:
 				player.stop()
 
 
@@ -90,6 +94,9 @@ func _ready():
 	speaker.bus = MIX
 	speaker.volume_db = -.5
 	add_child(speaker)
+	caller.bus = MIX
+	caller.volume_db = -2.
+	add_child(caller)
 	for i in 2:
 		var pan = AudioEffectPanner.new()
 		pan.pan = -.47 if i == 0 else .47
@@ -120,6 +127,7 @@ func quiet_booth():
 
 func scene(page):
 	quiet_booth()
+	suspense = 0.
 	if page == "fight":
 		booth.reset()
 	ambient_gain = -22. if page == "beach" else -31.
@@ -141,7 +149,34 @@ func scene(page):
 			bed.stop()
 
 
+func call_number(beat):
+	# A referee call is live only. Never pitch-shift or record it in a replay.
+	if !enabled or paused or replay:
+		return
+	caller.stream = clips["pip" + str(beat)]
+	caller.play()
+	if beat == 10:
+		bell_in = .56
+		reaction(1.)
+	elif beat in [4, 7, 9]:
+		play(variant("cheer", 3), -16. + (beat - 4) * 1.8, .91 + beat * .016, 0., 2)
+
+
+func comeback(beat):
+	if !enabled or paused or replay:
+		return
+	# Don't let the cheer cooldown swallow a get-up on the last beat.
+	excitement = 1.
+	cheer_wait = 2.35
+	if beat >= 8:
+		play("miracle", 2. if beat == 9 else -1., 1., 0., 4)
+	else:
+		play(variant("cheer", 3), -9. + beat * .6, 1., 0., 2)
+
+
 func stop_effects():
+	caller.stop()
+	bell_in = 0.
 	for player in players:
 		player.stop()
 
@@ -158,6 +193,13 @@ func _process(dt):
 		return
 	if can_comment():
 		booth.advance(dt, speaker)
+	if bell_in > 0.:
+		bell_in -= dt
+		if bell_in <= 0.:
+			play("bell", -9., .83, 0., 3)
+	# Keep the booth audible between syllables, even on a long call.
+	speaker.volume_db = move_toward(speaker.volume_db, -8. if caller.playing else -.5,
+		dt * (180. if caller.playing else 42.))
 	# Ride the effects pool under the call, never gate a fresh strike.
 	# Restore the crowd slowly so adjacent words don't pump the ambience.
 	var target := 1. if speaker.playing else 0.
@@ -177,7 +219,11 @@ func _process(dt):
 			bed.play()
 		if bed.playing:
 			var gain = ambient_gain if i == 0 else (-26. if replay else -19. + excitement * 6.)
-			gain -= 6. * duck
+			if i == 1 and !replay and suspense > 0.:
+				gain = maxf(gain, -19. + suspense * 10.)
+				gain -= (6. - 3. * suspense) * duck
+			else:
+				gain -= 6. * duck
 			bed.volume_db = move_toward(
 				bed.volume_db, gain if active else -60., dt * (74. if active else 154.)
 			)

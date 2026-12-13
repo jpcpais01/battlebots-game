@@ -5,6 +5,7 @@ const LEAD = 0
 const ANALYST = 1
 const ROBOT = 2
 const HISTORY = 24
+const LATE_RISE = 16
 const EXCLAMATIONS = ["pop0", "pop1", "pop2", "pop3", "pop4", "pop5", "pop6", "pop7",
 	"oh0", "oh1", "oh2", "oh3", "oh4", "oh5"]
 const SHOCK = ["shock0", "shock1", "shock2", "shock3"]
@@ -95,7 +96,7 @@ func silence():
 
 # A single expiring slot keeps descriptions tied to the action. The best
 # candidate can displace an unsaid line, never overlap or cut off speech.
-func offer(keys, role, rank, lifetime = 1.24, delay = .14):
+func offer(keys, role, rank, lifetime = 1.24, delay = .14, count_call = false):
 	# Urgent calls may use the breathing room after a read, never the read itself.
 	if role == ROBOT and time < next_stat and !terminal:
 		return
@@ -117,10 +118,32 @@ func offer(keys, role, rank, lifetime = 1.24, delay = .14):
 		if !voices.has(key) or used.has(key) or key in recent or key == opener or key == finisher:
 			continue
 		pending = {
-			"key": key, "role": role, "priority": priority,
+			"key": key, "role": role, "priority": priority, "count_call": count_call,
 			"until": time + lifetime, "at": maxf(time + delay, ready)
 		}
 		return
+
+
+func watch_count(beat, standing):
+	# Come in just after Pip. Short reactions leave room for the next beat.
+	if standing:
+		if beat >= 8:
+			offer(["rise0", "rise1", "rise2"], LEAD, LATE_RISE, 1.2, .06, true)
+			# If all three get-up calls were used, go straight to disbelief.
+			offer(["shock1", "shock3", "oh0", "oh5"], LEAD, 15, 1.2, .08, true)
+		else:
+			offer(["rise0", "rise1", "rise2"], LEAD, 10, .9, .09, true)
+			offer(["recovery", "recover1", "recover2"], ANALYST, 9, .9, .14, true)
+		return
+	match beat:
+		2:
+			offer(["ground0"], ANALYST, 9, .73, .41, true)
+		5:
+			offer(["danger0", "danger1"], LEAD, 10, .71, .46, true)
+		7:
+			offer(["react0"], ANALYST, 11, .65, .51, true)
+		8:
+			offer(["pop7", "pop0", "pop1", "oh1"], LEAD, 12, .91, .43, true)
 
 
 func observe(sim, enabled):
@@ -138,7 +161,7 @@ func observe(sim, enabled):
 		if sim.cause == "DECISION":
 			offer(["decision"], LEAD, 20, 3.7)
 		else:
-			offer(["ko0", "ko1", "ko2", "ko3", "ko4", "ko5", "ko6", "ko7"], LEAD, 20, 3.7)
+			offer(["ko0", "ko1", "ko2", "ko3", "ko4", "ko5", "ko6", "ko7"], LEAD, 20, 3.7, .68 if sim.count else .14)
 		if sim.fighters[sim.result].hp == 155.:
 			outro = "flawless"
 		elif sim.seconds < 15.:
@@ -152,6 +175,14 @@ func observe(sim, enabled):
 	for event in sim.events:
 		if event[0] == "hit":
 			contact(sim, event, enabled)
+		elif event[0] == "up":
+			prior_down[event[1]] = 0.
+			if enabled:
+				watch_count(event[2], true)
+		elif enabled and event[0] == "count" and !sim.count.rising:
+			watch_count(event[2], false)
+	if sim.count:
+		return
 	for i in 2:
 		var down = sim.fighters[i].down
 		if enabled and prior_down[i] >= .05 and down < .05:
@@ -356,11 +387,18 @@ func advance(dt, player):
 	recent.append(key)
 	if recent.size() > HISTORY:
 		recent.pop_front()
+	var count_call = pending.get("count_call", false)
+	var comeback = count_call and pending.priority == LATE_RISE
 	pending = {}
 	player.stream = voices[key]
 	player.play()
 	speaking_to = time + player.stream.get_length()
 	free_at = speaking_to + random.randf_range(.88, 1.62)
+	if count_call:
+		if comeback:
+			var response = player.stream.get_length() + .10
+			offer(["shock0", "shock1", "shock3", "oh0", "oh5"], LEAD, 12, response + .31, response, true)
+		return
 	if key in EXCLAMATIONS or key in SHOCK:
 		last_reaction = time
 		# Answer an actual live exclamation on the other mic. This is a

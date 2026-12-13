@@ -1,4 +1,4 @@
-"""Bake the original sound bank with Python 3, NumPy and SciPy. No sample inputs."""
+"""Bake the original sound bank with Python 3, NumPy, SciPy and FFmpeg with libflite."""
 from pathlib import Path
 import struct
 import numpy as np
@@ -640,6 +640,59 @@ def flare():
     s.save("release8", .54)
 
 
+def count_in():
+    """Use offline Flite only for articulation. Resynthesize on Pip's own oscillators."""
+    from scipy.ndimage import gaussian_filter1d
+    import subprocess
+
+    def spectrum(x):
+        return signal.stft(x, RATE, nperseg=1024, noverlap=896)[2]
+
+    def envelope(z):
+        return np.sqrt(gaussian_filter1d(abs(z)**2, 2.2, axis=0))
+
+    carrier_rng = np.random.default_rng(4)
+    words = "one two three four five six seven eight nine ten".split()
+    lengths = [.38, .36, .41, .40, .43, .46, .51, .38, .47, .54]
+    for beat, (word, seconds) in enumerate(zip(words, lengths), 1):
+        raw = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"flite=text={word}:voice=rms",
+            "-ar", str(RATE), "-f", "f32le", "-"
+        ])
+        src = np.frombuffer(raw, dtype="<f4")
+        voiced = np.flatnonzero(abs(src) > .007 * max(abs(src)))
+        shape = envelope(spectrum(src[max(0, voiced[0]-480):voiced[-1]+480]))
+        # The second register steps higher as the count tightens. Ten resolves low.
+        t = time(seconds)
+        u = t / seconds
+        contour = np.interp(u, [0, .13, .18, .62, .68, 1], [-2, 0, 2, 2, 0, -2])
+        pitch = 167 * 2**((contour + .46*beat) / 12)
+        if beat == 10:
+            pitch = np.interp(u, [0, .23, .62, .68, 1], [190, 213, 176, 141, 122])
+        phase = np.cumsum(pitch) / RATE
+        carrier = (phase % 1 - .5) + .36*((phase*.5) % 1 - .5) + .22*((phase*1.5) % 1 - .5)
+        z = spectrum(carrier + .025*carrier_rng.standard_normal(len(t)))
+        # Retain short sibilants and stops without copying any waveform.
+        pos = np.linspace(0, shape.shape[1]-1, z.shape[1])
+        a = pos.astype(int)
+        target = shape[:, a]*(1-(pos-a)) + shape[:, np.ceil(pos).astype(int)]*(pos-a)
+        freq = np.fft.rfftfreq(1024, 1/RATE)
+        presence = 1 + .68*np.exp(-((freq-2900)/1850)**2)
+        z *= target * presence[:, None] / (envelope(z) + 1e-8)
+        x = signal.istft(z, RATE, nperseg=1024, noverlap=896)[1][:len(t)]
+        x = signal.sosfilt(signal.butter(2, [82, 10200], 'bandpass', fs=RATE, output='sos'), x)
+        x = np.tanh(.39*x/np.std(x)) * np.clip((seconds-t)*100, 0, 1)
+        x = np.pad(x, (0, round(.15*RATE)))
+        x += .43*signal.fftconvolve(x, HALL)[:len(x)]
+        save("pip"+str(beat), x)
+
+    # A nearby shout, then a second wave from the back rows as the bot stands.
+    t = time(3.55)
+    swell = np.interp(t, [0, .06, .34, .58, 1.08, 1.65, 2.4, 3.55],
+                      [0, .82, 1, .72, 1.18, 1, .6, 0])
+    save("miracle", np.column_stack([stadium(3.55, True)*swell for _ in range(2)]))
+
+
 def bake():
     impacts()
     drives()
@@ -648,6 +701,7 @@ def bake():
     ambience()
     referee()
     flare()
+    count_in()
     path = Path(__file__).resolve().parents[1] / "sound.bank"
     with path.open("wb") as out:
         out.write(struct.pack("<4sII", b"BOT1", RATE, len(bank)))

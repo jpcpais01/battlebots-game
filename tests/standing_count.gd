@@ -77,6 +77,8 @@ func run_case(match_seed, expected, hz):
 		if count.number != prior:
 			assert(count.number == prior + 1)
 			prior = count.number
+			assert(game.audio.caller.stream == game.audio.clips["pip" + str(prior)])
+			assert(is_equal_approx(game.audio.suspense, count.tension()))
 			if prior < 10:
 				rng.randf()
 			assert(absf(count.elapsed - prior) < .06)
@@ -134,8 +136,11 @@ func test():
 				break
 		assert(sim.seconds == 90. and sim.clock > 9.)
 		assert(sim.cause == ("KNOCKOUT" if match_seed == 151 else "DECISION"))
+	# Retire pending voices on the audio thread before removing the buses.
+	game.audio.enabled = false
+	await process_frame
+	await create_timer(.42).timeout
 	game.queue_free()
-	await process_frame
-	await process_frame
+	await create_timer(.2).timeout
 	print("PASS count cadence, condition, pause, recovery, ten, impact replay and final bell")
 	quit()

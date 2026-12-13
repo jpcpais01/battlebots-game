@@ -92,12 +92,12 @@ func _init(camera, audio, stage, pair, inks, match_seed, detailed := true):
 func react(event):
 	if event[0] == "count":
 		var beat = event[2]
-		cheer = maxf(cheer, .24 + beat * .065)
+		cheer = maxf(cheer, .17 + beat * .055)
 		if sim.result != -1:
 			replay_delay = .94
 		return
 	if event[0] == "up":
-		cheer = 1.
+		cheer = 1.5 if event[2] >= 8 else 1.
 		banner = .78
 		caption = "BACK UP"
 		if review_on_rise and sim.result < 0:
@@ -552,6 +552,8 @@ func update(dt):
 			sim.tick(1. / 60)
 			for event in sim.events:
 				react(event)
+			if sim.count:
+				cheer = maxf(cheer, .53 * sim.count.tension())
 			wear.advance_floor(sim.clock, sim.fighters, foley)
 			foley.motion(sim)
 			var key = sim.frame()

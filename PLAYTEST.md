@@ -1,5 +1,13 @@
 # Playtest record
 
+## 0.15.1 — Nine and rising
+
+- The count previously used a pitched readiness chirp. Pip now speaks ten offline calls on a dedicated channel routed through the existing limiter. Flite supplies articulation to a custom oscillator bank at build time. The 105 previous cues are byte-identical and the 160 commentary recordings are unchanged. The new mono numbers and stereo comeback swell add 828,468 bytes to the bank.
+- Crowd volume and spectator movement rise with the live count. The booth reacts to failed attempts and waits for the actual stand before celebrating. At eight or nine, a second lead call and a two-wave roar can carry into the replay. On ten, the bell and knockout call wait for the word to clear. No extra decisions or draws on the fight RNG.
+- PocketSphinx with a ten-word grammar identified all ten isolated clips. That check does not measure phone-speaker intelligibility. Recorded the game mixer at 30 FPS with a seeded cross, a recovery at nine (162) and a count-out (151). Checked the sequence and timing against the source bank and booth log.
+- Godot 4.7.2 passed audio, coaching voice, standing count (1, 4, 9 and 10), commentary (112 unique calls across 12 seeded bouts), referee and graphical patch-note tests at 1280×570. The count test now lets the audio thread retire pending playbacks before freeing the buses. Its verbose rerun exited cleanly.
+- Verified package games.battlebots.pit 0.15.1 (47), ARM64, BattleAR, 16 KiB alignment, both audio banks, updated compiled scripts, v2/v3 and v4 sidecar and the 0.15.0 certificate. APK SHA-256 `a2d9144437ddee7de7a961e4519c7d0de03292fc27df6219c2d3420756c497e6`. Desktop checks only. Physical Android playback, performance and AR remain untested.
+
 ## 0.15.0 — Beat the count
 
 - Previously a strike either ended the bout instantly or returned the bot to its feet on a fixed timer. Pip now starts a live ten-count at hip contact. Critical impacts, chassis condition, leg damage, energy and accumulated knockdowns affect a fresh recovery roll at seconds one through nine. The count has its own seeded random stream. A throw keeps its grapple recovery.

@@ -26,6 +26,11 @@ func _init(index: int, bot, strike: String, slot: int, force: float, severe: boo
 		+ .055 * mini(4, bot.knocks - 1) + force * (.10 + .18 * Integrity.VITAL[slot]), 0., 1.)
 
 
+# Presentation only. Hold the tension until the bot has actually stood up.
+func tension() -> float:
+	return smoothstep(1., 9.5, elapsed) if number < LIMIT else 0.
+
+
 func chance(beat: int) -> float:
 	if beat < 1 or beat >= LIMIT:
 		return 0.

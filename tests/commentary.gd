@@ -43,6 +43,7 @@ func test():
 	check_controls(game)
 	check_priority(desk)
 	check_reactions(desk)
+	check_count(desk)
 	check_matches(desk, roles)
 	mix.enabled = false
 	await process_frame
@@ -220,3 +221,43 @@ func check_matches(desk, roles):
 	assert(full >= 8 and unique.size() >= 55)
 	assert(counts[0] > counts[1] + counts[2] and counts[1] >= 10 and counts[2] >= 8)
 	print("Commentary calls ", counts, " unique ", unique.size(), " all three voices ", full, "/12")
+
+func check_count(desk):
+	var player = ClockPlayer.new()
+	for stood in [true, false]:
+		desk.reset()
+		desk.recent.clear()
+		var sim = Bout.new([Spec.standard, Spec.standard], 37)
+		sim.clock = 30.
+		var bot = sim.fighters[1]
+		bot.knocks = 1
+		bot.down = 1.
+		sim.count = Bout.StandingCount.new(1, bot, "Cross", 0, 1., true)
+		for beat in range(1, 10):
+			sim.count.rising = stood and beat == 9
+			sim.events.assign([["count", 1, beat]])
+			desk.observe(sim, true)
+			for i in 60:
+				desk.advance(1. / 60., player)
+			assert(!desk.last_line.begins_with("rise") and !desk.last_line.begins_with("ko"))
+		assert(desk.used.has("ground0") and desk.used.has("react0"))
+		assert(desk.used.has("danger0") or desk.used.has("danger1"))
+		if stood:
+			bot.down = 0.
+			sim.count = null
+			sim.events.assign([["up", 1, 9]])
+			desk.observe(sim, true)
+			desk.advance(.12, player)
+			assert(desk.last_line.begins_with("rise"))
+			desk.highlight()
+			desk.advance(player.stream.get_length() + .15, player)
+			assert(desk.last_line in ["shock0", "shock1", "shock3", "oh0", "oh5"])
+		else:
+			sim.result = 0
+			sim.cause = "KNOCKOUT"
+			sim.events.assign([["count", 1, 10]])
+			desk.observe(sim, true)
+			desk.advance(.55, player)
+			assert(!desk.last_line.begins_with("ko"))
+			desk.advance(.16, player)
+			assert(desk.last_line.begins_with("ko"))
