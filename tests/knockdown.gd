@@ -325,8 +325,60 @@ func check_direction(kit):
 	assert(sweep.delay > high.delay + .1 and sweep.boot > high.boot + .115)
 
 
+# A long finisher launch used to lock the trunk horizontal at the
+# apex and hold it there until touchdown. Measure actual rotation and
+# the delay between the back plate catching and the pelvis settling.
+func check_flight(kit):
+	var sim = Bout.new([kit, KITS[0]], 17)
+	var a = sim.fighters[0]
+	a.vel = Basis(Vector3.UP, a.yaw) * Vector3(.35, 0., -2.64)
+	var fall = Bout.Knockdown.new(a, a.vol[0][0], a.vel * a.mass, 4.93, DT)
+	a.fall = fall
+	sim.transition(a, "Down", 1.77)
+	var last = (a.pose.hip * a.pose.chest).basis.y
+	var turn = 0.
+	var returned = false
+	var rocking = 0.
+	for i in 106:
+		fall.advance(a, DT, false)
+		var p = fall.sample(a)
+		var axis = (p.hip * p.chest).basis.y
+		var time = a.down_time / a.fall_span
+		if time > .43 and time < .78:
+			var travel = last.angle_to(axis)
+			assert(travel > .006 and travel < .068)
+			turn += travel
+		if fall.catch_time >= 0.:
+			returned = returned or fall.angular_speed < -.3
+			rocking = maxf(rocking, absf(fall.recoil))
+		for k in [0, 8]:
+			var arm = .499 * Bout.Spec.arm_scale[kit[3]]
+			assert(absf(p[k + 1].distance_to(p[k]) - arm) < .003)
+			assert(absf(p[k + 1].distance_to(p[k + 2]) - arm) < .003)
+		last = axis
+	assert(turn > .32 and returned)
+	assert(fall.catch_time > .78 * a.fall_span and fall.catch_time <= fall.shoulder_contact)
+	assert(fall.shoulder_contact < fall.wake and fall.sample(a) == fall.rest)
+	if fall.first_pad in [0, 1]:
+		assert(rocking > .004)
+	# A failed push has a free drop, one small rebound, then leaves
+	# the next count a motionless starting pose.
+	fall.brace(a, .218)
+	var trough = 1.
+	var rebound = false
+	for i in 60:
+		fall.advance(a, DT, false)
+		if i >= 30:
+			trough = minf(trough, fall.rise_time)
+			rebound = rebound or fall.rise_time > trough + .004
+	assert(rebound and fall.attempt == 0. and a.down == 1. and !fall.rising)
+
+
 func run():
 	check_dynamics()
+	for maker in 4:
+		check_flight(KITS[maker])
+	print("PASS airborne rotation, arm reach, impact recoil and failed recovery")
 	for kit in KITS:
 		check_direction(kit)
 		for lift in [0., 1.52]:

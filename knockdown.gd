@@ -26,8 +26,14 @@ var launch_hip: Transform3D
 var twist: float
 var twist_speed: float
 var stop_twist: float
+var winding: float
 var stop_bank: float
 var sweep: float
+var post_time: float
+var post_speed: float
+var damping: float
+var rim_bounce: float
+var catch_time := -1.
 var first_pad := -1
 var closing_speed := 0.
 var pad_height: Array[float] = []
@@ -43,6 +49,8 @@ var ankle_vel: Array[Vector3] = []
 const H := 1. / 120.
 const SETTLE := .32
 var impact_speed: float
+var recoil := 0.
+var recoil_rate := 0.
 var settle_time := SETTLE
 var wake: float
 var rising := false
@@ -50,6 +58,7 @@ var base: Vector3
 var facing: float
 var rise_time := 0.
 var rise_begin := 0.
+var rise_load: float
 var attempt_start := 0.
 var attempt := 0.
 var first_boot: int
@@ -59,6 +68,8 @@ var head_offset: Vector3
 var post: int
 var hand_drift: Array[Vector3] = []
 var flex_start: Array[float] = []
+var hand_speed: Array[float] = []
+var hand_gravity: Array[float] = []
 var hinge_start: Array[Quaternion] = []
 var hinge_end: Array[Quaternion] = []
 
@@ -147,11 +158,20 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 	stop_bank = -asin(floor_basis.y.x)
 	stop_twist = axial_angle(floor_basis, stop_angle, stop_bank)
 	twist = stop_twist + angle_difference(stop_twist, twist)
+	winding = smoothstep(.74, 1.48, absf(twist - stop_twist))
 	var retreat = -(plane * velocity).z
 	var omega = plane * rotation
-	angular_speed = clampf(.76 + .61 * retreat - omega.x, -.48, 5.85)
+	# During a launch the outstretched legs and arms increase the
+	# moment of inertia. Keep the angular momentum through the flight.
+	# Longer launches have less time on the ground to lever the torso.
+	var arc_rate = maxf(.74, stop_angle - pitch) / a.fall_span
+	angular_speed = clampf(.76 + .61 * retreat - omega.x, -.48, 1.36 * arc_rate)
 	if thrown:
-		angular_speed = clampf(1.43 + .51 * lift - omega.x + .21 * retreat, 1.51, 4.12)
+		var carry = clampf(.88 + .046 * retreat - .066 * omega.x, .73, 1.19)
+		angular_speed = arc_rate * carry
+	damping = sqrt(135. / a.mass)
+	rim_bounce = [.121, .139, .094, .145][a.kit[1]]
+	rise_load = clampf((a.mass / 135. - .76) * 1.8 + (.27 if a.broken[5] >= 0 else 0.), 0., 1.)
 	roll_speed = clampf(omega.z - .48 * (plane * velocity).x, -2., 2.)
 	twist_speed = clampf(.34 * a.spin_vel + .27 * spin.y, -2.8, 2.8)
 	neck_rate = clampf(-torque.x * 2.6 - change.y * .7, -4., 4.)
@@ -191,6 +211,25 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 		var k = 7 + j * 9
 		var carried = (a.vol[0][k] - a.prev[0][k]) / dt
 		hand_drift.append((inv * (carried - a.vel) / a.height).limit_length(3.8))
+		# Predict the wrist's first landing on the same trajectory used
+		# for rendering. In flight the arm moves with the chassis until
+		# the shoulder starts to extend. A bare cuff gives less support.
+		var vy = clampf(hand_drift[j].y * a.height, -2.7, 1.8)
+		# The long Vector fairing bears on the deck behind the elbow.
+		# Its leverage draws even the free wrist down ahead of contact.
+		var loose = 5.7 if a.kit[3] == 3 else 1.4
+		var assist = (10.4 if j == post else loose) * 135. / a.mass
+		if thrown:
+			vy *= .53
+			assist *= minf(1., .17 / (a.fall_span * a.fall_span))
+		hand_speed.append(vy + speed)
+		hand_gravity.append(G + assist)
+		if j == post:
+			var height = maxf(0., (start[8 * j + 2].y - rest[8 * j + 2].y) * a.height)
+			post_speed = sqrt(hand_speed[j] ** 2 + 2. * hand_gravity[j] * height)
+			post_time = (hand_speed[j] + post_speed) / hand_gravity[j]
+			if a.broken[4] == post:
+				post_speed *= .56
 
 
 # Keep each hinge in its original bend plane as the limb swings across
@@ -204,11 +243,27 @@ static func hinge_frame(p, k: int) -> Quaternion:
 	return Basis(normal, axis.cross(normal), axis).get_rotation_quaternion()
 
 
-func hinge(index: int, a: Vector3, b: Vector3, length: float, u: float) -> Vector3:
+func hinge(index: int, a: Vector3, b: Vector3, length: float, u: float, floor_y: float, limit_y: float = INF) -> Vector3:
 	var reference = Basis(hinge_start[index].slerp(hinge_end[index], u))
 	var axis := (b - a).normalized()
 	var pole = Quaternion(reference.z, axis) * reference.y
-	return Rig.joint(a, b, pole, length)
+	# The deck moves down in rig space when the root is airborne.
+	# Rotate around the endpoint axis to clear it. Clamping a joint's
+	# height independently would stretch both links through a launch.
+	var center = (a + b) * .5
+	var radius = sqrt(maxf(0., length * length - a.distance_squared_to(b) * .25))
+	var desired = center.y + pole.y * radius
+	var constrained = clampf(desired, floor_y, maxf(limit_y, floor_y))
+	if desired != constrained:
+		var up = Y.slide(axis)
+		var height = up.length() * radius
+		if height > .0001:
+			var amount = clampf((constrained - center.y) / height, -1., 1.)
+			var side = axis.cross(up).normalized()
+			if pole.dot(side) < 0.:
+				side = -side
+			pole = up.normalized() * amount + side * sqrt(1. - amount * amount)
+	return center + pole * radius
 
 
 # Swing the spine in the impact plane, with an independent twist around
@@ -226,11 +281,13 @@ func pelvis(a, t: float, tilt: float, settle: float) -> Transform3D:
 	var hip = launch_hip.interpolate_with(rest.hip, tilt)
 	var chord = minf(t, a.fall_span)
 	var age = t - chord
-	var bounce = maxf(0., age * (.115 * impact_speed - .5 * G * age))
+	var bounce = maxf(0., age * (rim_bounce * impact_speed - .5 * G * age))
 	hip.origin.y = start.hip.origin.y + (chord * (speed - .5 * G * chord) + bounce) / a.height
 	var axis = hip.basis * start.chest.basis.y.slerp(rest.chest.basis.y, tilt)
 	var bend = clampf((atan2(-axis.z, axis.y) - pitch) * .46, -.48, .48)
-	hip.basis = Basis(X, bend * settle) * hip.basis
+	# The waist winds up under the rotating trunk and releases as
+	# the pads take load. An offset contact rolls the opposite hip.
+	hip.basis = Basis(Vector3.BACK, recoil * settle) * Basis(X, bend * settle) * hip.basis
 	return hip
 
 
@@ -247,61 +304,89 @@ func catch_pads(a, t: float, land: float):
 	var hip = pelvis(a, t, tilt, 1.)
 	var center = hip * start.chest.origin.lerp(rest.chest.origin, tilt)
 	var spine = trunk(1.)
+	# Resolve one normal impulse for the fastest closing support.
+	# Adding all three would count a flat landing three times.
+	var closing = 0.
+	var slot = -1
 	for i in back_pads.size():
-		var radial = spine * back_pads[i]
-		var point = center + radial
-		var speed_y = (point.y - pad_height[i]) / H
-		pad_height[i] = point.y
-		if point.y > 0. or speed_y >= 0.:
-			continue
-		var arm = point.z - hip.origin.z
-		var axle = spine.y.cross(radial).y
-		var inverse_mass = arm * arm + 2.7 * axle * axle
-		var impulse = minf(7., -speed_y * 1.14) / maxf(.24, inverse_mass)
-		# Successive contacts in one tick share the available momentum.
-		angular_speed += clampf(arm * impulse, -maxf(0., angular_speed) * 1.17, 0.)
-		twist_speed = clampf(twist_speed + 2.7 * axle * impulse, -6.8, 6.8)
-		if first_pad < 0:
-			first_pad = i
-			closing_speed = -speed_y * a.height
-		if shoulder_contact < 0. and land >= 0.:
-			shoulder_contact = t
+		var y = center.y + (spine * back_pads[i]).y
+		var approach = (pad_height[i] - y) / H
+		if y <= .001 and approach > closing:
+			closing = approach
+			slot = i
+		pad_height[i] = y
+	if slot < 0:
+		return
+	var radial = spine * back_pads[slot]
+	var arm = minf(-.21, center.z + radial.z - hip.origin.z)
+	var axle = spine.y.cross(radial).y
+	# While the pelvis is falling it still carries part of the load.
+	# Once seated, the same force has to turn the trunk around the hip.
+	var mobility = .58 * (1. - smoothstep(-.046, .008, land))
+	var inverse_mass = arm * arm + 2.7 * axle * axle + mobility
+	var impact = first_pad < 0
+	var impulse = minf(8., closing) * (1. + (rim_bounce if impact else 0.)) / inverse_mass
+	if impact:
+		first_pad = slot
+		closing_speed = closing * a.height
+		catch_time = t + clampf(pad_height[slot] / closing, -H, 0.)
+		recoil_rate += clampf(-axle * impulse * .57, -2.6, 2.6)
+	# Correct penetration about both axes using the rotational
+	# effective mass. A shoulder on edge rolls the chassis flat.
+	var depth = maxf(0., -pad_height[slot])
+	var correction = .85 * depth / (inverse_mass - mobility)
+	pitch += arm * correction
+	twist += 2.7 * axle * correction
+	var release = minf(2.4, closing_speed * .34)
+	angular_speed = maxf(-release, angular_speed + arm * impulse)
+	twist_speed = clampf(twist_speed + 2.7 * axle * impulse, -5., 5.)
 
 
 func integrate(a):
 	var t = physics_steps * H
 	var land = t - a.fall_span
 	var before = angular_speed
+	# The bracing hand bears some of the weight as its elbow folds.
+	# Transmit the support through the shoulder over the damper stroke.
+	var load_age = t - post_time
+	if load_age > 0. and load_age < .125 and catch_time < 0.:
+		var support = post_speed * sin(PI * load_age / .125) * H
+		angular_speed -= support * .85
+		twist_speed += (2 * post - 1) * support * 1.9
 	if land < 0.:
 		if !thrown:
 			var grip = 1. - smoothstep(.44, .91, t / a.fall_span)
 			angular_speed += H * (G / a.height * (push_off * grip + maxf(0., sin(pitch)) * .84) - .92 * angular_speed)
-		# The waist resists hyperextension while the boots are loaded.
-		if pitch > stop_angle - .09:
-			angular_speed *= exp(-H * 22.)
+		# A waist damper resists the upper body running ahead of the
+		# pelvis. There is no horizontal hard stop in midair.
+		var lead = pitch - stop_angle * t / a.fall_span
+		angular_speed -= H * smoothstep(.12, .61, lead) * maxf(0., angular_speed) * (5.6 + 7. * winding)
 	else:
-		if land < H:
+		if land < H and catch_time < 0.:
 			angular_speed += impact_speed * maxf(.54, sin(pitch)) * .88 / a.height
-		if shoulder_contact < 0.:
+		if catch_time < 0.:
 			angular_speed += H * G * maxf(.54, sin(pitch)) / (.58 * a.height)
 		else:
-			angular_speed += H * ((stop_angle - pitch) * 246. - 19. * angular_speed)
+			angular_speed += H * ((stop_angle - pitch) * 246. * damping - 17. * angular_speed)
 	angular_speed = clampf(angular_speed, -3., 6.7)
 	pitch += H * angular_speed
 	var load = smoothstep(-.037, .082, land)
 	roll_speed += H * ((stop_bank - bank) * (29. + 206. * load) - (6. + 18. * load) * roll_speed)
 	bank += H * roll_speed
-	twist_speed += H * ((stop_twist - twist) * (5. + 142. * load) - (2.6 + 14. * load) * twist_speed)
+	# A glancing hook can wind the chassis nearly sideways. Unwind
+	# against the turning pelvis before it lands edge-on, otherwise
+	# the shoulder acts as a long lever and jacks the helmet back up.
+	var seat = maxf(load, .40 * winding * smoothstep(.27, .65, t / a.fall_span))
+	if catch_time >= 0.:
+		seat = maxf(seat, smoothstep(0., .062, t - catch_time))
+	twist_speed += H * ((stop_twist - twist) * (5. + 287. * seat) - (2.6 + 23. * seat) * twist_speed)
 	twist += H * twist_speed
-	if land > -.24:
-		catch_pads(a, t, land)
-	if pitch >= stop_angle:
-		pitch = stop_angle
-		if land >= 0. and shoulder_contact < 0.:
-			shoulder_contact = t
-			angular_speed *= -.16
-		else:
-			angular_speed = minf(0., angular_speed)
+	catch_pads(a, t, land)
+	if land >= 0. and catch_time >= 0. and shoulder_contact < 0.:
+		# Both the back assembly and the pelvis have now taken load.
+		shoulder_contact = t
+	recoil_rate -= H * (197. * damping * recoil + 16. * recoil_rate)
+	recoil = clampf(recoil + H * recoil_rate, -.12, .12)
 	neck_rate += (angular_speed - before) * .54 - H * (222. * neck + 17. * neck_rate)
 	neck = clampf(neck + H * neck_rate, -.17, .17)
 
@@ -343,7 +428,11 @@ func advance(a, dt: float, recover: bool):
 			anchor(a)
 			rise_begin = maxf(wake, t - dt)
 		var last := rise_time
-		rise_time = minf(1., (t - rise_begin) / (STANDING - wake))
+		# Load the arm before lifting the torso. A heavy chassis has a
+		# longer wind-up and carries more momentum through extension.
+		var phase = minf(1., (t - rise_begin) / maxf(.57, STANDING - wake))
+		var tension = sin(PI * minf(1., phase / .49))
+		rise_time = phase - (.009 + .012 * rise_load) * tension * tension
 		if last < Rig.FRONT_SET and rise_time >= Rig.FRONT_SET:
 			footfall = first_boot
 		elif last < Rig.REAR_SET and rise_time >= Rig.REAR_SET and a.broken[5] < 0:
@@ -353,9 +442,15 @@ func advance(a, dt: float, recover: bool):
 	elif attempt > 0.:
 		var age = t - attempt_start
 		var peak = .23 + attempt
-		rise_time = attempt * smoothstep(.03, peak, age) * (1. - smoothstep(peak, peak + .33, age))
+		# Once the motor stalls the shoulder drops under gravity.
+		# The loaded cuff catches once before settling back to rest.
+		var duration = sqrt(2. * attempt * 1.52 * a.height / G)
+		var drop = maxf(0., age - peak) / duration
+		var rebound = maxf(0., drop - 1.)
+		var lift = maxf(0., 1. - drop * drop) + maxf(0., rebound * (.61 - rebound))
+		rise_time = attempt * smoothstep(.03, peak, age) * lift
 		a.down = 1. - smoothstep(0., 1., rise_time)
-		if age >= peak + .33:
+		if drop >= 1.61:
 			attempt = 0.
 
 
@@ -367,7 +462,7 @@ func friction(t: float, span: float, dt: float) -> float:
 	var floor_time = clampf(age, 0., dt)
 	var loss = .68 * G * floor_time
 	if age >= 0. and age < dt:
-		loss += .19 * 1.115 * impact_speed
+		loss += .19 * (1. + rim_bounce) * impact_speed
 	if !thrown and floor_time < dt:
 		var t0 = maxf(0., t - dt)
 		var t1 = minf(span, t)
@@ -379,6 +474,19 @@ func friction(t: float, span: float, dt: float) -> float:
 func recovery(a, p, inv):
 	p.rise_time = rise_time
 	p.load_mass = clampf(a.mass / 135., .76, 1.28)
+	# Initial support flows through the arm, then into the front boot.
+	# Its strut compresses under the arriving mass, followed by a
+	# damped return. Keep both support targets locked in floor space.
+	var gather = smoothstep(.03, .25, rise_time) * (1. - smoothstep(.27, .49, rise_time))
+	var drive = smoothstep(.28, .42, rise_time) * (1. - smoothstep(.43, .58, rise_time))
+	var front = inv * (a.feet[first_boot] - a.pos) / a.height
+	var arm = rest[8 * post + 2]
+	var shift = arm.slide(Y) * (.043 * gather)
+	shift += front.slide(Y).limit_length(.46) * (.073 * drive)
+	var age = maxf(0., rise_time - Rig.FRONT_SET)
+	shift.y = -(.033 + .024 * rise_load) * exp(-9. * age) * sin(18. * age)
+	shift.y *= 1. - smoothstep(.47, .58, rise_time)
+	p.rise_shift = shift
 	p.first_boot = first_boot
 	p.rest_pose = rest
 	p.post = post
@@ -479,12 +587,12 @@ func solve_arm(a, p, k, j, s, shoulder, u, land):
 	# on its incoming trajectory. Never pull the wrist out of its socket.
 	var floor_y = rest[k + 2].y
 	var initial = (start[k + 2].y - floor_y) * a.height
-	var vy = clampf(hand_drift[j].y * a.height, -2.7, 1.8) + speed
-	var accel = G + (10.4 if bracing else 1.4) * 135. / a.mass
+	var vy = hand_speed[j]
+	var accel = hand_gravity[j]
 	if !bracing:
 		# The loose arm swings on past the pelvis when the first pad
 		# catches. Use its own incoming speed and measured contact loss.
-		var age = maxf(0., t - shoulder_contact) if shoulder_contact >= 0. else 0.
+		var age = maxf(0., t - catch_time) if catch_time >= 0. else 0.
 		var follow = age * exp(-12. * age) * (1. - smoothstep(.17, SETTLE, land))
 		hand += Vector3(.21 * s, 0., -.32) * minf(8., closing_speed) * follow
 	var gap = drop_height(maxf(0., initial), vy, accel, t, .062 if bracing else .153)
@@ -497,9 +605,26 @@ func solve_arm(a, p, k, j, s, shoulder, u, land):
 		var minimum = 2. * length * cos(flex)
 		if arm.length_squared() < minimum * minimum:
 			arm = arm.normalized() * minimum
-	hand = shoulder + arm.limit_length(length * 1.994)
-	var elbow = hinge(j * 2, shoulder, hand, length, smoothstep(0., .94, u))
+	# Ease into full extension. A hard reach clamp produces an
+	# unbounded angular velocity as the elbow opens straight.
+	var over = arm.length() - length * 1.75
+	if over > 0.:
+		var limit = length * .244
+		var reach_limit = length * 1.75 + limit * over / (limit + over)
+		var cushion = smoothstep(0., .13, t) * (1. - smoothstep(.87, 1., reach))
+		arm = arm.limit_length(lerpf(length * 1.994, reach_limit, cushion))
+	hand = shoulder + arm
+	# A swept Vector fin can lever the torso off the floor if its
+	# elbow folds above the shoulder. Roll it outwards as it lands.
+	var floor_y_local = .168 - a.air / a.height
+	var limit_y = INF
+	if a.kit[3] == 3:
+		var clearance = maxf(0., shoulder.y - floor_y_local - .125)
+		limit_y = shoulder.y + clearance * .51
+	var bend = smoothstep(0., .94, u)
+	var elbow = hinge(j * 2, shoulder, hand, length, bend, floor_y_local, limit_y)
 	var wrist = Basis.from_euler(start[k + 3]).slerp(Basis.from_euler(rest[k + 3]), reach)
+	wrist = transported.slerp(Basis.IDENTITY, reach) * wrist
 	# Respect the fitted shell, including long tips and bare cuffs.
 	var bearing = Rig.seat_wrist(elbow, hand, wrist.get_euler(), .42)
 	if hand.y < .34 and a.broken[3] != j:
@@ -510,7 +635,7 @@ func solve_arm(a, p, k, j, s, shoulder, u, land):
 		if penetration > 0.:
 			hand.y += penetration * (1. - smoothstep(.14, SETTLE, land))
 			hand = shoulder + (hand - shoulder).limit_length(length * 1.994)
-			elbow = hinge(j * 2, shoulder, hand, length, smoothstep(0., .94, u))
+			elbow = hinge(j * 2, shoulder, hand, length, bend, floor_y_local, limit_y)
 			bearing = Rig.seat_wrist(elbow, hand, wrist.get_euler(), .42)
 	p[k] = shoulder
 	p[k + 1] = elbow
@@ -558,6 +683,11 @@ func solve_leg(a, p, k, j, hip, u, land):
 	foot = hip + (foot - hip).limit_length(length * 1.994)
 	foot.y = maxf(heel - a.air / a.height, foot.y)
 	p[k + 4] = hip
-	p[k + 5] = hinge(j * 2 + 1, hip, foot, length, smoothstep(0., .94, u))
+	p[k + 5] = hinge(j * 2 + 1, hip, foot, length, smoothstep(0., .94, u), .168 - a.air / a.height)
 	p[k + 6] = foot
-	p[k + 7] = Basis.from_euler(start[k + 7]).slerp(Basis.from_euler(rest[k + 7]), reach).get_euler()
+	# The ankle bearing remains aligned with the loaded tread while
+	# the hip and torso rotate into the line of the impact.
+	var bearing = Basis.from_euler(start[k + 7])
+	if !thrown:
+		bearing = Basis(Y, yaw - a.yaw) * bearing
+	p[k + 7] = bearing.slerp(Basis.from_euler(rest[k + 7]), reach).get_euler()
