@@ -123,9 +123,93 @@ func check_suspension():
 	return true
 
 
+func recoil_trace(hz):
+	var sim = Bout.new([KITS[0], KITS[1]], 11)
+	var a = sim.fighters[0]
+	a.transmitted = Vector3(5., -2., 3.)
+	a.spin_vel = -3.
+	var trace = []
+	for frame in int(hz / 2.):
+		sim.recoil_step(a, 1. / hz)
+		if (frame + 1) * 30 % hz == 0:
+			trace.append([a.impact, a.twist])
+	return trace
+
+
+func check_timing():
+	var reference = recoil_trace(60)
+	# Both peaks come after contact. The torso is still turning as
+	# the faster, local deflection begins to settle.
+	assert(reference[0][0].length() < reference[2][0].length())
+	assert(reference[4][0].length() < reference[2][0].length())
+	assert(reference[4][1] < reference[2][1])
+	for hz in [30, 120]:
+		var trace = recoil_trace(hz)
+		for i in trace.size():
+			assert(trace[i][0].distance_to(reference[i][0]) < .00001)
+			assert(absf(trace[i][1] - reference[i][1]) < .00001)
+	return true
+
+
+func check_leverage():
+	# Change the point of application independently of the sweep.
+	# Keep the normal speed and chassis masses identical.
+	var centered = 0.
+	for offset in [0., -.28, .28]:
+		var sim = Bout.new([KITS[0], KITS[1]], 11)
+		var a = sim.fighters[0]
+		var b = sim.fighters[1]
+		sim.attack(0, "Cross")
+		a.clock = a.entry + a.exit * .65
+		var center = b.vol[0][2] + Rig.mass_offset(b, b.vol)
+		var point = center + Vector3(-.31, .48, offset)
+		sim.impact(0, [1, point, Vector3.RIGHT, 8., 1, 16, .5], DT)
+		assert((a.vel * a.mass + b.vel * b.mass).length() < .001)
+		assert(a.transmitted.x < 0. and b.transmitted.x > 0.)
+		if offset == 0.:
+			centered = b.vel.length()
+			assert(centered > 0. and absf(b.spin_vel) < .001)
+		else:
+			assert(b.vel.length() < centered)
+			assert(b.spin_vel * offset > 0. and a.spin_vel * offset < 0.)
+	return true
+
+
+func check_bracing():
+	var sim = Bout.new([KITS[0], KITS[1]], 17)
+	var a = sim.fighters[0]
+	var center = a.vol[0][2] + Rig.mass_offset(a, a.vol)
+	var force = (a.feet[0] - a.feet[1]).normalized()
+	var solid = sim.brace_at(a, center, force)
+	a.step = 0
+	var lifting = sim.brace_at(a, center, force)
+	assert(solid > lifting + .4)
+	assert(sim.brace_at(a, center, -force) > lifting + .4)
+	a.broken[5] = 1
+	assert(sim.brace_at(a, center, force) == 0.)
+	return true
+
+
+func check_release():
+	var sim = Bout.new([KITS[1], KITS[2]], 11)
+	var a = sim.fighters[0]
+	var b = sim.fighters[1]
+	a.pos.x = -.56
+	b.pos.x = .56
+	sim.clearance = b.pos.x - a.pos.x
+	var old = a.pos
+	sim.constrain(DT)
+	assert(a.pos == old and a.vel.x < 0. and b.vel.x > 0.)
+	assert((a.vel * a.mass + b.vel * b.mass).length() < .001)
+	assert(a.vel.length() > b.vel.length() and a.vel.length() < .25)
+	return true
+
+
 func _initialize():
-	if !(check_support() and check_commit() and check_openings() and check_suspension()):
+	if !(check_support() and check_commit() and check_openings() and check_suspension()
+		and check_timing() and check_leverage() and check_bracing() and check_release()):
 		quit(1)
 		return
 	print("PASS support, inertia, catch steps, suspension, committed strike line and independent approaches")
+	print("PASS directional bracing, paired recoil, leverage, release and response at 30/60/120 Hz")
 	quit()

@@ -779,7 +779,7 @@ func sample(a, dt = 0.):
 				var x = age / a.blend_time
 				blend = (1. - x) * (1. - x) * (1. + .92 * x)
 			Rig.mix_pose(pose, a.blend_from, blend, a.state != "Down", free_leg)
-			if a.state == "Stagger":
+			if a.down <= 0.:
 				Rig.settle_legs(pose, a, free_leg)
 	return pose
 
@@ -834,6 +834,45 @@ func traction(a, desired: Vector3, busy: bool, dt: float):
 	a.vel += a.drive * dt
 
 
+# Exact damped spring step with an exponentially decaying contact force.
+# The pending impulse U applies 47 U exp(-47 t) to the plates. Subtract
+# the forced solution first, then advance the free oscillation. This keeps
+# the first few milliseconds of a check consistent at different tick rates.
+func recoil_step(a, dt: float):
+	if a.transmitted != Vector3.ZERO or a.impact_vel != Vector3.ZERO or a.impact != Vector3.ZERO:
+		const RATE = 47.
+		const SPRING = 208.
+		const DAMPING = 10.5
+		const OMEGA = sqrt(SPRING - DAMPING * DAMPING)
+		const RESPONSE = RATE / (RATE * RATE - 2. * DAMPING * RATE + SPRING)
+		var offset = a.transmitted * RESPONSE
+		var x = a.impact - offset
+		var v = a.impact_vel + RATE * offset
+		var decay = exp(-DAMPING * dt)
+		var c = decay * cos(OMEGA * dt)
+		var s = decay * sin(OMEGA * dt) / OMEGA
+		a.transmitted *= exp(-RATE * dt)
+		offset = a.transmitted * RESPONSE
+		a.impact = (c * x + s * (v + DAMPING * x) + offset).limit_length(.43)
+		a.impact_vel = c * v - s * (SPRING * x + DAMPING * v) - RATE * offset
+		var energy = a.impact_vel.length_squared() + SPRING * a.impact.length_squared()
+		if a.transmitted.length_squared() + energy < .000001:
+			a.impact = Vector3.ZERO
+			a.impact_vel = Vector3.ZERO
+			a.transmitted = Vector3.ZERO
+	if a.twist != 0. or a.spin_vel != 0.:
+		const OMEGA = sqrt(62. - 5.5 * 5.5)
+		var decay = exp(-5.5 * dt)
+		var c = decay * cos(OMEGA * dt)
+		var s = decay * sin(OMEGA * dt) / OMEGA
+		var angle = a.twist
+		a.twist = clampf(c * angle + s * (a.spin_vel + 5.5 * angle), -.65, .65)
+		a.spin_vel = c * a.spin_vel - s * (62. * angle + 5.5 * a.spin_vel)
+		if a.spin_vel * a.spin_vel + 62. * a.twist * a.twist < .000001:
+			a.spin_vel = 0.
+			a.twist = 0.
+
+
 func motion(i, dt):
 	var a = fighters[i]
 	var b = fighters[1 - i]
@@ -848,18 +887,7 @@ func motion(i, dt):
 	a.rest = maxf(0, a.rest - dt)
 	a.shock = maxf(0, a.shock - dt)
 	a.momentum = maxf(0, a.momentum - dt * .17)
-	# Damped deflection in world axes, independent of camera and facing.
-	# A braced forearm moves first and settles faster than the torso.
-	# The contact impulse already moved the base. Give the plates
-	# and joints a short compliance interval before the full recoil.
-	if a.transmitted != Vector3.ZERO:
-		var pulse = a.transmitted * (1. - exp(-47. * dt))
-		a.impact_vel += pulse
-		a.transmitted -= pulse
-		if a.transmitted.length_squared() < .00001:
-			a.transmitted = Vector3.ZERO
-	a.impact_vel -= (a.impact * 185. + a.impact_vel * 19.) * dt
-	a.impact = (a.impact + a.impact_vel * dt).limit_length(.43)
+	recoil_step(a, dt)
 	if a.guard_side >= 0:
 		a.guard_vel -= (a.guard_flex * 390. + a.guard_vel * 27.) * dt
 		a.guard_flex = (a.guard_flex + a.guard_vel * dt).limit_length(.168)
@@ -867,8 +895,6 @@ func motion(i, dt):
 			a.guard_side = -1
 			a.guard_flex = Vector3.ZERO
 			a.guard_vel = Vector3.ZERO
-	a.spin_vel += (-62. * a.twist - 11. * a.spin_vel) * dt
-	a.twist = clampf(a.twist + a.spin_vel * dt, -.65, .65)
 	for j in 2:
 		a.cool[j] -= dt
 	a.strain = move_toward(a.strain, 0., dt * .34)
@@ -1102,11 +1128,26 @@ func constrain(dt = 1. / 60.):
 	# Leave room for both fighters to step out of the pocket on release.
 	if finishing:
 		min_gap = minf(min_gap, .81 if finishing.index in [Finisher.FREIGHT_TRAIN, Finisher.BLACKOUT] else 1.13)
-	clearance = minf(min_gap, clearance + dt * 2.18)
-	min_gap = clearance
 	var inv_mass = 1. / a.mass + 1. / b.mass
-	if d < min_gap:
-		var c = dir * (min_gap - d) / inv_mass
+	# After a tie-up or a body check the stance widens only as quickly
+	# as the roots actually move apart. Let each chassis accelerate
+	# out of the pocket according to its mass.
+	if min_gap > clearance and d < min_gap and grip < 0:
+		var opening = (b.vel - a.vel).dot(dir)
+		var pace = minf(1.96, (min_gap - d) * 9.)
+		var change = clampf(pace - opening, 0., 12. * dt)
+		if a.down > 0. or b.down > 0.:
+			# A retreating fighter cannot push a fallen opponent away.
+			if b.down > 0.:
+				a.vel -= dir * change
+			else:
+				b.vel += dir * change
+		else:
+			a.vel -= dir * (change / (a.mass * inv_mass))
+			b.vel += dir * (change / (b.mass * inv_mass))
+	clearance = minf(min_gap, maxf(clearance, d))
+	if d < clearance:
+		var c = dir * (clearance - d) / inv_mass
 		a.pos -= c / a.mass
 		b.pos += c / b.mass
 		var impulse = maxf(0., (a.vel - b.vel).dot(dir)) / inv_mass
@@ -1222,6 +1263,15 @@ func stop_strike(a, b, hit, dt, clash = false, block = false):
 	if a.state in INSIDE:
 		a.pose = sample(a)
 		a.vol = Rig.shapes(a)
+		# The shoulder, helmet and elbow have no independent endpoint
+		# motor. The legs can still yield as the root carries through
+		# the last fraction of the tick. Keep the planted soles fixed.
+		var surface = a.vol[0][k] + hit[2] * a.vol[1][k]
+		var correction = (hit[1] - surface).limit_length(.069 * a.height)
+		if correction.length_squared() > .000016:
+			a.transfer += Basis(Y, -a.yaw) * correction / a.height
+			a.pose = sample(a)
+			a.vol = Rig.shapes(a)
 		return
 	if a.state not in KICKS:
 		var inv = Basis(Y, -a.yaw)
@@ -1290,6 +1340,40 @@ func separate_links(a, b):
 	a.pose = sample(a)
 	a.motor.erase("contact")
 	a.vol = Rig.shapes(a)
+
+
+# How well can the current stance resist a horizontal impulse? Project
+# the moving mass a short way along the shove, then measure how far a
+# supporting tread is from that line. A heel pivot changes the load point.
+func brace_at(a, center: Vector3, direction: Vector3) -> float:
+	if a.down > 0. or a.air > 0. or a.feet.is_empty():
+		return 0.
+	var load = center + .12 * (a.vel + a.mass_rate) + .36 * a.height * direction.slide(Y)
+	var support: Vector3
+	var contacts = 0
+	for j in 2:
+		if j == a.broken[5] or j == a.step:
+			continue
+		if (a.state in KICKS or a.blend_kick) and j == int(a.side > 0) and a.pose[6 + 8 * j].y > .15:
+			continue
+		var foot = Rig.foot_pressure(a, j)
+		if contacts == 0:
+			support = foot
+		else:
+			support = Geometry3D.get_closest_point_to_segment(load, support, foot)
+		contacts += 1
+	if contacts == 0:
+		return 0.
+	var reach = (load - support).slide(Y).length() / a.height
+	return (1. - smoothstep(.10, .71, reach)) * (1. - .32 * a.load_error)
+
+
+# Squared radius of gyration about the vertical axis. Narrow frames
+# turn more readily. Arms disconnected at the shoulder lose their share.
+func yaw_radius_squared(a) -> float:
+	var width = Spec.span[a.kit[1]]
+	var arms = .29 if a.broken[3] < 0 else .145
+	return (.098 + width * width * arms) * a.height * a.height
 
 
 func strike_mass(a, slot):
@@ -1401,15 +1485,17 @@ func impact(i, hit, dt, clash = false):
 	var carried = (b.vol[0][hit[4]] - b.prev[0][hit[4]]) / dt
 	var travel = (a.vol[0][hit[5]] - a.prev[0][hit[5]]) / dt - carried
 	var speed = minf(13., hit[3])
-	# A glancing powered strike transfers some tangential momentum along
+	# A glancing strike transfers some tangential momentum along
 	# the plating. Use the actual swept direction, including the motion
 	# of the target. A stationary or perfectly square impact has no drag.
 	var burning = a.effect == Spec.FLARE_FX
-	if a.effect >= 0 and !burning and !clash:
-		var drag = [.12, .39, .51, .08, .42, .53, .59, .25][a.effect]
+	var grab = a.state in GRABS
+	if !burning and !clash and !grab:
+		var drag = .23 if a.state in KICKS else .16
+		if a.effect >= 0:
+			drag = [.12, .39, .51, .08, .42, .53, .59, .25][a.effect]
 		var tangent = travel.slide(n) / maxf(1., travel.length())
 		n = (n + tangent * drag).normalized()
-	var grab = a.state in GRABS
 	if grab and grip < 0:
 		catch_grip(i)
 		return
@@ -1422,10 +1508,21 @@ func impact(i, hit, dt, clash = false):
 	a.connected = true
 	if !grab and !burning:
 		stop_strike(a, b, hit, dt, clash, block)
-	# Normal impulse of two masses with small restitution. Support, arm
-	# leverage and the active assembly determine effective striking mass.
+	# Resolve about the moving mass centers of the two assemblies.
+	# Off-axis hits can turn the target at the contact point. That adds
+	# r²/I to inverse effective mass along the line of impact.
+	var source = a.vol[0][2] + Rig.mass_offset(a, a.vol)
+	var target = b.vol[0][2] + Rig.mass_offset(b, b.vol)
+	var brace_a = brace_at(a, source, -n)
+	var brace_b = brace_at(b, target, n)
+	var arm = p - target
+	var radius = yaw_radius_squared(b)
 	var drive = strike_mass(a, hit[5])
 	var target_mass = strike_mass(b, hit[4]) if clash else b.mass
+	if !clash and !grab:
+		drive *= .9 + .13 * brace_a
+		var offset = arm.cross(n).y
+		target_mass /= 1. + offset * offset / radius
 	var impulse = (1. + .13) * speed / (1. / drive + 1. / target_mass)
 	var push = (n + (b.pos - a.pos).normalized() * .51).slide(Y).normalized()
 	var absorb = .25 if block else 1.
@@ -1494,7 +1591,7 @@ func impact(i, hit, dt, clash = false):
 		else:
 			damage *= .52
 			impulse *= .31 if finishing.index == Finisher.REDLINE else .55
-	var recoil = minf(3.47, impulse / b.mass) * (.38 if block else 1.)
+	var recoil = minf(3.47, impulse / b.mass) * (lerpf(.72, .33, brace_b) if block else 1.)
 	if a.state == "Shoulder drive" and !clash:
 		# The broad plate transfers more momentum through a guard than
 		# a glove does. Guard still protects the defender from damage.
@@ -1505,20 +1602,25 @@ func impact(i, hit, dt, clash = false):
 	elif a.state == "Head ram":
 		a.transmitted -= n * minf(3.6, impulse / a.mass * 2.1)
 		a.balance = maxf(0., a.balance - .12 * recoil)
-	if grab:
-		b.vel += push * impulse / b.mass
-		a.vel -= push * impulse / a.mass
-	else:
-		# Transfer the horizontal component once, equally and oppositely.
-		# The feet supply traction through acceleration on subsequent ticks.
-		var exchange = n.slide(Y) * (recoil * b.mass)
-		b.vel += exchange / b.mass
-		a.vel -= exchange / a.mass
-	var arm = p - b.pos - Y * 1.13
-	b.spin_vel += clampf(arm.cross(n * impulse).y / (b.mass * .15), -5., 5.)
-	b.balance = maxf(
-		0., b.balance - recoil * (.115 + .122 * absf(arm.y)) * (1.52 if b.state in KICKS else 1.)
-	)
+	# Apply one impulse at the shared contact. The horizontal exchange
+	# is equal and opposite. The vertical component loads the suspension.
+	var exchange = push * impulse if grab else n * (recoil * b.mass)
+	b.vel += exchange.slide(Y) / b.mass
+	a.vel -= exchange.slide(Y) / a.mass
+	var torque = arm.cross(exchange) / b.mass
+	b.spin_vel += clampf(torque.y / radius, -5., 5.)
+	var tip = torque.cross(Y) / b.height
+	var upset = (.12 * recoil + .122 * tip.length()) * lerpf(1.48, .91, brace_b)
+	b.balance = maxf(0., b.balance - upset)
+	if !grab and !burning:
+		# The striking arm absorbs part of the reaction as it folds.
+		# A glancing blow can still wrench the shoulder past its balance.
+		var reaction = (source - p).cross(exchange) / a.mass
+		var give = lerpf(.55, .26, brace_a)
+		var spin = clampf(give * reaction.y / yaw_radius_squared(a), -3.4, 3.4)
+		a.spin_vel += spin
+		a.transmitted += (reaction.cross(Y) * (2.6 * give / a.height)).limit_length(2.7)
+		a.balance = maxf(0., a.balance - .032 * absf(spin) * (1. - brace_a))
 	a.hits += int(!block and !clash)
 	a.chain = 0 if block or clash else mini(3, a.chain + 1)
 	if a.state in PUNCHES:
@@ -1601,16 +1703,19 @@ func impact(i, hit, dt, clash = false):
 		b.momentum = maxf(0., b.momentum - .46)
 	# Contact height changes the leverage. A low shot folds the body,
 	# an uppercut lifts the chin, and a hook carries the head sideways.
-	var direction = (n + push * .64).normalized()
+	var direction = (n + push * .42 + tip * (.76 / maxf(.01, recoil))).normalized()
 	var response = [1., .68, .59, .46, .42, .24][zone]
 	if zone == 2:
 		direction = -push * .7 + Y * .31
+	elif zone == 5:
+		# The leg goes with a sweep while the shoulders tip the other way.
+		direction = (tip + n * (.16 * recoil)).normalized()
 	b.transmitted += direction * minf(12., recoil * 7.) * response
 	if !grab:
 		var lateral = n.slide(Y).length()
 		var crush = maxf(0., lateral - n.y * .61)
 		var flex = .83 + .52 * (1. - b.balance)
-		var instability = smoothstep(.76, 2.85, recoil * lateral)
+		var instability = smoothstep(.76, 2.85, recoil * lateral * lerpf(1.3, .92, brace_b))
 		b.unsteady = maxf(b.unsteady, instability)
 		b.sink_speed = minf(4.8, b.sink_speed + crush * recoil * flex / b.height)
 	if knocked:
