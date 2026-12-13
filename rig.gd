@@ -170,6 +170,19 @@ static func heel_offset(kit: int, yaw: float, pitch: float) -> Vector3:
 	return Basis(Y, yaw) * (pivot - Basis(X, pitch) * pivot)
 
 
+# Standing load acts near midsole. A rising heel puts pressure onto
+# the fixed tread, and a turning kick bears on the ball of the foot.
+static func foot_pressure(a, j: int) -> Vector3:
+	var forward = Basis(Y, a.foot_yaw[j]).z
+	var toe = TOE[a.kit[5]]
+	var center = lerpf(.055, toe, smoothstep(0., .14, a.heel[j]))
+	if j != int(a.side > 0) and !a.pose.is_empty():
+		var yaw = a.yaw + a.pose[7 + 8 * j].y
+		var swivel = absf(angle_difference(a.foot_yaw[j], yaw))
+		center = lerpf(center, BALL, smoothstep(0., .18, swivel))
+	return a.feet[j] + (forward * center - Y * .123) * a.height
+
+
 # One tread has no partner to accept the load. Compress on the planted
 # sole, launch, coast without steering, then absorb the vertical impulse.
 # Flight lives in the solved pose so throw height stays independent.
@@ -285,9 +298,21 @@ static func plant(a, dt, kicking = false):
 		return
 	var speed = a.vel.length()
 	var duration = [.231, .188, .248, .214][legs] / (1. + speed * .31)
+	# Open sideways for a shuffle. Preserve the lead/rear stagger on
+	# a forward drive and widen the catch after a strong deflection.
+	# Only swing targets change. The loaded tread stays on its mark.
+	var across = smoothstep(.34, 1.77, absf(a.vel.dot(rot.x)))
+	var spread_out = .083 * across + .107 * a.unsteady
+	spread += (rot.x * spread_out + rot.z * (.084 * across)) * a.height
 	var until_lift = a.entry * LIFT_START - a.clock if kicking else INF
 	var locked = kicking and until_lift < duration + .025
 	var recovering = a.blend_kick and a.clock < a.blend_time
+	# Set the front boot before a hand strike, allowing a shorter step
+	# with a jab. An urgent catch can still break the stance.
+	var striking = a.state in ["Jab", "Cross", "Hook", "Uppercut", "Piston Punch",
+		"Lance Strike", "Arc Flash", "Pile Driver", "Elbow"]
+	var set_time = a.entry + .24 * a.exit - a.clock
+	var braced = striking and set_time <= duration and a.clock <= swing_end(a)
 	# On an interrupted kick the old anchor may be far behind the moving
 	# hip. Gather only the airborne leg, locking in before touchdown.
 	if recovering and a.blend_time > STAGGER_BLEND:
@@ -305,6 +330,8 @@ static func plant(a, dt, kicking = false):
 		var left = (center - predicted + lead).distance_to(a.feet[0])
 		var right = (center + predicted + lead).distance_to(a.feet[1])
 		var threshold = (.169 if speed > .22 else .13) * a.height
+		if braced and set_time < .115:
+			threshold += .256 * (1. - a.unsteady) * a.height
 		# A hard check can start a short corrective step before a normal
 		# stride is due. A settled stance keeps both soles still.
 		threshold *= 1. - .32 * a.load_error * a.unsteady
@@ -320,9 +347,12 @@ static func plant(a, dt, kicking = false):
 			var travel = a.start_foot.distance_to(stride)
 			# A longer reach takes time even at the highest drive speed.
 			a.step_time = maxf(duration, minf(.178, .093 + travel * .081))
+			if braced and set_time > .115:
+				a.step_time = minf(a.step_time, maxf(set_time, .103 + travel * .073))
 			a.phase = 0.
 
 	var load = V
+	var swing_boot = a.step
 	if a.step >= 0:
 		var j = a.step
 		var side = 2 * j - 1
@@ -334,6 +364,8 @@ static func plant(a, dt, kicking = false):
 			var turn = clampf(a.turn_rate * horizon, -.51, .51)
 			var goal = center + spread.rotated(Y, turn) * side + a.vel.limit_length(2.45) * horizon
 			goal += a.drive * minf(.011, .38 * horizon * horizon) + a.catch_step
+			if striking and j == 0 and set_time > 0.:
+				goal += rot.z * (.091 * smoothstep(.1, 1.4, a.vel.dot(rot.z))) * a.height
 			goal = place_step(a, goal, j, a.yaw + turn)
 			var reach = minf(.92 * a.height, a.step_time * 5.25)
 			goal = a.start_foot + (goal - a.start_foot).limit_length(reach)
@@ -349,19 +381,30 @@ static func plant(a, dt, kicking = false):
 		a.phase = 1. if remaining <= dt else x + dt * (1. - x) / remaining
 		x = a.phase
 		var swing = swing_progress(x)
-		var lift = 16. * x * x * (1. - x) * (1. - x)
+		# Ease the lateral arc and the toe angle to rest together.
+		var lift = sin(PI * x) ** 2
 		var length_factor = clampf(a.start_foot.distance_to(a.landing) * 2.3, .44, 1.)
 		var clearance = [.104, .116, .084, .094][legs] * length_factor
 		clearance *= clampf(a.step_time * 5.7, .66, 1.)
 		var path = a.start_foot.lerp(a.landing, swing)
-		a.feet[j] = path + (Y * clearance + rot.x * side * .029) * lift * a.height
+		var stride = (a.landing - a.start_foot) / a.height
+		var forward_step = clampf(stride.dot(rot.z) * 2.4, -1., 1.)
+		var open = .031 + .049 * absf(forward_step)
+		a.feet[j] = path + (Y * clearance + rot.x * side * open) * lift * a.height
 		a.foot_yaw[j] = lerp_angle(a.start_yaw, a.landing_yaw, swing)
-		a.roll = lift * (.24 - x * .41) * length_factor
-		# Compress on weight acceptance, rise as the free leg passes.
+		# Toe rises first when stepping back. The available clearance
+		# bounds pitch so a short shuffle cannot dig into the deck.
+		var pitch = forward_step * (.38 - .68 * x) + .038
+		a.roll = lift * clampf(pitch, -clearance / .145, clearance / TOE[legs])
+		# Lead the swing with a push over the supporting boot, releasing
+		# that load into the landing before the suspension has settled.
 		var under = rot.inverse() * (a.feet[1 - j] - center) / a.height
-		load = under.limit_length(.5) * .26
-		load.y = .024
-		load *= lift * length_factor
+		var receive = rot.inverse() * (a.landing - center) / a.height
+		var handoff = smoothstep(.44, .96, x)
+		load = under.limit_length(.49) * (.39 * (1. - handoff))
+		load += receive.limit_length(.49) * (.23 * handoff)
+		load.y = .063 * lift - .032
+		load *= length_factor
 		if x >= 1.:
 			# Accept the load at the new contact, strongest when the foot
 			# lands ahead of the moving center of mass to brake a shove.
@@ -376,9 +419,9 @@ static func plant(a, dt, kicking = false):
 		var reset = reset_time(a)
 		var release = smoothstep(end, reset, a.clock)
 		var support = (a.feet[0 if a.side > 0 else 1] - center) / a.height
-		load = (rot.inverse() * support).limit_length(.54) * .28
+		load = (rot.inverse() * support).limit_length(.54) * .39
 		load.y = -.033
-		load *= smoothstep(.0, a.entry, a.clock) * (1. - release)
+		load *= smoothstep(0., a.entry * LIFT_START, a.clock) * (1. - release)
 		# Let only the airborne boot find a new landing under the body.
 		if reach > .2 and release < .58:
 			var j = 1 if a.side > 0 else 0
@@ -386,15 +429,33 @@ static func plant(a, dt, kicking = false):
 			a.feet[j] = a.feet[j].move_toward(goal, dt * 2.8)
 			a.foot_yaw[j] = rotate_toward(a.foot_yaw[j], a.yaw + a.side * .255, dt * 4.)
 
+	# A hand strike starts against the trailing tread and finishes over
+	# the lead knee. Let the heel rise under torque, then re-seat as
+	# the hand folds back. This load also survives a combination link.
+	var push = 0.
+	if striking:
+		var end = swing_end(a)
+		var drive = smoothstep(a.entry - .57 * a.exit, a.entry + .41 * a.exit, a.clock)
+		var release = smoothstep(end, reset_time(a), a.clock)
+		var power = .45 if a.state == "Jab" else 1.
+		var coil = smoothstep(0., a.entry * .7, a.clock) * (1. - drive)
+		push = power * drive * (1. - release)
+		if a.step < 0:
+			var rear = rot.inverse() * (a.feet[1] - center) / a.height
+			var front = rot.inverse() * (a.feet[0] - center) / a.height
+			load += rear.limit_length(.45) * (.19 * power * coil)
+			load += front.limit_length(.45) * (.24 * push)
 	# A trailing heel leaves the mat before the toe. Carry the pitch
 	# into the start of the swing, then unload it before touchdown.
 	for j in 2:
 		var angle = 0.
-		if j != a.step and !kicking and !recovering and speed > .25:
+		if j != swing_boot and !kicking and !recovering and speed > .25:
 			var axis = Basis(Y, a.foot_yaw[j]).z
 			var stride = (center - a.feet[j]).dot(axis) / a.height
 			var pace = smoothstep(.13, 1.8, a.vel.dot(axis))
 			angle = .37 * smoothstep(.235, .736, stride) * pace
+		if j == 1 and j != swing_boot:
+			angle = maxf(angle, .34 * push)
 		a.heel[j] = move_toward(a.heel[j], angle, (5. if j == a.step or kicking else 3.1) * dt)
 
 	# A forward swing rotates that half of the pelvis forward. The
@@ -466,7 +527,8 @@ static func inside_sequence(a, p):
 		"Shoulder drive":
 			p.hip_turn = a.side * (.21 * coil - .48 * hip)
 			p.chest_turn = a.side * (.16 * coil - .66 * spine) - .29 * spine
-			p.load += .156 * load - .091 * strike
+			# Rise through the check so the plate meets a covering forearm.
+			p.load += .121 * load - .151 * strike
 		"Head ram":
 			p.hip_turn = -.14 * hip
 			p.chest_turn = -.15 * spine
@@ -514,6 +576,15 @@ static func sequence(a, p, kicking):
 	p.arc_out = sin(PI * out) * (1. - back)
 	p.fold = 4. * back * (1. - back)
 	var reach = out * (1. - back)
+	# A miss carries the shoulder past the line while the hand is
+	# already folding. The unloaded leg follows through more slowly.
+	# An intercepted swing uses the contact motor's rebound instead.
+	if !a.connected and t > end and a.state not in ["Piston Punch", "Solar Flare"]:
+		var recovery = clampf((t - end) / maxf(.001, reset - end), 0., 1.)
+		p.overrun = 6.75 * recovery * (1. - recovery) ** 2 * a.effort
+		var turn = .136 if kicking else (.044 if jab else .108)
+		p.hip_turn -= a.side * turn * p.overrun
+		p.chest_turn -= a.side * turn * .67 * p.overrun
 	if kicking:
 		# Lift the knee before the lower link swings out. The boot returns
 		# under the knee before weight comes back onto it.
@@ -549,6 +620,15 @@ static func sequence(a, p, kicking):
 				p.pivot = -a.side * .62 * p.chamber
 	else:
 		p.hit = reach
+		# The hand beats the torso back to guard. Snap the jab home,
+		# gather a hook in close and let a loaded uppercut crest first.
+		if t > end and a.state in ["Jab", "Cross", "Hook", "Uppercut"]:
+			var speed = .76 if jab else (.92 if a.state == "Uppercut" else .85)
+			var retract = smoothstep(end, lerpf(end, reset, speed), t)
+			p.hit = out * (1. - retract)
+			p.fold = 4. * retract * (1. - retract)
+			p.arc_out = sin(PI * out) * (1. - retract)
+			p.through = smoothstep(.56, 1., drive) * (1. - retract)
 		match a.state:
 			"Solar Flare":
 				# Set the elbow early, then carry a shallow sweep across
@@ -707,6 +787,7 @@ static func solve(kit, p, time):
 	var kicking = p.has("kick")
 	var arc_out = p.get("arc_out", 0.)
 	var fold = p.get("fold", 0.)
+	var overrun = p.get("overrun", 0.)
 	var block = p.get("guard", 0.)
 	var slip = p.get("slip", 0.)
 	var recoil = p.get("recoil", V)
@@ -806,6 +887,28 @@ static func solve(kit, p, time):
 	var stroke_pitch = 0.
 	var bank = 0.
 	match action:
+		"Jab":
+			# Raise the leading shoulder to shield the chin.
+			bank = side * .106 * shoulder_drive
+			lean += .054 * hip_drive
+		"Cross":
+			# Let the head move off the center line over the lead knee.
+			bank = side * (.154 * shoulder_drive - .093 * wind)
+			shift -= side * .053 * hip_drive
+			stroke_pitch = .076 * shoulder_drive
+		"Hook":
+			# Load the outside knee, roll the rib cage across the stance
+			# and dip under the returning elbow.
+			low += .082 * wind + .067 * fold
+			shift += side * (.068 * wind - .105 * shoulder_drive)
+			bank = side * (.165 * shoulder_drive - .18 * wind)
+			stroke_pitch = .101 * fold
+		"Uppercut":
+			# Sink into the driving leg, then extend the knees before
+			# the rising glove clears the line of the shoulder.
+			low += .081 * wind - .079 * hip_drive + .048 * fold
+			bank = side * (.098 * shoulder_drive - .303 * wind)
+			stroke_pitch = .074 * wind - .221 * shoulder_drive
 		"Shoulder drive":
 			shift -= side * .139 * shoulder_drive
 			lean += .14 * hip_drive
@@ -848,6 +951,10 @@ static func solve(kit, p, time):
 			lean -= .118 * chamber
 			stroke_pitch = -.415 * chamber
 			bank = side * .254 * chamber
+	if overrun > 0.:
+		low += .068 * overrun
+		lean += .083 * overrun
+		bank += side * .114 * overrun
 	var pelvis = Vector3(
 		shift, (Spec.idle_height[legs] if idle else 1.119) * leg_len + bounce - low + kick * high * .138, lean
 	)
@@ -865,6 +972,7 @@ static func solve(kit, p, time):
 		var stance = p[p.first_boot]
 		var drive = Vector3(stance.x, 0, stance.z * .6).limit_length(.42)
 		pelvis += drive * (.73 * push)
+		pelvis += p.get("rise_shift", V)
 		pelvis.x += .103 * post_side * weight
 		pelvis.y -= rise * .174 + weight * .074 + settle * .033
 		pelvis.z += rise * .107
@@ -962,6 +1070,7 @@ static func solve(kit, p, time):
 		"hip": hips,
 		"chest": chest,
 		"head": head,
+		"toe": TOE[legs],
 		"twist": turn * .18,
 		"lean": -slip * .18,
 		"ram": ram,
@@ -1094,6 +1203,14 @@ static func solve(kit, p, time):
 					# Tuck back under the cheek with the elbow leading.
 					hand += Vector3(-s * .065, .086, -.129) * fold
 					match action:
+						"Jab":
+							hand += Vector3(s * .063, .016, .101) * fold
+						"Cross":
+							hand += Vector3(s * .142, .065, -.064) * fold
+						"Hook":
+							hand += Vector3(-s * .107, .095, -.123) * fold
+						"Uppercut":
+							hand += Vector3(s * .164, .148, -.049) * fold
 						"Piston Punch":
 							hand += Vector3(.121 * s, -.22, -.222) * fold
 						"Arc Flash":
@@ -1105,6 +1222,7 @@ static func solve(kit, p, time):
 					if action == "Lance Strike":
 						cover = Vector3(.747 * s, 1.62, -.16)
 					hand = hand.lerp(cover, shoulder_drive * .86)
+					hand += Vector3(s * .26, -.185, -.186) * overrun
 			if down > 0.:
 				# One palm catches the fall and posts behind the hip. The
 				# free arm reaches forward as the boots come underneath.
@@ -1341,17 +1459,18 @@ static func solve(kit, p, time):
 	return frame
 
 
-# A stagger blends from the interrupted pose in body space, but its
-# support foot stayed in world space. Re-seat the hips before solving
-# the knees so the old pose cannot pull the planted shin out of reach.
+# A stagger or combination blends poses in body space, but support
+# stays in world space. Keep the sockets on the turning chassis and
+# re-seat the hips before solving the hinges around the blended paths.
 static func settle_legs(pose, a, free_leg):
 	var length = .595 * Spec.leg_scale[a.kit[5]]
 	var limit = length * 1.994
 	var shift = V
 	for j in 2:
+		var k = 4 + j * 8
+		pose[k] = pose.hip * Vector3(.166 * (2 * j - 1), 0., 0.)
 		if j == free_leg or j == a.broken[5]:
 			continue
-		var k = 4 + j * 8
 		var offset = pose[k] + shift - pose[k + 2]
 		shift += offset.limit_length(limit) - offset
 	if shift != V:
@@ -1382,6 +1501,20 @@ static func settle_legs(pose, a, free_leg):
 				pole = pole.lerp(guide, high * (1. - smoothstep(.75, 1., t)))
 			pose[k + 2] = foot
 		pose[k + 1] = joint(hip, foot, pole, length)
+	# Blending two bent arms directly shortens their links and pulls
+	# the shoulder away from its mounting plate during a quick switch.
+	var torso = pose.hip * pose.chest
+	var body = a.kit[1]
+	var arm = Spec.arm_scale[a.kit[3]] * .499
+	for j in 2:
+		var k = 8 * j
+		var shoulder = torso * Vector3(Spec.span[body] * (2 * j - 1), Spec.socket_y[body], 0.)
+		var hand = shoulder + (pose[k + 2] - shoulder).limit_length(arm * 1.994)
+		var pole = pose[k + 1] - (shoulder + hand) * .5
+		pose[k] = shoulder
+		pose[k + 1] = joint(shoulder, hand, pole, arm)
+		pose[k + 2] = hand
+		pose[k + 3] = seat_wrist(pose[k + 1], hand, pose[k + 3], .42)
 
 
 # A missing upper arm leaves the fixed shoulder plate as a purchase point.
@@ -1435,6 +1568,14 @@ static func mix_boot(pose, other, k, fraction):
 		var start = Basis(Y, from.y).z
 		var end = Basis(Y, to.y).z
 		foot += (start.lerp(end, fraction) - Basis(Y, angle.y).z) * BALL
+	elif from.x != to.x and from.x >= 0. and to.x >= 0. and foot.y < .25:
+		# A rising heel rotates around the fitted tread. Follow its arc
+		# when both samples still have the same point on the deck.
+		var toe = Vector3(0., -.123, pose.toe)
+		var start = Basis.from_euler(from) * toe
+		var end = Basis.from_euler(to) * toe
+		if absf(pose[k].y + start.y - .002) < .00001 and absf(other[k].y + end.y - .002) < .00001:
+			foot += start.lerp(end, fraction) - Basis.from_euler(angle) * toe
 	pose[k] = foot
 	pose[k + 1] = angle
 

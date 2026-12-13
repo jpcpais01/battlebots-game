@@ -46,6 +46,17 @@ func check_path(kit, move, side):
 		assert((drive[limb].x - back[limb].x) * side > .23, move)
 	if move == "Uppercut":
 		assert(back[limb].y > drive[limb].y + .26)
+	if move in Bout.PUNCHES:
+		# Compare the same fraction of recovery with the same full
+		# extension. Nothing checks the empty swing, so the torso carries
+		# on and the opposite arm opens to catch the extra rotation.
+		a.connected = true
+		a.clock = lerpf(a.entry + a.exit, Bout.Rig.reset_time(a), .5)
+		var checked = sim.sample(a)
+		var free = 10 - at
+		assert(back.hip.origin.z > checked.hip.origin.z + .03)
+		assert((checked[free].x - back[free].x) * side > .08)
+		a.connected = false
 	# Distinctive powered paths should survive a different arm/leg length
 	# and mirrored stance even in the absence of drive particles.
 	match move:
@@ -101,6 +112,18 @@ func check_path(kit, move, side):
 
 
 func observe(a, old):
+	if a.flow and !a.blend_from.is_empty():
+		# Switching hands must not shorten either arm or slide the
+		# shoulder away from its socket on the rotating chest.
+		var torso = a.pose.hip * a.pose.chest
+		var body = a.kit[1]
+		var arm = Bout.Spec.arm_scale[a.kit[3]] * .499
+		for j in 2:
+			var k = j * 8
+			var socket = Vector3(Bout.Spec.span[body] * (2 * j - 1), Bout.Spec.socket_y[body], 0.)
+			assert(a.pose[k].distance_to(torso * socket) < .00001)
+			for i in [k, k + 1]:
+				assert(absf(a.pose[i].distance_to(a.pose[i + 1]) - arm) < .001)
 	# A kick can flip the balancing elbow even when the attacking leg
 	# follows its intended arc. Check both wrists at replay half-ticks.
 	var half = old.pose.duplicate()

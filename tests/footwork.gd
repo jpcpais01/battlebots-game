@@ -97,6 +97,39 @@ func check_heel(kit):
 	return true
 
 
+func check_drive(kit):
+	# Isolate the weight transfer of a stationary cross. Pressure should
+	# move onto the rear toe while the hips advance onto the front knee.
+	var sim = Bout.new([kit, KITS[0]], 42)
+	var a = sim.fighters[0]
+	sim.attack(0, "Cross")
+	var rig = Bout.Rig
+	var toe = Vector3(0., -.123, rig.TOE[kit[5]])
+	var anchor = a.feet[1] + Basis(Vector3.UP, a.foot_yaw[1]) * toe * a.height
+	var rear = 0.
+	var advance = 0.
+	var peak = 0.
+	while a.clock < a.duration:
+		a.clock += DT
+		var half = a.pose.duplicate()
+		rig.plant(a, DT)
+		a.pose = sim.sample(a, DT)
+		a.vol = rig.shapes(a)
+		rig.mix_pose(half, a.pose, .5)
+		for pose in [half, a.pose]:
+			var contact = pose[14] + Basis.from_euler(pose[15]) * toe
+			var world = a.pos + Basis(Vector3.UP, a.yaw) * contact * a.height
+			assert(world.distance_to(anchor) < .00001 and a.step == -1)
+		if a.heel[1] >= .14:
+			assert(rig.foot_pressure(a, 1).distance_to(anchor) < .00001)
+		rear = minf(rear, a.transfer.z)
+		advance = maxf(advance, a.transfer.z)
+		peak = maxf(peak, a.heel[1])
+	assert(peak > .24 and a.heel[1] < .01)
+	assert(rear < -.01 and advance > .025)
+	return true
+
+
 func check_interruption(kit):
 	var sim = Bout.new([kit, KITS[0]], 39)
 	var a = sim.fighters[0]
@@ -174,10 +207,10 @@ func _init():
 	assert(kicks > 100 and unsupported == 0)
 	assert(landings > 100 and fast < landings * .01)
 	for kit in KITS:
-		if !(check_heel(kit) and check_interruption(kit)):
+		if !(check_heel(kit) and check_drive(kit) and check_interruption(kit)):
 			quit(1)
 			return
 		check_pivot(kit)
 		check_fence(kit)
-	print("PASS footwork, heel roll, interrupted kick, pivots, replay and fence steering across four sets and two hybrids")
+	print("PASS footwork, heel roll, strike transfer, interrupted kick, pivots, replay and fence steering across four sets and two hybrids")
 	quit()
