@@ -169,7 +169,8 @@ func damage(values, broken):
 		m[0].visible = broken[3] != j
 		m[1].visible = m[0].visible
 		m[2].visible = broken[4] != j and m[0].visible
-		m[4].visible = broken[5] != j
+		m[3].visible = broken[5] != j
+		m[4].visible = m[3].visible
 		m[5].visible = m[4].visible
 
 

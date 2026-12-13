@@ -76,7 +76,7 @@ func socket(bot, zone, side):
 			Vector3(s, -.31, .11)
 		],
 		[limb[1], Vector3(0, -.466, 0), Vector3.DOWN],
-		[limb[3], Vector3(0, -.472, 0), Vector3.DOWN]
+		[bot.hips, Vector3(.166 * s, 0, 0), Vector3(.48 * s, -1., 0.)]
 	][zone]
 
 
@@ -176,7 +176,7 @@ func clearance(bounds, basis):
 func detach(world, bot, zone, side, when, contact, carried, outward, impulse):
 	var limb = bot.limbs[side]
 	var pieces = [
-		[bot.shields[0]], [bot.shields[1]], [], [limb[0], limb[1], limb[2]], [limb[2]], [limb[4], limb[5]]
+		[bot.shields[0]], [bot.shields[1]], [], [limb[0], limb[1], limb[2]], [limb[2]], [limb[3], limb[4], limb[5]]
 	][zone]
 	if pieces.is_empty():
 		return
@@ -206,7 +206,7 @@ func detach(world, bot, zone, side, when, contact, carried, outward, impulse):
 				meshes_at_rest.append(item.mesh)
 	# Linear momentum follows the struck link. An off-center blow
 	# contributes angular momentum about the loose assembly's center.
-	var mass = [8., 21., 0., 18., 6., 14.][zone]
+	var mass = preload("res://integrity.gd").loose_mass(zone, limb[2].visible)
 	var push = -outward * minf(3.9, impulse * .21 / mass)
 	var speed = carried.limit_length(3.) * .76 + push + Y * 1.14
 	var torque = (contact - group.global_position).cross(push)

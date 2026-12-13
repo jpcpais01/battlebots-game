@@ -88,6 +88,8 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 		post = 1 - post
 	var drift = (inv * (a.vol[0][7 + 9 * (1 - post)] - a.prev[0][7 + 9 * (1 - post)])) / dt
 	var follow = clampf((drift.z - velocity.z) * .058 + .11 * torque.x, -.36, .34)
+	if a.broken[3] == 1 - post:
+		follow = 0.
 	rest = Rig.solve(a.kit, {"down": 1., "side": a.side, "fall_side": a.fall_side,
 		"loose_arm": 1 - post, "follow": follow}, 0.)
 	head_offset = (rest.hip * rest.chest * rest.head).origin * a.height
@@ -97,7 +99,8 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 	var width = Spec.span[a.kit[1]] + [.18, .24, .21, .22][a.kit[3]]
 	for s in [-1, 1]:
 		var shoulder = rest[8 if s > 0 else 0]
-		back_pads.append(back * Vector3(s * width, 0., shoulder.z))
+		var pad = Spec.span[a.kit[1]] * .57 if a.broken[3] == int(s > 0) else width
+		back_pads.append(back * Vector3(s * pad, 0., shoulder.z))
 	back_pads.append(back * Vector3(0., 0., -.47))
 	# Carry an off-centre impact into the yaw of the whole chassis.
 	a.turn_rate = clampf(.52 * a.turn_rate + torque.y * 1.46, -2.45, 2.45)

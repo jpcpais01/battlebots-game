@@ -1,5 +1,13 @@
 # Playtest record
 
+## 0.16.0 — Last leg
+
+- A damaged leg used to leave its thigh, collision sphere, mass contribution and knee shadow on the bot. During a step the balance solver could also count the absent foot as support. The leg now tears off at the hip as one loose assembly. The simulation removes the lost weight, clears the entire limb from the sweep, and retains the real wrist bearing if only the gauntlet came off. A first attempt to inset that bearing broke the bare-wrist replay contact test. Centering it on the joint again fixed the drift.
+- A sole boot plants, compresses, pushes off and lands. During flight the chassis carries horizontal velocity and turn rate. The leg gathers beneath it on a gravity arc. A poor landing costs stability and a sideways hit or loss of the support during a kick can drop the bot. Both legs are needed to kick, throw or clinch. One intact powered fist is still useful. A compromised guard gives an opponent more opportunity to attack the opening.
+- Recorded a controlled low kick against weakened leg mounts with seed 0. The boot, shin and thigh separated, the bot staggered, caught its balance and returned fire. Verified open elbow and knee lanes, stale contacts, surviving targets, attachment mass, stance, braking and airborne velocity across four kits and two hybrids on both sides. Six more injured starts produced 47 launches and 42 attacks over 4,680 fixed ticks, about 0.37 ms per tick in that headless desktop run. This excludes rendering and is not a phone benchmark.
+- Passed limb loss, damage, contact, defense, footwork, inertia, inside strikes, follow-through, strike sequencing, combinations (24 full bouts), grappling, knockdown, integrity, standing count, Solar Flare, audio and graphical patch notes in Godot 4.7.2. Footwork reported zero slips over 1 mm in 31,414 planted samples. The combination test previously stopped at the bell even during a live count. It now checks that only the count can extend a round.
+- Verified games.battlebots.pit 0.16.0 (48), ARM64, BattleAR, 16 KiB alignment, both audio banks, updated compiled scripts, v2/v3 and v4 sidecar and the 0.15.1 certificate. APK SHA-256 `930cd3f17f5ac2eee022a4969aca973b7c134626e6f4b8ef5bec7483a7cbbbd7`. No physical Android or AR run.
+
 ## 0.15.1 — Nine and rising
 
 - The count previously used a pitched readiness chirp. Pip now speaks ten offline calls on a dedicated channel routed through the existing limiter. Flite supplies articulation to a custom oscillator bank at build time. The 105 previous cues are byte-identical and the 160 commentary recordings are unchanged. The new mono numbers and stereo comeback swell add 828,468 bytes to the bank.

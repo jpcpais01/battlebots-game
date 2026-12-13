@@ -57,7 +57,7 @@ func record(frame, height: float):
 	var j = 1 if pose.side == 1 else 0
 	var broken = frame[4]
 	var hand = kind < 4 or kind == Spec.FLARE_FX
-	var missing = (broken[3] == j or broken[4] == j) if hand else broken[5] == j
+	var missing = (broken[3] == j or broken[4] == j) if hand else broken[5] >= 0
 	if missing:
 		kind = -1
 	# Retain the last emission pose through recovery or interruption.

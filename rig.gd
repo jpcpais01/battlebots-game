@@ -1,6 +1,7 @@
 extends RefCounted
 # In fighter space, +Z is forward. Each step solves one skeleton that is shared
 # by the visible assemblies, collision shapes and replay recorder.
+const Integrity = preload("res://integrity.gd")
 const Spec = preload("res://spec.gd")
 const V = Vector3.ZERO
 const Y = Vector3.UP
@@ -68,8 +69,8 @@ static func mass_offset(a, vol):
 			offset += (points[k + 5] - hip) * .062
 			if a.broken[4] != int(k > 0):
 				offset += (points[k + 7] - hip) * .048
-		offset += (points[k + 8] - hip) * .079
-		if vol[1][k + 10] > 0.:
+		if vol[1][k + 8] > 0.:
+			offset += (points[k + 8] - hip) * .079
 			offset += (points[k + 10] - hip) * .069
 	return offset
 
@@ -85,8 +86,9 @@ static func rebalance(a, dt: float, kicking: bool):
 		a.catch_step = V
 		a.mass_rate = V
 		return
-	var free = a.step if a.step >= 0 else a.broken[5]
-	var airborne = kicking and a.clock >= a.entry * LIFT_START and a.clock < reset_time(a)
+	var single = a.broken[5] >= 0
+	var free = a.broken[5] if single else a.step
+	var airborne = (single and a.step >= 0) or kicking and a.clock >= a.entry * LIFT_START and a.clock < reset_time(a)
 	if free < 0 and (airborne or (a.blend_kick and a.clock < a.blend_time)):
 		free = int(a.side > 0)
 	var offset = mass_offset(a, a.vol)
@@ -98,10 +100,12 @@ static func rebalance(a, dt: float, kicking: bool):
 	var support = a.feet[1-free] if free >= 0 else Geometry3D.get_closest_point_to_segment(
 		projected, a.feet[0], a.feet[1]
 	)
+	if single and a.step >= 0:
+		support = a.landing
 	var outside = (projected - support).slide(Y) / a.height
 	var gap = outside.length()
 	var need = outside
-	if a.step >= 0:
+	if a.step >= 0 and !single:
 		need = (projected - Geometry3D.get_closest_point_to_segment(
 			projected, support, a.landing)).slide(Y) / a.height
 	# A moving gait intentionally leads the supporting foot. Only the
@@ -110,7 +114,7 @@ static func rebalance(a, dt: float, kicking: bool):
 	if walking:
 		var advance = a.vel.limit_length(2.4) * .24
 		need -= advance.limit_length(maxf(0., need.dot(advance.normalized())))
-	var risk = smoothstep(.32, .9, need.length())
+	var risk = smoothstep(.18, .64, need.length()) if single else smoothstep(.32, .9, need.length())
 	a.load_error = lerpf(a.load_error, risk, 1. - exp(-dt * (14. if risk > a.load_error else 8.)))
 	# A leg swinging freely cannot arrest a fall. Spend stability until
 	# the boot actually gets under the load, especially on a missed kick.
@@ -121,6 +125,8 @@ static func rebalance(a, dt: float, kicking: bool):
 	var spread = .49 if airborne else .6
 	if walking:
 		spread *= smoothstep(.52, 1., risk)
+	if single:
+		spread = .92
 	var instability = maxf(a.unsteady, a.load_error * spread)
 	if gap > .14:
 		target = outside.normalized() * minf(1., (gap - .14) * 1.49) * instability
@@ -134,8 +140,6 @@ static func rebalance(a, dt: float, kicking: bool):
 # Limit the landing relative to the loaded ankle. Use the predicted
 # heading so the trailing leg opens the stance before a tight pivot.
 static func place_step(a, goal: Vector3, j: int, yaw: float) -> Vector3:
-	if a.broken[5] >= 0:
-		return goal
 	var support: Vector3 = a.feet[1 - j]
 	var right := Basis(Y, yaw).x
 	var side := 2 * j - 1
@@ -166,16 +170,83 @@ static func heel_offset(kit: int, yaw: float, pitch: float) -> Vector3:
 	return Basis(Y, yaw) * (pivot - Basis(X, pitch) * pivot)
 
 
-# World-space anchors hold both position and heading. The first foot opens
-# the stance in the travel direction, then the trailing foot catches up.
+# One tread has no partner to accept the load. Compress on the planted
+# sole, launch, coast without steering, then absorb the vertical impulse.
+# Flight lives in the solved pose so throw height stays independent.
+static func single_support(a, dt, rot, center):
+	var j = 1 - a.broken[5]
+	var side = 2 * j - 1
+	var scale1 = a.height
+	var yaw = a.yaw + .125 * side
+	var seat = center + rot.x * (.105 * side * scale1)
+	var speed = a.vel.length()
+	var error = (seat - a.feet[j]).slide(Y)
+	var drift = (error + .13 * a.vel + a.catch_step).length() / scale1
+	a.heel = Vector2.ZERO
+	a.roll = 0.
+	a.hop_wait = maxf(0., a.hop_wait - dt)
+	var lift = 0.
+	var crouch = 0.
+	if a.held:
+		a.preload_time = 0.
+	if a.step < 0:
+		# Keep the sole fixed through small hip turns. Open the foot
+		# toward the new heading only when the tread clears the floor.
+		var pivot = absf(angle_difference(a.foot_yaw[j], yaw))
+		var chase = drift > .19 or pivot > .54
+		if a.hop_wait <= 0. and (chase or a.preload_time > 0.) and !a.held:
+			var duration = lerpf(.137, .061, smoothstep(.2, .61, drift))
+			a.preload_time += dt
+			var wind = minf(1., a.preload_time / duration)
+			crouch = -.067 * sin(PI * wind) * (.66 + .34 * a.balance)
+			if wind >= 1.:
+				a.step = j
+				a.phase = 0.
+				a.preload_time = 0.
+				a.start_foot = a.feet[j]
+				a.start_yaw = a.foot_yaw[j]
+				var spring = sqrt(135. / a.mass) * (.78 + .22 * a.balance)
+				var up = (.62 + .51 * smoothstep(.14, .67, drift)) * spring
+				a.step_time = clampf(2. * up / 9.81, .122, .237)
+				a.landing_yaw = yaw + clampf(a.turn_rate * a.step_time, -.42, .42)
+				var follow = (a.vel * .076 + a.catch_step * .52).limit_length(.23 * scale1)
+				a.landing = seat + a.vel * a.step_time + follow
+				a.drive = V
+				a.pressure = V
+	else:
+		a.phase = minf(1., a.phase + dt / a.step_time)
+		var x = a.phase
+		var swing = swing_progress(x)
+		# Ballistic rise plus active knee flexion. An impact can move the
+		# body off its planned landing, but cannot steer it back midair.
+		lift = 4.905 * a.step_time * a.step_time * x * (1. - x)
+		var gather = sin(PI * x)
+		a.feet[j] = a.start_foot.lerp(a.landing, swing) + Y * (lift + .081 * gather * scale1)
+		a.foot_yaw[j] = lerp_angle(a.start_yaw, a.landing_yaw, swing)
+		a.roll = gather * (.26 - .41 * x)
+		if x >= 1.:
+			a.last_step = j
+			a.step = -1
+			a.hop_wait = .087 + .048 * (1. - a.balance)
+			var miss = (seat - a.landing).slide(Y).length() / scale1
+			a.balance = maxf(0., a.balance - .22 * smoothstep(.19, .58, miss))
+			a.sink_speed += (4.905 * a.step_time + minf(.68, .21 * speed)) / scale1
+	# Load the actual ankle, including the first catch after amputation.
+	var anchor = a.feet[j] if a.step < 0 else a.landing
+	var correction = (rot.inverse() * (anchor - seat)).slide(Y) / scale1
+	var load = correction.limit_length(.39) * (.42 if a.step < 0 else .19)
+	load.y = crouch + lift / scale1
+	return load
+
+
 static func plant(a, dt, kicking = false):
 	var rot = Basis(Y, a.yaw)
 	balance(a, dt)
 	rebalance(a, dt, kicking)
 	var legs = a.kit[5]
 	var stance = Vector3([.31, .246, .396, .238][legs], 0, -[.32, .37, .229, .406][legs])
-	if a.parts[5] <= 0:
-		stance = Vector3(.186, 0, 0)
+	if a.broken[5] >= 0:
+		stance = Vector3(.105, 0, 0)
 	var center = a.pos + Y * (.125 * a.height)
 	var spread = rot * stance * a.height
 	if a.down > .05 and a.fall and a.fall.rising:
@@ -186,6 +257,8 @@ static func plant(a, dt, kicking = false):
 		a.foot_yaw = [a.yaw - .255, a.yaw + .255]
 		a.step = -1
 		a.last_step = -1
+		a.preload_time = 0.
+		a.hop_wait = .105
 		a.roll = 0.
 		a.heel = Vector2.ZERO
 		a.pressure = V
@@ -200,8 +273,16 @@ static func plant(a, dt, kicking = false):
 	if a.broken[5] >= 0:
 		var absent = a.broken[5]
 		a.feet[absent] = center + spread * (2 * absent - 1)
+		if a.down > 0.:
+			return
 		if a.step == absent:
 			a.step = -1
+		var lone = single_support(a, dt, rot, center)
+		suspend(a, rot, dt, lone, 0.)
+		# Vertical displacement follows the ballistic arc, not the lateral spring.
+		a.transfer.y = lone.y
+		a.load_rate.y = 0.
+		return
 	var speed = a.vel.length()
 	var duration = [.231, .188, .248, .214][legs] / (1. + speed * .31)
 	var until_lift = a.entry * LIFT_START - a.clock if kicking else INF
@@ -209,7 +290,7 @@ static func plant(a, dt, kicking = false):
 	var recovering = a.blend_kick and a.clock < a.blend_time
 	# On an interrupted kick the old anchor may be far behind the moving
 	# hip. Gather only the airborne leg, locking in before touchdown.
-	if recovering and a.broken[5] < 0 and a.blend_time > STAGGER_BLEND:
+	if recovering and a.blend_time > STAGGER_BLEND:
 		var j = int(a.side > 0)
 		var target = center + spread * a.side + rot.z * .29 * a.height
 		var rate = 1. - smoothstep(0., a.blend_time * .8, a.clock)
@@ -223,19 +304,16 @@ static func plant(a, dt, kicking = false):
 		var predicted = spread.rotated(Y, turn)
 		var left = (center - predicted + lead).distance_to(a.feet[0])
 		var right = (center + predicted + lead).distance_to(a.feet[1])
-		if a.broken[5] == 0:
-			left = 0.
-		elif a.broken[5] == 1:
-			right = 0.
 		var threshold = (.169 if speed > .22 else .13) * a.height
+		# A hard check can start a short corrective step before a normal
+		# stride is due. A settled stance keeps both soles still.
+		threshold *= 1. - .32 * a.load_error * a.unsteady
 		if maxf(left, right) > threshold:
 			var opening = clampf(a.vel.dot(spread.normalized()) * .052, -.067, .067)
 			# Favour a fresh support leg without forcing alternating steps
-			# during a sudden change of direction or a one-legged recovery.
+			# during a sudden change of direction.
 			var bias = .081 * (1 - 2 * a.last_step) if a.last_step >= 0 else 0.
 			a.step = int(right - left + opening + bias > 0.)
-			if a.broken[5] >= 0:
-				a.step = 1 - a.broken[5]
 			a.start_foot = a.feet[a.step]
 			a.start_yaw = a.foot_yaw[a.step]
 			var stride = center + predicted * (a.step * 2 - 1) + a.vel.limit_length(2.45) * (duration + .043)
@@ -312,13 +390,23 @@ static func plant(a, dt, kicking = false):
 	# into the start of the swing, then unload it before touchdown.
 	for j in 2:
 		var angle = 0.
-		if j != a.step and !kicking and !recovering and a.broken[5] < 0 and speed > .25:
+		if j != a.step and !kicking and !recovering and speed > .25:
 			var axis = Basis(Y, a.foot_yaw[j]).z
 			var stride = (center - a.feet[j]).dot(axis) / a.height
 			var pace = smoothstep(.13, 1.8, a.vel.dot(axis))
 			angle = .37 * smoothstep(.235, .736, stride) * pace
 		a.heel[j] = move_toward(a.heel[j], angle, (5. if j == a.step or kicking else 3.1) * dt)
 
+	# A forward swing rotates that half of the pelvis forward. The
+	# shoulder girdle counters the hip and trails a change in heading.
+	var separation = (a.feet[0] - a.feet[1]).dot(rot.z) / a.height
+	var goal = clampf((separation + 2. * stance.z) * .34, -.196, .196)
+	if kicking:
+		goal = 0.
+	suspend(a, rot, dt, load, goal)
+
+
+static func suspend(a, rot, dt, load, goal):
 	var drive = rot.inverse() * a.drive
 	load += Vector3(drive.x, -drive.length(), drive.z) * .0042
 	# The pelvis has mass. A change of supporting foot changes the
@@ -330,12 +418,6 @@ static func plant(a, dt, kicking = false):
 	a.load_rate = (a.load_rate - rate * travel) * decay
 	a.transfer = load + (offset + travel) * decay
 
-	# A forward swing rotates that half of the pelvis forward. The
-	# shoulder girdle counters the hip and trails a change in heading.
-	var separation = (a.feet[0] - a.feet[1]).dot(rot.z) / a.height
-	var goal = clampf((separation + 2. * stance.z) * .34, -.196, .196)
-	if kicking or a.broken[5] >= 0:
-		goal = 0.
 	var swing_rate = rate * .79
 	var twist = (a.stride_rate + swing_rate * (a.stride_twist - goal)) * dt
 	var follow = exp(-swing_rate * dt)
@@ -638,6 +720,7 @@ static func solve(kit, p, time):
 	var spin = p.get("spin", 0.)
 	var support = p.get("support", 1.)
 	var limp = p.get("limp", 0.) * (1. - down)
+	bounce *= 1. - limp
 	var step = p.get("stride", 0.)
 	var tilt = p.get("lean", V) * (1. - down)
 	var counter = p.get("counterweight", V)
@@ -702,7 +785,7 @@ static func solve(kit, p, time):
 		+ recoil.x * .16
 		+ slip * .286
 		- side * (.13 * kick + .065 * chamber)
-		+ support * limp * .17
+		+ support * limp * .096
 		+ side * (.084 * wind - .065 * hip_drive)
 	)
 	var lean = (
@@ -1399,9 +1482,9 @@ static func shapes(a):
 	for j in 2:
 		var k = j * 8
 		var s = j * 2 - 1
-		var arm = a.broken[3] != j
-		var fist = arm and a.broken[4] != j
-		var leg = a.broken[5] != j
+		var arm = Integrity.attached(a.broken, 3, j)
+		var fist = Integrity.attached(a.broken, 4, j)
+		var leg = Integrity.attached(a.broken, 5, j)
 		var r = Spec.leg_size[a.kit[5]]
 		var wrist = Basis.from_euler(pose[k + 3])
 		var piston = pose.ram if pose.side == s else 0.
@@ -1417,8 +1500,10 @@ static func shapes(a):
 		if fist:
 			add(volumes, root * (pose[k + 2] + wrist * Z * (.063 + piston)), Spec.glove_size[a.kit[4]], 4, j)
 		else:
-			add(volumes, root * pose[k + 2], .067 if arm else 0., 3, j)
-		add(volumes, root * pose[k + 4].lerp(pose[k + 5], .53), r, 5, j)
+			# The small exposed wrist bearing is also the contact a bot
+			# posts on to stand up. No knuckle offset or piston reach.
+			add(volumes, root * pose[k + 2], .052 if arm else 0., 3, j)
+		add(volumes, root * pose[k + 4].lerp(pose[k + 5], .53), r if leg else 0., 5, j)
 		add(volumes, root * (pose[k + 5] + Z * .062), r + .034 if leg else 0., 5, j)
 		add(volumes, root * pose[k + 5].lerp(pose[k + 6], .52), r if leg else 0., 5, j)
 		var boot = Basis.from_euler(pose[k + 7])

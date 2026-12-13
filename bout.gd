@@ -98,6 +98,8 @@ func _init(pair, game_seed):
 			"stroke": Vector3.ZERO,
 			"motor": {},
 			"limp": 0.,
+			"preload_time": 0.,
+			"hop_wait": 0.,
 			"launch": Vector3.ZERO,
 			"twist": 0.,
 			"air": 0.,
@@ -305,7 +307,20 @@ func striking_slot(a):
 
 func working_fist(a):
 	# A missing arm and the opposite missing glove leave only a bare cuff.
-	return a.broken[3] < 0 or a.broken[4] < 0 or a.broken[3] == a.broken[4]
+	return Integrity.attached(a.broken, 4, 0) or Integrity.attached(a.broken, 4, 1)
+
+
+func can_execute(a, move, side = -1):
+	if move in KICKS:
+		return a.broken[5] < 0
+	if move in GRABS:
+		return a.broken[5] < 0 and a.broken[3] < 0 and a.broken[4] < 0
+	if move == "Head ram":
+		return true
+	var joint = 3 if move in PUNCHES or move in INSIDE else 4
+	if side < 0:
+		return joint == 3 or working_fist(a)
+	return Integrity.attached(a.broken, joint, side)
 
 
 func choose(i, d):
@@ -330,6 +345,13 @@ func choose(i, d):
 	var range1 = arm_range(a, 1.96)
 	var advantage = range1 - arm_range(b, 1.96)
 	var gap = projected_gap(a, b, d)
+	# Judge the coverage that's still there. A raised cuff can intercept
+	# a strike, but covers less of the head than an intact glove.
+	var coverage = b.guard
+	if b.broken[3] >= 0:
+		coverage *= .5
+	if b.broken[4] >= 0 and b.broken[4] != b.broken[3]:
+		coverage *= .68
 	var tired = a.energy < 17. or a.balance < .31
 	var finish = a.chain >= 3
 	if finish:
@@ -341,7 +363,11 @@ func choose(i, d):
 		var outside = (b.pos - a.pos).normalized().cross(Y).dot(a.pos)
 		if absf(outside) > .38:
 			a.orbit = -signf(outside)
-	if count or b.down > .1 or b.rest > 0:
+	if a.broken[5] >= 0 and (a.step >= 0 or a.preload_time > 0. or a.load_error > .54):
+		# Catch the moving chassis before choosing another committed attack.
+		option = "Block"
+		length = .16
+	elif count or b.down > .1 or b.rest > 0:
 		option = "Circle"
 	elif (
 		!threat and !answer and gap < 2.48
@@ -360,7 +386,7 @@ func choose(i, d):
 			length *= .62
 	elif (
 		a.kit[4] == Spec.FLARE and a.cool[0] <= 0. and d > 2.12 and gap < 2.84
-		and a.energy >= MOVES["Solar Flare"][3] and a.balance > .55 and a.parts[4] > 0.
+		and a.energy >= MOVES["Solar Flare"][3] and a.balance > .55
 		and working_fist(a)
 		and rand.randf() < .61 * pressure
 	):
@@ -399,7 +425,7 @@ func choose(i, d):
 		var close = gap < 1.891
 		var fast = s[1] / 68.
 		var strength = s[0] / 75.
-		var mobility = 0. if a.parts[5] <= 0 else 1.
+		var mobility = 0. if a.broken[5] >= 0 else 1.
 		var pool = {
 			"Jab": 18 * fast,
 			"Cross": (15 + 9 * a.chain) * strength,
@@ -414,12 +440,12 @@ func choose(i, d):
 		if d > 1.90 and advantage > .17:
 			pool["Jab"] *= 1.72
 			pool["Cross"] *= 1.63
-		if b.guard > .32:
+		if coverage > .32:
 			pool["Low kick"] *= 1.83
 			pool["Throw"] *= 1.54
 		# When the opponent is rocked, exploit an exposed high line.
 		# An intact guard still invites a change of level or tie-up.
-		var opening = maxf(b.strain, 1. - smoothstep(12., 65., b.hp)) * (1. - b.guard)
+		var opening = maxf(b.strain, 1. - smoothstep(12., 65., b.hp)) * (1. - coverage)
 		pool["Hook"] *= 1. + opening
 		pool["Uppercut"] *= 1. + opening
 		pool["High kick"] *= 1. + .65 * opening
@@ -445,7 +471,7 @@ func choose(i, d):
 				pool["High kick"] *= 1.46
 			else:
 				pool["Hook"] *= 1.42 + absf(b.slip)
-				pool["Uppercut"] *= 1.33 + b.guard
+				pool["Uppercut"] *= 1.33 + coverage
 			if a.side < 0 and a.broken[3] < 0:
 				pool["Jab"] *= .32
 			if a.last_move == "Clinch":
@@ -460,7 +486,7 @@ func choose(i, d):
 			!answer and !follow and !threat and !tired and a.energy > 23.
 			and a.broken[5] < 0 and a.broken[3] < 0 and a.broken[4] < 0
 			and seconds > a.feint_at and gap > 1.73 and gap < 2.27
-			and steps.randf() < .119 + .22 * b.guard
+			and steps.randf() < .119 + .22 * coverage
 		):
 			transition(a, "Feint", .394)
 			a.chain = 0
@@ -470,17 +496,17 @@ func choose(i, d):
 		inside_options(pool, a, b, gap, answer)
 		if a.last_move in pool:
 			pool[a.last_move] *= .38
-		if a.parts[3] <= 0 or a.parts[4] <= 0:
+		if !can_execute(a, "Throw"):
 			pool["Throw"] = 0.
 			pool["Clinch"] = 0.
 		for j in 2:
 			var slot = j + 4
 			var special = Spec.models[slot][a.kit[slot]]
-			if special == "Solar Flare" and (d < 1.49 or !working_fist(a)):
+			if special == "Solar Flare" and d < 1.49:
 				continue
 			if (
 				a.cool[j] <= 0
-				and a.parts[slot] > 0
+				and can_execute(a, special)
 				and a.energy >= MOVES[special][3]
 				and d < MOVES[special][4] + .51
 			):
@@ -503,6 +529,8 @@ func choose(i, d):
 func attack(i, option, head_call = false):
 	var a = fighters[i]
 	var b = fighters[1 - i]
+	if !can_execute(a, option):
+		return
 	var m = MOVES[option]
 	var is_kick = option in KICKS
 	var pace = clampf(1.326 - a.stats[1] * .0043, .83, 1.13)
@@ -547,6 +575,12 @@ func attack(i, option, head_call = false):
 	for slot in [5] if is_kick else [3, 4]:
 		if a.broken[slot] >= 0:
 			a.side = 1 - a.broken[slot] * 2
+	# An uncovered cheek invites a shot from the opposite hand.
+	# Pick the lane before the swing, while the target can still slip.
+	var open_side = b.broken[3] if b.broken[3] >= 0 else b.broken[4]
+	if open_side >= 0 and option in PUNCHES and a.broken[3] < 0 and a.broken[4] < 0:
+		if execution.randf() < .36 + .42 * b.guard:
+			a.side = 1 - 2 * open_side
 	# A stripped gauntlet leaves a usable wrist. Strike with the
 	# remaining arm even when it has lost its knuckle assembly.
 	if !is_kick and a.broken[3] >= 0:
@@ -572,6 +606,8 @@ func attack(i, option, head_call = false):
 	if option in INSIDE:
 		a.inside_at = seconds + 1.76
 		a.zone = 1 if option == "Shoulder drive" else 0
+	if open_side >= 0 and a.zone in [0, 1] and option in PUNCHES:
+		a.bias += Basis(Y, b.yaw).x * (2 * open_side - 1) * (.04 + .057 * b.guard)
 	a.last = a.zone
 	a.last_move = option
 	a.strikes += 1
@@ -587,11 +623,20 @@ func attack(i, option, head_call = false):
 
 # Track the chosen piece of moving armor, including motion relative to
 # the hips. A planted knee and a swinging knee have different leads.
+func target_slot(b, zone):
+	if zone < 3:
+		return zone
+	var base = [4, 7, 9][zone - 3]
+	var lead = int(zone == 5 and b.step == 0)
+	for j in [lead, 1 - lead]:
+		var k = base + j * 9
+		if Integrity.attached(b.broken, zone, j) and b.vol[1][k] > 0. and b.vol[2][k] == zone:
+			return k
+	return 2
+
+
 func aim_at(a, b, dt = 0.):
-	var idx = [0, 1, 2, 4, 7, 9][a.zone]
-	if a.zone == 5:
-		if b.broken[5] == 0 or (b.broken[5] < 0 and b.step == 0):
-			idx = 18
+	var idx = target_slot(b, a.zone)
 	var point = b.vol[0][idx]
 	if a.state in GRABS:
 		return point + b.vel.limit_length(1.8) * [.063, .09, .032, .115][a.kit[0]]
@@ -737,18 +782,20 @@ func sample(a, dt = 0.):
 func traction(a, desired: Vector3, busy: bool, dt: float):
 	if a.feet.is_empty():
 		Rig.plant(a, 0.)
+	if a.broken[5] >= 0 and a.step == 1 - a.broken[5]:
+		a.drive = Vector3.ZERO
+		a.pressure = Vector3.ZERO
+		return
 	var load = 1.
 	var free_leg = a.broken[5]
-	if a.step >= 0:
+	if a.step >= 0 and a.broken[5] < 0:
 		free_leg = a.step
 		load = 1. - .32 * sin(PI * a.phase)
-	elif a.state in KICKS and a.clock >= a.entry * Rig.LIFT_START and a.clock < Rig.reset_time(a):
+	elif a.state in KICKS and a.broken[5] < 0 and a.clock >= a.entry * Rig.LIFT_START and a.clock < Rig.reset_time(a):
 		free_leg = int(a.side > 0)
 		load = .78
-	elif a.blend_kick and a.clock < a.blend_time:
+	elif a.blend_kick and a.clock < a.blend_time and a.broken[5] < 0:
 		free_leg = int(a.side > 0)
-	if a.broken[5] >= 0 and free_leg != a.broken[5]:
-		load = 0.
 	# Brake in the direction of the tipping motion. The existing
 	# traction limit still applies while a supporting leg is stretched.
 	var brake = a.catch_step * minf(4.6, a.vel.length() * 3.)
@@ -770,7 +817,7 @@ func traction(a, desired: Vector3, busy: bool, dt: float):
 	var leverage = clampf(.75 + .78 * offset.dot(axis), .38, 1.)
 	var torque = (7. if busy else 15.) * 135. / a.mass
 	var capacity = minf(1.34 * 9.81, torque) * (.66 + .34 * a.balance)
-	if a.parts[5] <= 0:
+	if a.broken[5] >= 0:
 		capacity *= .64
 	var limit = capacity * load
 	var push = force.limit_length(limit * leverage)
@@ -785,7 +832,7 @@ func motion(i, dt):
 	var d = delta.length()
 	var dir = delta.normalized()
 	a.clock += dt
-	if a.parts[5] <= 0:
+	if a.broken[5] >= 0:
 		a.limp = move_toward(a.limp, 1., dt * 5.2)
 	a.counter = maxf(0, a.counter - dt)
 	a.stun = maxf(0, a.stun - dt)
@@ -823,7 +870,9 @@ func motion(i, dt):
 	if !busy:
 		var regen = (4.4 if moving else 14.6) * (1. if a.parts[2] > 0 else .68)
 		a.energy = minf(100., a.energy + dt * regen * (1.25 if a.kit[2] == 1 else 1.))
-		a.balance = minf(1., a.balance + dt * (.174 if moving else .39) * (1. - a.load_error))
+		if a.broken[5] < 0 or a.step < 0:
+			var recovery = (.174 if moving else .39) * (1. - a.load_error)
+			a.balance = minf(1., a.balance + dt * recovery)
 		# Read a windup once, with a sensor delay. Committed attacks cannot
 		# be cancelled into a perfect block after the fact.
 		if a.state in ["Step", "Circle", "Angle", "Feint"] and b.strikes > a.seen and MOVES.has(b.state) and d < 2.35:
@@ -952,12 +1001,14 @@ func motion(i, dt):
 	if a.down > 0. and a.air == 0.:
 		var brake = 3.2 if a.down_time < a.fall_span else 16.
 		a.turn_rate = move_toward(a.turn_rate, 0., brake * dt)
-	elif a.air <= 0.:
+	elif a.air <= 0. and (a.broken[5] < 0 or a.step < 0):
 		var rate = (32. if turning else 19.) * 135. / a.mass
+		if a.broken[5] >= 0:
+			rate *= .63
 		a.turn_rate = move_toward(a.turn_rate, turn if turning else 0., rate * dt)
 	a.yaw += a.turn_rate * dt
 	var desired = (
-		(dir * walk + dir.cross(Y) * circle) * (.55 + a.stats[1] * .006) * (1. if a.parts[5] > 0 else .57)
+		(dir * walk + dir.cross(Y) * circle) * (.55 + a.stats[1] * .006) * (1. if a.broken[5] < 0 else .57)
 	)
 	if moving and !busy and a.clock >= a.entry and a.clock < a.entry + a.exit and !a.connected:
 		if a.stroke == Vector3.ZERO:
@@ -1108,6 +1159,8 @@ func collision(i, dt):
 		flame_contact(a,b,striking_slot(a))
 	if !MOVES.has(a.state) or a.connected or a.held or b.down > .175 or b.air > .04:
 		return []
+	if !can_execute(a, a.state, int(a.side > 0)):
+		return []
 	var previous = a.clock - dt
 	if a.clock < a.entry or previous >= a.entry + a.exit:
 		return []
@@ -1118,7 +1171,7 @@ func collision(i, dt):
 	if a.effect == Spec.FLARE_FX:
 		return flame_contact(a,b,indices[0])
 	if a.state in GRABS:
-		if a.broken[3] >= 0 or a.broken[4] >= 0 or b.down > 0.:
+		if b.down > 0.:
 			return []
 		indices = [7, 16]
 	elif a.state == "Rocket Knee":
@@ -1234,6 +1287,8 @@ func strike_mass(a, slot):
 	if a.state in INSIDE:
 		var zone = 0 if a.state == "Head ram" else 1 if a.state == "Shoulder drive" else 3
 		drive *= .61 + .39 * Integrity.condition(a, zone, int(a.side > 0))
+	if a.broken[5] >= 0:
+		drive *= .58 if a.step >= 0 else .84
 	drive *= .75 + .25 * a.balance
 	return drive
 
@@ -1315,6 +1370,13 @@ func impact(i, hit, dt, clash = false):
 	var a = fighters[i]
 	var b = fighters[1 - i]
 	var zone = hit[0]
+	# Refuse stale contacts after a joint fails, including a glove that
+	# has just been replaced by an exposed wrist at the same array index.
+	var target_side = b.vol[3][hit[4]]
+	if b.vol[1][hit[4]] <= 0. or a.vol[1][hit[5]] <= 0.:
+		return
+	if target_side >= 0 and !Integrity.attached(b.broken, zone, target_side):
+		return
 	var p = hit[1]
 	var n = hit[2]
 	# Keep both velocities before stopping the strike at the swept surface.
@@ -1449,6 +1511,13 @@ func impact(i, hit, dt, clash = false):
 	var force = Integrity.power(damage, recoil)
 	var ko = Integrity.knockout(zone, b.hp, wear, force, b.strain) if clean else 0.
 	var drop = Integrity.topple(zone, b.balance, force, b.strain, b.hp) if clean else 0.
+	if clean and b.broken[5] >= 0:
+		# An impulse across the narrow tread or during free flight is
+		# harder to catch than a shove along the planted sole.
+		var boot = 1 - b.broken[5]
+		var lateral = absf(n.dot(Basis(Y, b.foot_yaw[boot]).x))
+		var exposure = 1. if b.step == boot else .34 + .4 * lateral
+		drop += (1. - drop) * exposure * smoothstep(.39, 2.45, recoil) * (.44 + .34 * b.load_error)
 	var roll = outcomes.randf()
 	var critical = roll < ko
 	var knocked = a.state == "Throw" or roll < ko + (1. - ko) * drop
@@ -1458,9 +1527,27 @@ func impact(i, hit, dt, clash = false):
 		clean and b.broken[zone] < 0 and outcomes.randf() < Integrity.rupture(wear, force)
 	)
 	var left = Integrity.wear_part(b, zone, side, damage, fails)
+	if fails and zone == 5:
+		var boot = 1 - side
+		# A raised kick cannot suddenly become a planted support.
+		var high = b.pose[6 + 8 * boot].y > .32
+		var loaded = b.step == boot or (b.state in KICKS and int(b.side > 0) == boot)
+		knocked = knocked or high or (loaded and force > .52)
+		b.balance *= .41 if loaded else .64
+		b.unsteady = 1.
+		b.step = -1
+		b.preload_time = 0.
+		b.hop_wait = 0.
+		b.sink_speed += 1.2
 	if fails and zone >= 3:
 		# A second sweep this tick must see the exposed wrist or missing limb.
 		b.vol = Rig.shapes(b)
+		# Losing a segment changes the center of mass instantly. It does
+		# not give the attached segments a spurious internal velocity.
+		b.mass_offset = Rig.mass_offset(b, b.vol)
+		b.mass_rate = Vector3.ZERO
+		if b.guard_side == side and zone == 3:
+			b.guard_side = -1
 	var load = damage * Integrity.TRANSFER[zone]
 	if block or clash:
 		load *= .22
@@ -1507,6 +1594,12 @@ func impact(i, hit, dt, clash = false):
 		if !grab:
 			count = StandingCount.new(1 - i, b, a.state, zone, force, critical)
 		b.energy = minf(100., b.energy + 21.)
+	elif fails and zone >= 3 and (zone == 5 or (
+		b.state in MOVES and (!can_execute(b, b.state, int(b.side > 0))
+			or (zone == 4 and b.state in PUNCHES and int(b.side > 0) == side))
+	)):
+		b.stun = .19
+		transition(b, "Stagger", .32)
 	elif !block and !clash and (grab or damage > 12. or (force > .2 and b.strain > .57)):
 		var stagger = .135 + .095 * force + .083 * b.strain
 		b.stun = stagger * .7

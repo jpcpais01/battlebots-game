@@ -595,6 +595,11 @@ func body_status(i, edge, top, col):
 	var tint = condition_color(integrity)
 	var label = Spec.slots[zone].to_upper()
 	var value = condition_label(integrity)
+	if zone >= 3 and b.display[i][4][zone] >= 0:
+		var link_side = hit.side if hit else b.display[i][4][zone]
+		label = ("L " if link_side == 0 else "R ") + ["ARM", "FIST", "LEG"][zone - 3]
+		if b.display[i][4][zone] == link_side:
+			value = "OFF"
 	var left = cx + 44 if !i else cx - 168
 	var y = top + 79
 	var alpha = 1.

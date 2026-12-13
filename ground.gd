@@ -257,7 +257,6 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 			var knee = limb[4].global_position
 			var ankle = limb[5].global_position
 			var elbow = limb[1].global_position
-			cast(hip, knee, .158 * scale1)
 			# The shoulders load the floor a fraction after the hip.
 			# Local contact is independent of the direction of the key light.
 			if limb[0].visible and down > 0.:
@@ -284,8 +283,9 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 					if low > .01:
 						var shell = SHELL[bot.parts[4]].lerp(color, .45)
 						band(mirror(hand), mirror(elbow), .173 * scale1, .24 * low, .09, shell)
-			band(knee, knee, .186 * scale1, .58 * (1. - smoothstep(.13, .39, knee.y)), .31)
-			if limb[4].visible:
+			if limb[3].visible:
+				cast(hip, knee, .158 * scale1)
+				band(knee, knee, .186 * scale1, .58 * (1. - smoothstep(.13, .39, knee.y)), .31)
 				cast(knee, ankle, .128 * scale1)
 				footprint(limb, scale1, bot.parts[5], color, eco)
 	RenderingServer.global_shader_parameter_set(&"enamel_a", first_ink)

@@ -155,7 +155,11 @@ func motion(sim):
 		):
 			var pace = minf(1., speed * .58)
 			var pitch = mass * [.96, 1.12, .91, 1.03][a.kit[5]] * mix.noise.randf_range(.95, 1.055)
-			emit(mix.variant("step"), a.feet[foot[i]], -24. + pace * 6. / mass, pitch, 0)
+			var gain = -24. + pace * 6. / mass
+			if a.broken[5] >= 0:
+				gain += 5. + minf(3., a.sink_speed * 2.)
+				pitch *= .88
+			emit(mix.variant("step"), a.feet[foot[i]], gain, pitch, 0)
 			foot_at[i] = sim.clock + .21
 		foot[i] = a.step
 

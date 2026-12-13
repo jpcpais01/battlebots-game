@@ -49,13 +49,31 @@ static func topple(zone: int, balance: float, force: float, strain: float, hp: f
 	return minf(1., TOPPLE[zone] * maxf(buckle, force * risk))
 
 
+# Zones 0–2 are sacrificial plates over a solid chassis. A detached arm
+# carries its glove with it, even if the glove's own mount was undamaged.
+static func attached(broken, zone: int, side: int) -> bool:
+	return zone < 3 or (broken[zone] != side and (zone != 4 or broken[3] != side))
+
+
+# Keep the lost weight and loose part in the same mass units. A glove
+# already on the mat cannot leave a second time with its parent arm.
+static func loose_mass(zone: int, with_glove: bool) -> float:
+	if zone == 3:
+		return 18. if with_glove else 12.
+	return [8., 21., 0., 0., 6., 14.][zone]
+
+
 static func condition(b, zone, side):
 	if zone < 3:
 		return b.parts[zone] / b.durability[zone]
+	if !attached(b.broken, zone, side):
+		return 0.
 	return b.mounts[(zone - 3) * 2 + side]
 
 
 static func wear_part(b, zone, side, damage, fails):
+	if !attached(b.broken, zone, side):
+		return 0.
 	var limit = b.durability[zone]
 	var value = condition(b, zone, side) * limit
 	var left = 0. if fails else remaining(value, damage * LOCAL[zone], limit)
@@ -65,5 +83,7 @@ static func wear_part(b, zone, side, damage, fails):
 		b.mounts[(zone - 3) * 2 + side] = left / limit
 	b.parts[zone] = minf(b.parts[zone], left)
 	if fails:
+		if zone >= 3:
+			b.mass -= loose_mass(zone, b.broken[4] != side)
 		b.broken[zone] = side
 	return left
