@@ -61,7 +61,12 @@ func wind(a, event):
 	var i = event[1]
 	swung[i] = false
 	var name1 = event[2]
-	var maker = a.kit[5 if name1 in KICKS else 3]
+	var slot = 5 if name1 in KICKS else 3
+	if name1 == "Head ram":
+		slot = 0
+	elif name1 == "Shoulder drive":
+		slot = 1
+	var maker = a.kit[slot]
 	if event[3] >= 0:
 		var rate = clampf(preload("res://bout.gd").MOVES[name1][0] / a.entry, .86, 1.19)
 		emit("drive" + str(event[3]), a.pos, -9., rate * mix.noise.randf_range(.97, 1.03), 2)
@@ -94,9 +99,14 @@ func motion(sim):
 		if !swung[i] and a.state in sim.MOVES and a.clock >= a.entry - .048:
 			swung[i] = true
 			var kick = a.state in KICKS
-			var whoosh = mix.variant("kick" if kick else "fist")
+			var whoosh = mix.variant("kick" if kick or a.state == "Shoulder drive" else "fist")
 			var pitch = clampf((.213 if kick else .156) / a.exit, .82, 1.23)
 			var gain = -18. if a.state in GRABS else (-14. if a.state == "Jab" else -11.)
+			if a.state in ["Shoulder drive", "Head ram"]:
+				gain -= 5.
+				pitch *= .76
+			elif a.state == "Elbow":
+				pitch *= 1.14
 			emit(whoosh, a.pos, gain, pitch * mix.noise.randf_range(.94, 1.04))
 		if !landed[i] and a.down >= 1. and a.air <= 0.:
 			landed[i] = true
@@ -157,6 +167,12 @@ func impact(hit, defender, broken):
 			group = "heavy"
 		var gain = -13. + 9. * sqrt(force) - (1.7 if blocked else 0.)
 		emit(mix.variant(group), point, gain, pitch * (.91 if move in KICKS else 1.), 3)
+		# Couple the shoulder into the chassis, or ring the shell of
+		# the helmet. Only a physical impact excites this second layer.
+		if move == "Shoulder drive":
+			emit(mix.variant("land"), point, gain - 6., pitch * .86, 1)
+		elif move == "Head ram":
+			emit(mix.variant("clash"), point, gain - 6., pitch * 1.16, 1)
 		# A cracked panel rings less brightly. A lost panel exposes a
 		# shorter, higher frame resonance and no longer sustains a note.
 		var resonator = "shell" + str(defender.kit[zone])

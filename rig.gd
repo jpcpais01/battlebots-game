@@ -307,6 +307,38 @@ static func reset_time(a):
 	return a.duration * CHAIN_AT if a.connected else a.duration - .018
 
 
+# Close-range actions drive the trunk itself. The first movement comes
+# from the supporting hip, the next from the spine and the last from the
+# striking plate. Clamp all three clocks to the same swept contact.
+static func inside_sequence(a, p):
+	var end = a.entry + a.exit * a.strike_stop
+	var phase = (minf(a.clock, end) - a.entry) / a.exit
+	var release = smoothstep(end, reset_time(a), a.clock)
+	var load = smoothstep(0., .86 * a.entry, a.clock) * (1. - release)
+	var hip = smoothstep(-.31, .62, phase) * (1. - release)
+	var spine = smoothstep(-.08, .83, phase) * (1. - release)
+	var strike = smoothstep(.06, .95, phase) * (1. - release)
+	var coil = load * (1. - smoothstep(-.12, .56, phase))
+	p.inside = load
+	p.close_drive = strike
+	p.charge = load
+	p.load = .091 * coil
+	p.hip_drive = hip
+	p.shoulder_drive = spine
+	match a.state:
+		"Shoulder drive":
+			p.hip_turn = a.side * (.21 * coil - .48 * hip)
+			p.chest_turn = a.side * (.16 * coil - .66 * spine) - .29 * spine
+			p.load += .156 * load - .091 * strike
+		"Head ram":
+			p.hip_turn = -.14 * hip
+			p.chest_turn = -.15 * spine
+			p.load += .064 * load
+		"Elbow":
+			p.hip_turn = a.side * (.17 * coil - .34 * hip)
+			p.chest_turn = a.side * (.23 * coil - .54 * spine) - .22 * spine
+
+
 # All timing is sampled from the simulation clock. An impact limits extension
 # but the heavier links can keep turning as the limb folds back to guard.
 static func sequence(a, p, kicking):
@@ -546,6 +578,8 @@ static func solve(kit, p, time):
 	var lag = p.get("lag", V) * (1. - down)
 	var transfer = p.get("transfer", V)
 	var action = p.get("move", "")
+	var inside = p.get("inside", 0.)
+	var thrust = p.get("close_drive", 0.)
 	var ram = p.get("ram", 0.)
 	var spill = p.get("fall_side", 0.) * down
 	var rise = sin(PI * down) if down > 0. and down < 1. else 0.
@@ -622,6 +656,18 @@ static func solve(kit, p, time):
 	var stroke_pitch = 0.
 	var bank = 0.
 	match action:
+		"Shoulder drive":
+			shift -= side * .139 * shoulder_drive
+			lean += .14 * hip_drive
+			bank = side * (.18 * inside + .19 * thrust)
+			stroke_pitch = .21 * inside + .16 * thrust
+		"Head ram":
+			lean += .123 * hip_drive - .064 * (inside - thrust)
+			stroke_pitch = -.31 * inside + .844 * thrust
+		"Elbow":
+			bank = side * .14 * thrust
+			shift -= side * .095 * thrust
+			stroke_pitch = .068 * hip_drive
 		"Piston Punch":
 			low += .12 * wind + .067 * punch
 			lean -= .091 * fold
@@ -758,6 +804,9 @@ static func solve(kit, p, time):
 		),
 		Vector3(0, Spec.neck[body], [.064, .037, .086, .013][body])
 	)
+	if action == "Head ram":
+		head.basis = Basis(X, .37 * thrust - .14 * inside) * head.basis
+		head.origin.z += .074 * thrust
 	var torso = hips * chest
 	var frame = {
 		"hip": hips,
@@ -822,6 +871,13 @@ static func solve(kit, p, time):
 				var outward = .55 * strain + .45 * s * counter.x
 				var adjust = Vector3(.57 * s, -.56, -.39) * outward - counter * .425
 				hand += adjust * (1. - block)
+			if p.has("feint") and s < 0:
+				hand += Vector3(.087, .13, .29) * p.feint
+			if inside > 0.:
+				# Keep the guide for the resting elbow forward of the socket.
+				# The fast chest rotation can pass through a fixed guard target
+				# and flip the bend plane as the shoulder comes over it.
+				hand = hand.lerp(shoulder + Vector3(-s * .163, .19, .39), inside)
 			if j == p.get("guard_side", -1):
 				hand += p.guard_flex
 			hand = hand.lerp(Vector3(.543 * s, 1.723 + haul * .445, .967), grab)
@@ -956,6 +1012,25 @@ static func solve(kit, p, time):
 					# Clear the shoulder as the loaded elbow folds back.
 					pole = pole.lerp(Vector3(.42 * s, -.35, -1.), push)
 			elbow = joint(shoulder, hand, pole, length1)
+			if inside > 0.:
+				# Rotate links about their own sockets. The drive shoulder
+				# sweeps past a tucked glove, the ram clears both hands and
+				# the elbow arcs across the face with the forearm folded.
+				var aim = Vector3(s * .14, -.85, .27)
+				var tuck = Vector3(-s * .36, .86, .35)
+				if action == "Elbow" and s == side:
+					aim = Vector3(s * (.79 - 1.21 * thrust), -.17 + .53 * thrust, .81)
+					tuck = Vector3(-s * .94, .46 - .4 * thrust, .21 - .5 * thrust)
+				elif action == "Shoulder drive" and s == side:
+					aim = Vector3(.21 * s, -.81, -.54)
+					tuck = Vector3(-.25 * s, .74, .48)
+				elif action == "Head ram":
+					aim = Vector3(.31 * s, -.84, -.32 * thrust)
+					tuck = Vector3(-.18 * s, .74, .76 - .29 * thrust)
+				var upper = (elbow - shoulder).normalized().slerp(aim.normalized(), inside)
+				var lower = (hand - elbow).normalized().slerp(tuck.normalized(), inside)
+				elbow = shoulder + upper * length1
+				hand = elbow + lower * length1
 			var flex = .34 - extension * .21
 			if progress > 0. and progress < .47 and s == post_side:
 				var seated = posted_hand(p, kit, j, shoulder, hand, pole, length1, wrist, elbow)

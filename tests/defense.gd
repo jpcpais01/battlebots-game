@@ -134,7 +134,7 @@ func _init():
 				# Check the recorded pose, including the piston, against
 				# the touched part after all contacts have resolved.
 				var j = e[10]
-				var k = 16 if a.side > 0 else 7
+				var k = sim.striking_slot(a)
 				var centers = a.vol[0][k].distance_to(b.vol[0][j])
 				var depth = a.vol[1][k] + b.vol[1][j] - centers
 				assert(Rig.shapes(a)[0][k].is_equal_approx(a.vol[0][k]))
@@ -142,7 +142,7 @@ func _init():
 				deep += int(depth > .08)
 				gaps += int(depth < -.08)
 				distance += maxf(depth, 0.)
-	print("Punches ", punches, " mean overlap ", distance / punches, " deep ", deep, " gaps ", gaps)
+	print("Upper-body contacts ", punches, " mean overlap ", distance / punches, " deep ", deep, " gaps ", gaps)
 	print("Next-tick head travel ", travel / hard, " over .15 ", snaps, "/", hard)
 	if punches < 100 or deep + gaps > punches * .04 or hard < 30 or snaps > hard * .25:
 		quit(1)

@@ -489,7 +489,8 @@ func chest(parent):
 				# Exhaust stacks and a bent return manifold.
 				for k in 2:
 					var root = Vector3((.247 + .102 * k) * s, .189, -.192)
-					var top = root + Vector3(.044 * s, .429 - .067 * k, -.17)
+					# Keep both collars clear of the floor when a shoulder rolls back.
+					var top = root + Vector3(.044 * s, .429 - .067 * k, -.116)
 					var up = (top - root).normalized()
 					f.rod(root, top, .061 if !k else .045, CU, 10)
 					f.rod(top - up * .18, top + up * .032, .068 if !k else .054, p if !k else IRON, 10)

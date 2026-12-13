@@ -1,5 +1,14 @@
 # Playtest record
 
+## 0.11.0 — Inside fighting
+
+- Added situational shoulder drives, head rams, short elbows and lead-hand feints alongside the eight powered specials. Distance, relative velocity, mass, balance, guard, damage and corner pressure change the odds. A probing step can draw a delayed block without recording a strike. The next decision is open.
+- In the same 24 matchups as 0.10.0 (kit seeds 45230–45253 with alternating factory pairs, bout seeds 203–226), jabs and crosses went from 593/1331 to 530/1509 contact events including blocks. Counted 56 feints, 54 shoulder contacts, 52 elbows and 34 rams. At least two different new moves connected in 22 bouts. Mean time 47.89 → 56.02 s, 92 knockdowns in each sample.
+- The 200-bout simulation finished 99–101 with 6 decisions, 622 recoverable knockdowns, all 19 moves landing and a mean duration of 50.56 s. Inside tests checked both sides, braced and open targets, misses, counter windows, disabled parts, feint reactions and separate cooldowns. Surface error stayed below 2 cm in the controlled close hits.
+- Fixed abrupt elbow reversals during the tuck. Strike checks reported no jumps over 0.45 m across 13,912 joint samples. Also moved the Forge exhaust collars inward after resting vertices crossed the deck by 51 mm. The lowest tested vertex is now 5.3 mm below the plane. Knockdown, inertia, grappling, combinations, footwork, defense, contact and integrity passed.
+- Passed audio, commentary, referee, career, simulated AR and framing tests including 3,526 replay frames. Inspected 720p software-rendered clips at normal and reduced speed from AI bouts 225 and 204 before the final collar adjustment. The disposable movie recorder reported a shutdown object leak. No such warnings in the gameplay tests. No physical phone performance, AR tracking or installation test.
+- Verified the signed ARM64 games.battlebots.pit 0.11.0 (36) package, BattleAR, 16 KB alignment, v2/v3/v4, certificate continuity with 0.10.0, both audio banks and ZIP integrity. The inside test also passed with extracted APK assets. The scrollable release history passed at 1280×570. APK SHA-256 d0547608734c5aa8e5265e6929fa2feeb7aaf959fa875996fd30bb8d2dab0fa0.
+
 ## 0.10.0 — Pearl Bay
 
 - Compared a fresh profile in 9c6a41e with this build, including the same team, camera and seed 2938 on the fight HUD. The saturated prints, oversized helmet extras, city halo and lit capsule were competing with the armor. Replaced the 20 prints in place, narrowed print coverage, exposed more hardware and restrained the light pipes. Fittings now include cheek guards, sensors, vanes and antennas. Reworked the Forge face, exhaust and chest vents, Kite fins, Bastion brow and Vector aperture. Rebuilt 85 occlusion bakes.

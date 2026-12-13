@@ -13,6 +13,9 @@ const MOVES = {
 	"Uppercut": [.276, .19, .39, 15, 1.58, .15, .197, .61],
 	"Low kick": [.246, .212, .348, 13, 1.77, .16, .51, 0.],
 	"High kick": [.354, .238, .468, 19, 1.69, .2, .748, 0.],
+	"Shoulder drive": [.257, .254, .423, 16, 1.13, .372, 0., 0.],
+	"Head ram": [.213, .194, .362, 12, 1.08, .208, 0., 0.],
+	"Elbow": [.198, .218, .379, 11, 1.392, .157, 0., 0.],
 	"Clinch": [.217, .241, .614, 13, 1.32, .08, 0., 0.],
 	"Throw": [.303, .237, .716, 21, 1.34, .173, 0., 0.],
 	"Piston Punch": [.295, .166, .437, 21, 2.14, .186, .035, 0.],
@@ -26,6 +29,9 @@ const MOVES = {
 }
 const KICKS = ["Low kick", "High kick", "Rocket Knee", "Cyclone Kick", "Quake Stomp", "Comet Heel"]
 const PUNCHES = ["Jab", "Cross", "Hook", "Uppercut"]
+# Existing rig shape indices on the left side. Right-side links are nine
+# places later. The single helmet belongs to neither arm.
+const INSIDE = {"Shoulder drive": 4, "Head ram": 0, "Elbow": 5}
 const GRABS = ["Clinch", "Throw"]
 var fighters = []
 var seconds = 0.
@@ -146,6 +152,9 @@ func _init(pair, game_seed):
 			"prev": [],
 			"cool": [rand.randf_range(1.3, 3.8), rand.randf_range(1.7, 4.4)],
 			"last_move": "",
+			"inside_at": 0.,
+			"feint_at": 0.,
+			"seen_feint": 0.,
 			"effect": -1,
 			"shock": 0.,
 			"seen": 0,
@@ -203,7 +212,10 @@ func transition(a, name1, length):
 		a.counter = 0.
 	a.blend_kick = false
 	a.blend_start = 0.
-	if MOVES.has(a.state) and a.clock < a.duration and name1 == "Stagger":
+	if a.state == "Feint" and a.clock < .36:
+		a.blend_from = a.pose
+		a.blend_time = .108
+	elif MOVES.has(a.state) and a.clock < a.duration and name1 == "Stagger":
 		a.blend_from = a.pose
 		a.blend_time = Rig.STAGGER_BLEND
 		a.blend_kick = a.state in KICKS and a.clock > a.entry * Rig.LIFT_START
@@ -238,6 +250,37 @@ func arm_range(a, distance):
 func projected_gap(a, b, d):
 	var retreat = (b.pos - a.pos).normalized().dot(b.vel - a.vel)
 	return d + clampf(retreat * .094, -.19, .24)
+
+
+# Collapsing the gap is a gamble. Reach and the opponent's movement
+# matter more than being nominally within a move's maximum range.
+func inside_options(pool, a, b, gap, answer):
+	if a.balance < .48 or a.energy < 11. or seconds < a.inside_at or a.broken[5] >= 0:
+		return
+	var advancing = maxf(0., (a.vel - b.vel).dot((b.pos - a.pos).normalized()))
+	var setup = 1.45 if a.state == "Feint" else 1.
+	var crowded = 1. - smoothstep(1.56, 2.03, gap / a.height)
+	var cornered = smoothstep(2.42, 3.17, a.pos.length())
+	var mass = clampf(a.mass / b.mass, .74, 1.36)
+	var arm = a.mounts[0] > 0. or a.mounts[1] > 0.
+	if arm and a.parts[1] > 0. and gap < 2.19 * a.height:
+		# A braced shoulder can displace a guard or make room off the fence.
+		var drive = 7. + 13. * b.guard + 11. * cornered + minf(6., advancing * 3.)
+		pool["Shoulder drive"] = drive * mass * setup * a.balance
+	if arm and crowded > 0.:
+		var cut = 20. + (15. if answer else 0.) + 12. * absf(b.slip)
+		pool["Elbow"] = cut * setup * crowded * Spec.arm_scale[a.kit[3]]
+	if a.parts[0] > 0. and a.parts[2] > 0. and gap < 1.83 * a.height:
+		var shell = a.parts[0] / a.durability[0]
+		var opening = 1. - .61 * b.guard
+		pool["Head ram"] = (22. + 12. * a.chain) * shell * opening * crowded * setup
+
+
+func striking_slot(a):
+	var side = 9 if a.side > 0 else 0
+	if a.state in INSIDE:
+		return INSIDE[a.state] + (0 if a.state == "Head ram" else side)
+	return 7 + side
 
 
 func choose(i, d):
@@ -372,6 +415,20 @@ func choose(i, d):
 			pool["Hook"] *= .32
 			pool["Uppercut"] *= .24
 			pool["Low kick"] *= 1.6
+		# Show a short lead, then step off the center line. Read the
+		# opponent again on arrival. No strike event or guaranteed follow-up.
+		if (
+			!answer and !follow and !threat and !tired and a.energy > 23.
+			and a.broken[5] < 0 and a.broken[3] < 0 and a.broken[4] < 0
+			and seconds > a.feint_at and gap > 1.73 and gap < 2.27
+			and steps.randf() < .119 + .22 * b.guard
+		):
+			transition(a, "Feint", .394)
+			a.chain = 0
+			a.feint_at = seconds + 3.2
+			a.energy -= 3.
+			return
+		inside_options(pool, a, b, gap, answer)
 		if a.last_move in pool:
 			pool[a.last_move] *= .38
 		if a.parts[3] <= 0 or a.parts[4] <= 0:
@@ -408,7 +465,7 @@ func attack(i, option, head_call = false):
 	var m = MOVES[option]
 	var is_kick = option in KICKS
 	var pace = clampf(1.326 - a.stats[1] * .0043, .83, 1.13)
-	if a.kit[3] == 1 and !is_kick:
+	if a.kit[3] == 1 and !is_kick and option not in ["Shoulder drive", "Head ram"]:
 		pace *= .926
 	a.is_counter = a.counter > 0
 	if a.is_counter:
@@ -450,6 +507,9 @@ func attack(i, option, head_call = false):
 		a.zone = 2
 	if option == "Comet Heel" or option in GRABS:
 		a.zone = 1
+	if option in INSIDE:
+		a.inside_at = seconds + 1.76
+		a.zone = 1 if option == "Shoulder drive" else 0
 	a.last = a.zone
 	a.last_move = option
 	a.strikes += 1
@@ -510,6 +570,11 @@ func sample(a, dt = 0.):
 			p[j] += Rig.heel_offset(a.kit[5], yaw, a.heel[j])
 			pitch += a.heel[j]
 		p[2 + j] = Vector3(pitch, yaw, 0.)
+	if a.state == "Feint":
+		var beat = a.clock / a.duration
+		p.feint = smoothstep(0., .39, beat) * (1. - smoothstep(.39, .87, beat))
+		p.chest_turn = .31 * p.feint
+		p.load = .058 * p.feint
 	if MOVES.has(a.state):
 		var m = MOVES[a.state]
 		var t = a.clock
@@ -521,7 +586,9 @@ func sample(a, dt = 0.):
 			# during extension takes the glove off its intended line.
 			p.target = inv * a.stroke
 		p.effect = a.effect
-		if a.state in GRABS:
+		if a.state in INSIDE:
+			Rig.inside_sequence(a, p)
+		elif a.state in GRABS:
 			var drive = clampf((t - a.entry) / a.exit, 0., 1.)
 			var release = smoothstep(a.entry + a.exit, a.duration - .025, t)
 			p.wind = smoothstep(0., a.entry, t) * (1. - smoothstep(0., .71, drive))
@@ -673,11 +740,18 @@ func motion(i, dt):
 		a.balance = minf(1., a.balance + dt * (.174 if moving else .39))
 		# Read a windup once, with a sensor delay. Committed attacks cannot
 		# be cancelled into a perfect block after the fact.
-		if a.state in ["Step", "Circle", "Angle"] and b.strikes > a.seen and MOVES.has(b.state) and d < 2.35:
+		if a.state in ["Step", "Circle", "Angle", "Feint"] and b.strikes > a.seen and MOVES.has(b.state) and d < 2.35:
 			if b.clock >= [.136, .084, .173, .108][a.kit[0]]:
 				a.seen = b.strikes
 				if b.clock < b.entry and rand.randf() < .62:
 					a.duration = a.clock
+		# A probing hand can draw a guard after the same head sensor
+		# delay. One read per feint, and no reaction mid-commitment.
+		if a.state in ["Step", "Circle", "Angle"] and b.state == "Feint" and b.feint_at > a.seen_feint:
+			if b.clock >= [.136, .084, .173, .108][a.kit[0]]:
+				a.seen_feint = b.feint_at
+				if d < 2.15 and steps.randf() < .47:
+					transition(a, "Block", .33)
 		var ready = a.clock >= a.duration
 		var link = a.connected and a.chain in [1, 2] and a.energy > 18.
 		if link and a.clock >= a.link_at and a.balance > .43 and b.rest <= 0.:
@@ -718,13 +792,20 @@ func motion(i, dt):
 					reach -= .41
 				if a.state == "Quake Stomp":
 					reach -= .283
-				if a.state not in KICKS and a.state not in GRABS:
+				if a.state not in KICKS and a.state not in GRABS and a.state not in INSIDE:
 					reach = arm_range(a, m[4])
 				walk = clampf((projected_gap(a, b, d) - reach + .045) * 4.6, -.49, 2.32)
 			elif a.clock < a.entry + a.exit and !a.connected:
 				walk = .48
-				if a.state in ["Lance Strike", "Rocket Knee", "Comet Heel"]:
+				if a.state in INSIDE:
+					walk = 2.74 if a.state == "Shoulder drive" else 1.36
+				elif a.state in ["Lance Strike", "Rocket Knee", "Comet Heel"]:
 					walk = 2.53
+			elif a.state in INSIDE:
+				# Carry a missed charge through, circle off a jammed elbow.
+				var chase = .58 if !a.connected else -.67
+				walk = chase * (1. - smoothstep(a.entry + a.exit, a.duration, a.clock))
+				circle = a.orbit * (1.14 if a.connected else .38)
 			elif a.connected and a.state == "Rocket Knee":
 				walk = -1.52
 			elif (
@@ -739,6 +820,10 @@ func motion(i, dt):
 				# Follow a retreat or turn off a jammed line during recovery.
 				walk = clampf((d - arm_range(a, 1.78) - a.range_bias) * 3.4, -.96, 1.4)
 				circle = a.orbit * (.46 + 2.4 * maxf(a.range_bias, 0.))
+		elif a.state == "Feint":
+			var beat = a.clock / a.duration
+			walk = clampf((d - 1.46) * 4.8, 0., 1.68) * smoothstep(.09, .47, beat)
+			circle = a.orbit * 1.38 * sin(PI * beat)
 		elif a.state == "Step":
 			var pocket = arm_range(a, 1.715) + a.range_bias
 			# Close in bursts. Start braking for the combined closing
@@ -829,7 +914,16 @@ func constrain(dt = 1. / 60.):
 	var grapple = a.state in GRABS or b.state in GRABS
 	var min_gap = 1.207 if grapple else 1.598
 	for actor in fighters:
-		if actor.state == "Rocket Knee":
+		if actor.state in INSIDE:
+			# Relax the engagement buffer, never pull either fighter into range.
+			var fold = smoothstep(0., actor.entry, actor.clock)
+			var return_at = actor.entry + actor.exit * actor.strike_stop
+			var release = smoothstep(return_at, actor.duration, actor.clock)
+			var gap = 1.18 if actor.state == "Elbow" else .97
+			min_gap = minf(min_gap, lerpf(1.598, gap, fold * (1. - release)))
+		elif actor.state == "Feint":
+			min_gap = minf(min_gap, 1.598 - .207 * sin(PI * actor.clock / actor.duration))
+		elif actor.state == "Rocket Knee":
 			var entry = smoothstep(.03, actor.entry, actor.clock)
 			var release = smoothstep(actor.entry + actor.exit, actor.duration, actor.clock)
 			min_gap = minf(min_gap, 1.598 - .52 * entry * (1. - release))
@@ -885,7 +979,7 @@ func collision(i, dt):
 	var start = maxf(0., (a.entry - previous) / dt)
 	var finish = minf(1., (a.entry + a.exit - previous) / dt)
 	var k = 9 if a.side == 1 else 0
-	var indices = [k + 7]
+	var indices = [striking_slot(a)]
 	if a.state in GRABS:
 		if a.broken[3] >= 0 or a.broken[4] >= 0 or b.down > 0.:
 			return []
@@ -902,6 +996,12 @@ func stop_strike(a, b, hit, dt, clash = false):
 	# extension before recording damage, live display and replay.
 	var when = a.clock - dt * (1. - hit[6])
 	a.strike_stop = clampf((when - a.entry) / a.exit, 0., 1.)
+	if a.state in INSIDE:
+		# Stop the driving linkage at time of impact. There is no extended
+		# fist motor to solve, and the feet remain on this tick's anchors.
+		a.pose = sample(a)
+		a.vol = Rig.shapes(a)
+		return
 	if a.state not in KICKS:
 		var inv = Basis(Y, -a.yaw)
 		var j = hit[4]
@@ -936,6 +1036,9 @@ func strike_mass(a, slot):
 		drive *= 1.09
 	if a.broken[4] >= 0 and slot == 7 + 9 * a.broken[4]:
 		drive *= .64
+	if a.state in INSIDE:
+		var zone = 0 if a.state == "Head ram" else 1 if a.state == "Shoulder drive" else 3
+		drive *= .61 + .39 * Integrity.condition(a, zone, int(a.side > 0))
 	drive *= .75 + .25 * a.balance
 	return drive
 
@@ -1097,6 +1200,16 @@ func impact(i, hit, dt, clash = false):
 	if a.state == "Comet Heel":
 		impulse *= 1.24
 	var recoil = minf(3.47, impulse / b.mass) * (.38 if block else 1.)
+	if a.state == "Shoulder drive" and !clash:
+		# The broad plate transfers more momentum through a guard than
+		# a glove does. Guard still protects the defender from damage.
+		if block:
+			recoil *= 1.94
+		b.balance = maxf(0., b.balance - .19 * minf(1., recoil))
+		damage *= .74
+	elif a.state == "Head ram":
+		a.transmitted -= n * minf(3.6, impulse / a.mass * 2.1)
+		a.balance = maxf(0., a.balance - .12 * recoil)
 	if grab:
 		b.vel += push * impulse / b.mass
 		a.vel -= push * impulse / a.mass
