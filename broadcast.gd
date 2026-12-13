@@ -62,7 +62,14 @@ var display = []
 var flash_rgb = Vector3.ZERO
 var foley
 var referee
-var tracked_camera = false
+var tracked_camera = false:
+	set(value):
+		tracked_camera = value
+		if sim:
+			sim.fence_radius = Bout.Spec.ROOM_FENCE if value else Bout.Spec.FENCE
+			wear.fence_radius = sim.fence_radius
+			for item in wear.debris:
+				item.body.fence_radius = sim.fence_radius
 var fine: bool
 
 
@@ -383,6 +390,11 @@ func camera(dt):
 		# Establish the base distance before accounting for the posed kit.
 		radius *= maxf(1., maxf(bots[0].scale.y, bots[1].scale.y) * .995)
 		radius += .19 if slow < 0 else .13
+	if delay > 0. and !tracked_camera:
+		# Open above the rail, then settle into the live two-shot.
+		var wide = smoothstep(.1, WALKOUT, delay)
+		radius += 2.85 * wide
+		h += 3.15 * wide
 	cam.fov = 36.
 	cam.position = mid + Vector3(sin(angle) * radius, h, cos(angle) * radius)
 	var aim = mid + Vector3.UP * (1.31 if exiting == 0 else .87)

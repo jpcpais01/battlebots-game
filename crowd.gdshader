@@ -35,10 +35,14 @@ void vertex(){
 	vec2 side=abs(NORMAL.xz);
 	float warm=smoothstep(.26,.55,min(side.x,side.y));
 	vec3 lamp=mix(vec3(.58,.8,1.),vec3(1.,.72,.52),warm);
-	float key=(.122+.036*noise+.087*response+.149*follow)*(.42+.68*head);
+	float key=(.163+.048*noise+.132*response+.245*follow)*(.4+.71*head);
 	tint=(vec3(.018,.031,.061)+lamp*key+team*follow*.067);
-	tint*=1.-.5*smoothstep(1.34,4.7,row);
-	flash=COLOR.a*smoothstep(.9,1.,sin(clock*2.7+phase*37.))*(.58+.42*response);
+	float far_seat=smoothstep(2.,8.,row);
+	tint*=1.-.52*far_seat;
+	tint+=vec3(.018,.04,.083)*far_seat;
+	// Travelling light catches raised hands and shoulders across a section.
+	tint+=lamp*head*follow*(.086+.19*reaction);
+	flash=COLOR.a*smoothstep(.9,1.,sin(clock*2.7+phase*37.))*(.98+.86*response+.56*far_seat);
 }
 void fragment(){
 	vec4 fan=texture(figures,UV);
@@ -46,6 +50,6 @@ void fragment(){
 	ALPHA_SCISSOR_THRESHOLD=.43;
 	vec2 phone=fract(UV*8.)-vec2(.476,.648);
 	float d=dot(phone,phone);
-	float point=max(0.,1.-d*695.)+.183/(1.+143.*d);
+	float point=max(0.,1.-d*332.)+.183/(1.+143.*d);
 	ALBEDO=vec3(.009,.017,.031)+fan.rgb*tint+vec3(.59,.83,1.)*point*flash;
 }

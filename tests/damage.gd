@@ -43,12 +43,13 @@ func check_floor():
 		body.touch(Vector3(-.45, .12, .07), Vector3(.45, .12, .07), .1)
 		assert(body.velocity.x > 0. and absf(body.spin) > .1)
 	assert(fast.velocity.length() > heavy.velocity.length())
-	var rim = Part.new(bounds, Transform3D(Basis.IDENTITY, Vector3(4.64, 0, 0)), 6.)
-	rim.touch(Vector3(4.4, .11, 0), Vector3(4.5, .11, 0), .1)
+	var edge = preload("res://spec.gd").FENCE
+	var rim = Part.new(bounds, Transform3D(Basis.IDENTITY, Vector3(edge - .21, 0, 0)), 6.)
+	rim.touch(Vector3(edge - .45, .11, 0), Vector3(edge - .35, .11, 0), .1)
 	var empty = PackedVector4Array()
 	for i in 120:
 		rim.advance(i / 60., empty, empty)
-		assert(rim.center.x + rim.offset.x + rim.reach < 4.851)
+		assert(rim.center.x + rim.offset.x + rim.reach < edge + .001)
 	assert(rim.velocity == Vector3.ZERO and rim.offset.x < 0.)
 	print("PASS boot sweeps, overhead clearance, mass, spin and octagon containment")
 

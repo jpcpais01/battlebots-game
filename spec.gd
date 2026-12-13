@@ -1,5 +1,11 @@
 extends RefCounted
 
+# Perpendicular distance to each face of the octagon. AR retains the
+# footprint used for plane placement and the calibrated physical scale.
+const FENCE := 6.05
+const ROOM_FENCE := 4.85
+const APRON := 1.49
+
 # The experimental fifth fist shares Forge finishes, but occupies its own
 # saved part index. The original eight move IDs stay stable in replays.
 const FLARE = 4

@@ -1,6 +1,7 @@
 extends SceneTree
 # Synthetic camera transforms exercise game integration without requesting a camera.
 const Main = preload("res://main.tscn")
+const Spec = preload("res://spec.gd")
 const WIDTHS = [45, 90, 300]
 const AR = preload("res://ar_view.gd")
 var game
@@ -328,6 +329,8 @@ func test():
 	sample_frame(AR.State.LOCKED)
 	game._process(.033)
 	assert(staged.started and game.cam.transform == initial)
+	assert(game.bout.sim.fence_radius == Spec.ROOM_FENCE)
+	assert(game.bout.wear.fence_radius == Spec.ROOM_FENCE)
 	sample_frame(AR.State.LOST)
 	game._process(.033)
 	pose[25] = 2.
@@ -399,6 +402,9 @@ func test():
 	game.action("back")
 	assert(!game.ar and !game.paused and b.visible and b.referee.visible and !b.tracked_camera)
 	assert(b.stretch.global_transform == carried and game.cam.transform != eye)
+	assert(b.sim.fence_radius == Spec.FENCE and b.wear.fence_radius == Spec.FENCE)
+	for item in b.wear.debris:
+		assert(item.body.fence_radius == Spec.FENCE)
 	var escort = b.referee.global_position
 	game._process(.01)
 	assert(escort.distance_to(b.referee.global_position) < .05)

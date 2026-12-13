@@ -16,7 +16,8 @@ func test():
 	root.add_child(game)
 	game.set_process(false)
 	game.audio.enabled = false
-	seed(78)
+	# Three knockdowns and a KO. Seed 78 now reaches the bell and has no terminal hit to replay.
+	seed(79)
 	game.cup = 3
 	game.round_no = 2
 	game.start("cup")
@@ -51,7 +52,7 @@ func test():
 		if b.history.is_empty():
 			continue
 		var point = ref.position.slide(Vector3.UP)
-		assert(point.length() <= 4.231)
+		assert(point.length() <= b.sim.fence_radius - .619)
 		var right = (b.bots[1].position - b.bots[0].position).slide(Vector3.UP).normalized()
 		var mid = (b.bots[0].position + b.bots[1].position) * .5
 		var side = right.dot(point - mid)

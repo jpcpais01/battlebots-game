@@ -5,6 +5,7 @@ const Forge = preload("res://forge.gd")
 const FloorPart = preload("res://floor_part.gd")
 const Y = Vector3.UP
 const Z = Vector3.BACK
+var fence_radius := preload("res://spec.gd").FENCE
 var events = []
 var active = {}
 var cursor = 0
@@ -310,13 +311,13 @@ func detach(world, bot, zone, side, when, contact, carried, outward, impulse):
 	if !is_finite(low):
 		group.queue_free()
 		return
-	landing_pos = landing_pos.slide(Y).limit_length(4.29) + Y * (.005 - low)
+	landing_pos = landing_pos.slide(Y).limit_length(fence_radius - .56) + Y * (.005 - low)
 	var resting = Transform3D(rest, landing_pos)
 	debris.append({
 		"node": group, "start": start, "speed": speed, "when": when, "bounds": bounds,
 		"spin": spin, "rate": rate, "flight": flight, "bounce": bounce,
 		"rest": rest, "roll": roll, "resting": resting,
-		"ready": when + flight + bounce + .31, "body": FloorPart.new(bounds, resting, mass, tops),
+		"ready": when + flight + bounce + .31, "body": FloorPart.new(bounds, resting, mass, tops, fence_radius),
 		"sound": "shell" + str(bot.parts[zone] % 4)
 	})
 
@@ -502,7 +503,7 @@ func seek(t):
 		if settle > 0.:
 			bottom = lerpf(bottom, item.resting.origin.y, settle)
 		pos.y = maxf(bottom, pos.y) if age < flight else bottom + 4.905 * rebound * (span - rebound)
-		obj.transform = Transform3D(basis, pos.slide(Y).limit_length(4.29) + Y * pos.y)
+		obj.transform = Transform3D(basis, pos.slide(Y).limit_length(fence_radius - .56) + Y * pos.y)
 
 
 func illuminate(flash, color):

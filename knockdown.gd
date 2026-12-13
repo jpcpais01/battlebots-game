@@ -15,6 +15,7 @@ var yaw: float
 var thrown: bool
 var speed: float
 var grip_coefficient: float
+var support_span: float
 var pitch_rate: float
 var pitch: float
 var stop_angle: float
@@ -183,8 +184,14 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 	wake = maxf(.76, a.fall_span + settle_time)
 	for pad in back_pads:
 		pad_height.append(((launch_hip * start.chest) * pad).y)
-	# Let the loaded knee stay folded under the pelvis. The opposite
-	# boot travels farther, with its own landing and final heel position.
+	# As the knee buckles the boot can pivot, but its normal load drops
+	# rapidly. Integrate that impulse once to estimate the ankle's final
+	# reach from its original patch on the mat, in the new facing.
+	support_span = 0. if thrown else minf(.185, a.fall_span * lerpf(.42, .17, sweep))
+	var horizontal = velocity.slide(Y)
+	var drift_loss = grip_coefficient * G * .5 * support_span
+	var stride = horizontal * a.fall_span
+	stride -= horizontal.normalized() * minf(horizontal.length(), drift_loss) * (a.fall_span - support_span / 3.)
 	for j in 2:
 		var k = 4 + 8 * j
 		var forward = start[k + 2].z
@@ -197,6 +204,21 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 		ankle_vel.append((inv * delta / (dt * a.height)).limit_length(5.))
 		rest[k + 2].z -= fold
 		rest[k + 2].x += clampf(.065 * lateral + .069 * ankle_vel[j].x + .14 * heading, -.19, .19)
+		if !thrown:
+			# Folding a knee is preferable to dragging a planted foot
+			# forward to the fully extended pose. Allow more travel for a
+			# leg already swinging at impact, or swept off the floor.
+			var anchor = plane * (start[k + 2] - stride / a.height)
+			var side = 2 * j - 1
+			var release = smoothstep(.16, .6, start[k + 2].y)
+			var free = j != loaded
+			var carry = maxf(release, sweep * (.91 if free else .44))
+			var toe = rest[k + 2]
+			var forward_limit = .36 if free else .245
+			var outward = clampf(side * anchor.x, .245, .54)
+			toe.z = lerpf(clampf(anchor.z, forward_limit, toe.z), toe.z, carry)
+			toe.x = lerpf(side * outward, toe.x, carry)
+			rest[k + 2] = toe
 		var hint = Vector3((2 * j - 1) * .273, .67, 1.)
 		var length = .595 * Spec.leg_scale[a.kit[5]]
 		rest[k + 2] = rest[k] + (rest[k + 2] - rest[k]).limit_length(length * 1.994)
@@ -466,18 +488,38 @@ func advance(a, dt: float, recover: bool):
 # Friction impulse per unit mass, integrated over the part of the tick
 # spent on each surface. The falling boot progressively unloads, the mat
 # absorbs a fraction of the normal impulse, then sliding friction takes over.
+func tread_loss(t: float, dt: float) -> float:
+	if support_span <= 0. or t - dt >= support_span:
+		return 0.
+	var t0 = maxf(0., t - dt)
+	var t1 = minf(support_span, t)
+	return grip_coefficient * G * (t1 - t0) * (1. - .5 * (t0 + t1) / support_span)
+
+
 func friction(t: float, span: float, dt: float) -> float:
 	var age = t - span
-	var floor_time = clampf(age, 0., dt)
-	var loss = .68 * G * floor_time
+	var loss = tread_loss(t, dt) + .68 * G * clampf(age, 0., dt)
 	if age >= 0. and age < dt:
 		loss += .19 * (1. + rim_bounce) * impact_speed
-	if !thrown and floor_time < dt:
-		var t0 = maxf(0., t - dt)
-		var t1 = minf(span, t)
-		var load = 1. - .42 * (t0 + t1) / span
-		loss += grip_coefficient * G * load * (t1 - t0)
 	return loss
+
+
+# Integrate the incoming and outgoing travel separately across touchdown.
+# An end-of-tick impact must not remove distance already travelled in air.
+func coast(a, dt: float):
+	var before = clampf(a.fall_span - (a.down_time - dt), 0., dt)
+	var along = a.vel.normalized()
+	var speed_in = a.vel.length()
+	var loss = friction(a.down_time, a.fall_span, dt)
+	var speed_out = maxf(0., speed_in - loss)
+	var after = dt - before
+	var drag = tread_loss(a.down_time, dt)
+	var distance = before * .5 * (speed_in + maxf(0., speed_in - drag))
+	if after > 0.:
+		var speed_mat = maxf(0., speed_in - loss + .68 * G * after)
+		distance += .5 * (speed_mat + speed_out) * minf(after, speed_mat / (.68 * G))
+	a.pos += along * distance
+	a.vel = along * speed_out
 
 
 func recovery(a, p, inv):
@@ -659,10 +701,13 @@ func solve_leg(a, p, k, j, hip, u, land):
 	var ankle: Vector3 = start[k + 6]
 	var initial = maxf(0., (ankle.y - .125) * a.height)
 	var raised = smoothstep(.04, .45, initial)
-	# A trailing tread must start sliding out sooner on a deep fold.
-	# Otherwise the ankle can pass right under its hip and flip the knee.
+	# Keep the patch stationary until the sole actually unloads.
+	# A hard backward launch has to release sooner to avoid stretching.
 	var trail = smoothstep(.09, .55, -ankle.z)
-	var delay = 0. if thrown else (.12 if free else .43 - .24 * trail) * (1. - raised)
+	var delay = .34 - .21 * sweep if free else .62 - .13 * trail - .21 * sweep
+	delay *= (1. - raised) * (1. - .43 * smoothstep(1.7, 3.4, skid))
+	if thrown:
+		delay = 0.
 	# A boot on the floor stays in world space until the knee folds.
 	# An interrupted kick keeps its velocity instead of freezing midair.
 	if !thrown:
@@ -681,11 +726,14 @@ func solve_leg(a, p, k, j, hip, u, land):
 		var launch = .5 * G * a.fall_span + (.47 if free else .035)
 		gap = drop_height(initial, launch + vy, G, t, .113)
 	elif free:
-		var release = (.34 - .21 * sweep) * a.fall_span * (1. - raised)
+		var release = delay * a.fall_span
 		var flick = (1.59 + .25 * skid + .84 * sweep + .21 * absf(heading)) * (1. - raised)
 		gap = drop_height(initial, vy + flick, G, maxf(0., t - release), .138)
 	else:
-		gap = drop_height(initial, vy, G, t, .09)
+		# The support rolls off its heel, clears the mat and then
+		# lands under gravity. Never skate it along the floor.
+		var lift_speed = (.84 + .12 * skid) * (1. - raised)
+		gap = drop_height(initial, vy + lift_speed, G, maxf(0., t - delay * a.fall_span), .09)
 	gap *= 1. - smoothstep(.113, SETTLE, land)
 	foot.y = heel + (gap - a.air) / a.height
 	foot.z -= minf(.27, gap * .49) * reach

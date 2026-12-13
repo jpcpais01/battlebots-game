@@ -8,6 +8,7 @@ const HISTORY = 78 # 74 replay ticks and interpolation guards
 var disks := PackedVector4Array()
 var patches := []
 var center := Vector3.ZERO
+var fence_radius: float
 var reach := 0.
 var mass: float
 var inertia: float
@@ -19,7 +20,8 @@ var next_clink := 0.
 var samples := PackedVector4Array()
 
 
-func _init(bounds, rest: Transform3D, kg: float, tops := PackedFloat32Array()):
+func _init(bounds, rest: Transform3D, kg: float, tops := PackedFloat32Array(), boundary := preload("res://spec.gd").FENCE):
+	fence_radius = boundary
 	mass = kg
 	# Fit overlapping disks along each link's longest projected mesh axis.
 	# This preserves the bend in an arm instead of filling the space between
@@ -129,11 +131,11 @@ func advance(t: float, previous: PackedVector4Array, boots: PackedVector4Array) 
 	offset += velocity * DT
 	angle += spin * DT
 	var impact := incoming.distance_to(velocity)
-	if (center + offset).length() + reach > 4.85:
+	if (center + offset).length() + reach > fence_radius:
 		var turn := Basis(Y, angle)
 		for i in 8:
 			var normal := Vector3.BACK.rotated(Y, i * PI / 4.)
-			var gap := 4.85 - (center + offset).dot(normal)
+			var gap := fence_radius - (center + offset).dot(normal)
 			if gap > reach:
 				continue
 			var depth := 0.

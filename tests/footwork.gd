@@ -157,14 +157,15 @@ func check_interruption(kit):
 func check_fence(kit):
 	var sim = Bout.new([kit, KITS[0]], 14)
 	var a = sim.fighters[0]
-	a.pos = Vector3(-3.25, 0, 0)
-	sim.fighters[1].pos = Vector3(-1.44, 0, 0)
+	var edge = sim.fence_radius - Bout.Spec.APRON
+	a.pos = Vector3(.11 - edge, 0, 0)
+	sim.fighters[1].pos = Vector3(1.92 - edge, 0, 0)
 	sim.transition(a, "Retreat", 1.)
 	# Run steering alone. It should brake without requiring hard wall
 	# correction while the tangential path remains open.
 	for i in 22:
 		sim.motion(0, DT)
-		assert(a.pos.x >= -3.36)
+		assert(a.pos.x >= -edge)
 	assert(absf(a.pos.z) > .18)
 
 

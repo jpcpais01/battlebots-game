@@ -184,7 +184,7 @@ func advance(sim, camera_height: float):
 	if clearance > -.97:
 		flight -= back * (clearance + .97)
 	var horizontal = flight.slide(Y)
-	flight += horizontal.limit_length(4.23) - horizontal
+	flight += horizontal.limit_length(sim.fence_radius - .62) - horizontal
 	bank = lerpf(bank, clampf(-velocity.dot(right) * .082, -.32, .32), dt * 8.)
 	var pulse = 0.
 	if sim.count and sim.count.number > 0:

@@ -36,6 +36,7 @@ const INSIDE = {"Shoulder drive": 4, "Head ram": 0, "Elbow": 5}
 const GRABS = ["Clinch", "Throw"]
 const Finisher = preload("res://finisher.gd")
 var finishers = [0, 0]
+var fence_radius := Spec.FENCE
 var finishing: Finisher
 var finish_rng = RandomNumberGenerator.new()
 var finished_by = -1
@@ -289,7 +290,7 @@ func inside_options(pool, a, b, gap, answer):
 	var advancing = maxf(0., (a.vel - b.vel).dot((b.pos - a.pos).normalized()))
 	var setup = 1.45 if a.state == "Feint" else 1.
 	var crowded = 1. - smoothstep(1.56, 2.03, gap / a.height)
-	var cornered = smoothstep(2.42, 3.17, a.pos.length())
+	var cornered = smoothstep(fence_radius - 2.43, fence_radius - 1.68, a.pos.length())
 	var mass = clampf(a.mass / b.mass, .74, 1.36)
 	var arm = a.mounts[0] > 0. or a.mounts[1] > 0.
 	if arm and a.parts[1] > 0. and gap < 2.19 * a.height:
@@ -1016,7 +1017,7 @@ func motion(i, dt):
 		elif a.state == "Angle":
 			var room = minf(2.62, maxf(arm_range(a, 2.17) + .16, arm_range(b, 1.96) + .13))
 			walk = clampf((d - room) * 4.7, -1.76, .32)
-			circle = a.orbit * (1.22 + .62 * smoothstep(2., 3.26, a.pos.length()))
+			circle = a.orbit * (1.22 + .62 * smoothstep(fence_radius - 2.85, fence_radius - 1.59, a.pos.length()))
 		elif a.state == "Circle":
 			walk = clampf((d - 2.21) * 2.5, -1.21, .68)
 			circle = 1.38 * a.orbit
@@ -1059,23 +1060,22 @@ func motion(i, dt):
 		desired = a.launch * desired.length() + a.vel.slide(a.launch) * .78
 	# Brake before the octagon edge and keep the tangential component.
 	# External impulses still resolve against the physical wall in constrain().
-	if a.pos.length_squared() > 2.7 * 2.7:
+	var edge = fence_radius - Spec.APRON
+	if a.pos.length_squared() > (edge - .6) * (edge - .6):
 		for j in 8:
 			var angle = j * PI * .25
 			var normal = Vector3(sin(angle), 0, cos(angle))
-			var approach = smoothstep(2.81, 3.31, a.pos.dot(normal))
+			var approach = smoothstep(edge - .55, edge - .05, a.pos.dot(normal))
 			desired -= normal * maxf(0., desired.dot(normal)) * approach
-	if a.down > 0. and a.air == 0.:
-		# Boots skid briefly before the back contacts the deck. No motor
-		# steering or residual drive while falling or on the mat.
+	if a.down > 0.:
 		a.drive = Vector3.ZERO
-		var loss = a.fall.friction(a.down_time, a.fall_span, dt)
-		a.vel = a.vel.move_toward(Vector3.ZERO, loss)
-	elif a.air == 0:
-		traction(a, desired, busy and !finishing, dt)
+		a.fall.coast(a, dt)
 	else:
-		a.drive = Vector3.ZERO
-	a.pos += a.vel * dt
+		if a.air == 0.:
+			traction(a, desired, busy and !finishing, dt)
+		else:
+			a.drive = Vector3.ZERO
+		a.pos += a.vel * dt
 	a.prev_guard = a.guard
 	var cover = 1. if a.state == "Block" else .46 if a.state == "Angle" else 0.
 	if a.state in ["Step", "Angle"] and d < 2.67:
@@ -1160,10 +1160,10 @@ func constrain(dt = 1. / 60.):
 		for j in 8:
 			var angle = j * PI * .25
 			var normal = Vector3(sin(angle), 0, cos(angle))
-			# Leave space for the falling helmet inside the 4.85 m fence.
-			var limit = 3.36
+			# Leave space for the falling helmet inside the active fence.
+			var limit = fence_radius - Spec.APRON
 			if body.down > 0.:
-				var room = 4.51 - helmet.dot(normal)
+				var room = fence_radius - .34 - helmet.dot(normal)
 				limit = lerpf(limit, minf(limit, room), smoothstep(.14, .77, body.down))
 			var depth = body.pos.dot(normal) - limit
 			if depth > 0:
@@ -1727,7 +1727,7 @@ func impact(i, hit, dt, clash = false):
 			lift = clampf(1.38 * sqrt(a.mass / b.mass), 1.15, 1.64)
 		var knock = push * impulse if grab else n * (recoil * b.mass)
 		if finale:
-			var exit = finishing.launch(a, b)
+			var exit = finishing.launch(a, b, fence_radius)
 			lift = maxf(0., exit.y)
 			knock = exit * b.mass
 			finished_by = finishing.index

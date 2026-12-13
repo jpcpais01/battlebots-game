@@ -260,59 +260,101 @@ func halo(mesh, center, size, color, code):
 		mesh.vertices += 1
 
 
-# Distance from centre, seat height and number of seats per face.
-const SEATS = [
-	Vector3(5.83, .535, 12), Vector3(6.39, .923, 13), Vector3(6.96, 1.33, 14),
-	Vector3(8.06, 2.59, 16), Vector3(8.65, 2.91, 17), Vector3(9.24, 3.23, 18),
-	Vector3(10.49, 4.39, 19), Vector3(11.13, 4.82, 20)
-]
+const RADIUS = preload("res://spec.gd").FENCE
+const HALF = RADIUS * .414214
+const BRANDS = ["FORGE     /     INDUSTRIAL", "KITE     /     AERO", "BASTION     /     SYSTEMS", "VECTOR     /     MOTION"]
+var capacity := 0
+
+# Banks have different rake and seat spacing. Break up the upper rows
+# with radial stairwells. The rear two tiers use one quad per spectator.
+func seating(detailed):
+	var rows = []
+	for tier in 3:
+		for j in [5, 8, 10][tier]:
+			if !detailed and j % 2 == 1:
+				continue
+			var radius = [7.4, 11.55, 17.68][tier] + j * .628
+			var level = [.39, 3.04, 6.75][tier] + j * [.298, .274, .36][tier]
+			var count = floori((.82843 * radius - .82) / [.419, .39, .382][tier])
+			rows.append(Vector3(radius, level, count))
+	return rows
 
 
-func balconies(barrier, beam, angle, side, detailed):
+func balconies(barrier, beam, angle, side, detailed, rows):
 	var warm = side % 2 == 1
-	var accent = "bf5b32" if warm else "3887ab"
+	var accent = "fc6737" if warm else "26bdff"
 	for level in 2:
-		var y = 2.46 + level * 1.79
-		var z = 2.78 + level * 2.3
-		var half_width = (4.85 + z) * .414214
+		var y = [2.69, 6.31][level]
+		var z = [10.83, 16.97][level] - RADIUS
+		var half_width = (RADIUS + z) * .414214
 		var width = 2. * half_width
-		barrier.box(Vector3(0, y, z + .119), Vector3(width + .1, .34, .234), "0b141f")
-		barrier.box(Vector3(0, y - .188, z + .3), Vector3(width, .084, .73), "040914")
-		barrier.box(Vector3(0, y - .164, z - .054), Vector3(width, .016, .068), accent)
-		barrier.box(Vector3(0, y + .168, z - .038), Vector3(width, .032, .082), "3d5267")
-		halo(beam, Vector3(0, y - .169, z - .099), Vector2(width, .48), accent, 9.)
+		var height = .51 if level == 0 else .704
+		barrier.box(Vector3(0, y, z + .119), Vector3(width + .05, height, .234), "081323")
+		barrier.box(Vector3(0, y - height * .53, z + .3), Vector3(width, .084, .73), "040914")
+		# A curved LED ribbon around the bowl, with the moving strips
+		# and the spots in the same transparent batch as the chain link.
+		halo(beam, Vector3(0, y, z - .039), Vector2(width, height), accent, 13.)
+		for edge in [-1, 1]:
+			var rim = Vector3(0, y + height * .48 * edge, z - .054)
+			barrier.box(rim, Vector3(width, .018, .046), accent if edge < 0 else "647d95")
 		for end in [-1, 1]:
 			var x = (half_width - .081) * end
 			barrier.box(Vector3(x, y + .445, z + .083), Vector3(.125, 1.27, .166), "172637")
-			barrier.box(Vector3(x, y + .47, z - .017), Vector3(.036, .569, .041), "556e80")
-			var length = half_width - 1.66
-			var center = end * (1.344 + length * .5)
-			barrier.box(Vector3(center, y, z - .016), Vector3(length, .16, .035), "152333")
-			for q in 5:
-				var loc = Vector3(end * (1.44 + (length - .2) * q * .25), y, z - .04)
-				barrier.box(loc, Vector3(.065, .141, .019), accent, 0, Vector3(0, 0, end * .414))
+			barrier.box(Vector3(x, y + .47, z - .017), Vector3(.036, .569, .041), "62869c")
+			var length = half_width - 2.17
+			var center = end * (1.84 + length * .5)
+			for q in 3:
+				var loc = Vector3(end * (half_width - .57 - q * .162), y, z - .055)
+				barrier.box(loc, Vector3(.094, height * .57, .024), accent, 0, Vector3(0, 0, end * .414))
+			if detailed:
+				barrier.box(Vector3(center, y + height * .5 + .29, z + .08),
+					Vector3(length, .025, .04), "324660")
 		var led = Label3D.new()
 		led.font = preload("res://pitlane.ttf")
-		led.pixel_size = .0041
-		led.position = barrier.trans * Vector3(0, y - .04, z - .031)
+		led.pixel_size = .0064 if level == 0 else .0091
+		led.position = barrier.trans * Vector3(0, y - led.pixel_size * 28., z - .065)
 		led.rotation.y = angle + PI
 		led.font_size = 42
 		led.outline_size = 0
 		fence[-1].add_child(led)
 		sponsor.append(led)
+	# Ascending aisle lamps run all the way to the overhead gantry.
+	barrier.fine = false
+	for seat in rows:
+		var z = seat.x - RADIUS
+		var width = seat.x * .82843
+		barrier.box(Vector3(0, seat.y - .38, z), Vector3(width, .55, .636), "060b16")
+		for end in [-1, 1]:
+			var loc = Vector3((width * .5 - .244) * end, seat.y - .18, z - .33)
+			barrier.box(loc, Vector3(.227, .027, .031), "dea66b")
+			if detailed and seat.x > 11.:
+				halo(beam, loc, Vector2(.48, .223), "ffbb72", 7.)
+	# High, raked roof, scoreboard strip, and an array of stadium floods.
+	var roof = Vector3(0., 10.84, 23.75 - RADIUS)
+	barrier.box(roof, Vector3(19.8, .83, 1.23), "0b1725")
+	for i in 7:
+		var point = roof + Vector3((i - 3) * 2.75, -.15, -.64)
+		barrier.box(point, Vector3(1.37, .075, .07), "d9ecff" if !warm else "ffdeba")
+		halo(beam, point, Vector2(3.9, 1.61), "9ec9ff" if !warm else "ffbc83", 7.)
 	if detailed:
-		# Dark risers and amber step nosings keep gaps between fans in shadow.
-		for seat in SEATS:
-			var z = seat.x - 4.85
-			var width = seat.x * .82843
-			barrier.box(Vector3(0, seat.y - .37, z), Vector3(width, .486, .54), "070e1a")
-			for end in [-1, 1]:
-				barrier.box(Vector3((width * .5 - .202) * end, seat.y - .17, z - .281),
-					Vector3(.212, .024, .031), "8d6840")
+		for end in [-1, 1]:
+			var lamp = Vector3(end * 4.12, 6.94, 6.56)
+			halo(beam, lamp, Vector2(2.97, 1.65), "c1e7ff", 7.)
+			beam.paint("6fbaff" if !warm else "ff915a", true)
+			for idx in [0, 1, 2, 2, 1, 3]:
+				var u = idx % 2
+				var v = idx >> 1
+				var pos = lamp + Vector3((u - .5) * (.17 + 1.78 * v) - end * v * 3.2, -v * 5.67, -v * 3.89)
+				beam.st.set_normal(beam.trans.basis.x * end)
+				beam.st.set_uv(Vector2(15 + u, v))
+				beam.st.add_vertex(beam.trans * pos)
+				beam.vertices += 1
 
 
 func arena(detailed := true):
 	deck(true)
+	var rows = seating(detailed)
+	surface.set_shader_parameter("radius", RADIUS)
 	var links = ShaderMaterial.new()
 	links.shader = preload("res://cage.gdshader")
 	links.set_shader_parameter("venue", true)
@@ -323,23 +365,24 @@ func arena(detailed := true):
 		var a = TAU * i / 8.
 		var dir = Vector3(sin(a), 0, cos(a))
 		var b = Forge.new(-1, detailed)
-		b.trans = Transform3D(Basis(Vector3.UP, a), dir * 4.85)
-		b.box(Vector3(-2, 1, 0), Vector3(.244, 2.16, .238), "121a25", .041)
+		b.trans = Transform3D(Basis(Vector3.UP, a), dir * RADIUS)
+		b.box(Vector3(-HALF, 1, 0), Vector3(.244, 2.16, .238), "121a25", .041)
 		for y in [.15, .51, 1.52, 1.86, 2.035]:
-			b.box(Vector3(-2, y, 0), Vector3(.278, .067, .267), "242e3a", .02)
+			b.box(Vector3(-HALF, y, 0), Vector3(.278, .067, .267), "242e3a", .02)
 		# Tension plates and anchor bolts on the inside of the corner pad.
 		b.fine = false
 		if detailed:
 			for h in [.3, 1.77]:
-				b.box(Vector3(-2, h, -.13), Vector3(.21, .134, .042), "354258", .014)
+				b.box(Vector3(-HALF, h, -.13), Vector3(.21, .134, .042), "354258", .014)
 				for side in [-1, 1]:
-					var pin = Vector3(-2 + side * .067, h, -.151)
+					var pin = Vector3(-HALF + side * .067, h, -.151)
 					b.rod(pin, pin - Vector3.BACK * .014, .022, "93a3b6", 6)
-		for x in [-1.76, -1.47, -1.18, -.89, -.6, -.31, 0, .31, .6, .89, 1.18, 1.47, 1.76]:
+		for index in range(-8, 9):
+			var x = (HALF - .25) * index / 8.
 			b.box(Vector3(x, 1.96, 0), Vector3(.042, .122, .128), "344053")
 			b.box(Vector3(x, .15, 0), Vector3(.028, .12, .029), "27384a")
-		b.box(Vector3(0, 2.017, -.024), Vector3(3.91, .013, .046), "71b6d5", 0, Vector3.ZERO, 1, true)
-		b.box(Vector3(0, .39, .066), Vector3(3.92, .025, .049), "37425a")
+		b.box(Vector3(0, 2.017, -.024), Vector3(HALF * 2. - .09, .013, .046), "71b6d5", 0, Vector3.ZERO, 1, true)
+		b.box(Vector3(0, .39, .066), Vector3(HALF * 2. - .08, .025, .049), "37425a")
 		for x in [-1.49, 1.49]:
 			for q in 7:
 				f.trans = b.trans
@@ -353,7 +396,7 @@ func arena(detailed := true):
 					true
 				)
 		b.box(
-			Vector3(-2, 1.04, -.11),
+			Vector3(-HALF, 1.04, -.11),
 			Vector3(.098, 1.76, .042),
 			"ad3920" if i % 2 else "116888",
 			0,
@@ -363,7 +406,7 @@ func arena(detailed := true):
 		)
 		for j in 5:
 			b.box(
-				Vector3(-2, .7 + j * .17, -.135),
+				Vector3(-HALF, .7 + j * .17, -.135),
 				Vector3(.079, .032, .02),
 				"b7d7e8",
 				0,
@@ -373,20 +416,20 @@ func arena(detailed := true):
 			)
 		if detailed:
 			for side in [-1, 1]:
-				var x = -2. + .071 * side
+				var x = -HALF + .071 * side
 				b.box(Vector3(x, 1., -.121), Vector3(.02, 1.87, .026), "475564")
 				for y in [.622, 1.456]:
 					b.box(Vector3(x, y, -.14), Vector3(.017, .059, .019), "adc9e2", 0., Vector3.ZERO, 1., true)
 		b.fine = detailed
-		b.box(Vector3(0, 1.96, 0), Vector3(4., .106, .108), "141a25", .024)
+		b.box(Vector3(0, 1.96, 0), Vector3(HALF * 2., .106, .108), "141a25", .024)
 		fence.append(b.finish(self, links))
 		# Batch the fixtures with the removable fence section. On high
 		# tracking shots these lamps can pass directly in front of the lens.
 		var barrier = Forge.new(-1, detailed)
 		barrier.trans = b.trans
 		# The front row sits behind padded boards, even on high angles.
-		barrier.box(Vector3(0, .185, .54), Vector3(4.48, .54, .08), "0c1625", 0, Vector3.ZERO, 1, true)
-		barrier.box(Vector3(0, .45, .54), Vector3(4.48, .026, .09), "334c63", 0, Vector3.ZERO, 1, true)
+		barrier.box(Vector3(0, .185, .54), Vector3((RADIUS + .54) * .82843, .54, .08), "0c1625", 0, Vector3.ZERO, 1, true)
+		barrier.box(Vector3(0, .45, .54), Vector3((RADIUS + .54) * .82843, .026, .09), "334c63", 0, Vector3.ZERO, 1, true)
 		var beam = Forge.new()
 		beam.trans = b.trans
 		# One filtered chain-link panel shares the haze batch. UV.x
@@ -396,7 +439,7 @@ func arena(detailed := true):
 				Vector2(0, 0), Vector2(4, 1.92), Vector2(0, 1.92)]:
 			beam.st.set_uv(point + Vector2(2, 0))
 			beam.st.set_normal(Vector3.UP)
-			beam.st.add_vertex(beam.trans * Vector3(point.x - 2., point.y, 0))
+			beam.st.add_vertex(beam.trans * Vector3((point.x - 2.) * HALF * .5, point.y, 0))
 		beam.vertices += 6
 		for x in [-1.43, 1.43]:
 			var loc = Vector3(x, 4.54, 2.11)
@@ -421,9 +464,9 @@ func arena(detailed := true):
 				"ffbb84" if i % 2 else "78bdff", 7.)
 		# The lamp blooms and reflected strips share the filtered link batch.
 		var tint = "ff5a26" if i % 2 else "1fa2ff"
-		halo(beam, Vector3(0, .165, -.081), Vector2(3.96, .29), tint, 9.)
-		halo(beam, Vector3(0, 1.998, -.071), Vector2(3.97, .235), "60b4f1", 9.)
-		halo(beam, Vector3(-2, 1.04, -.163), Vector2(.51, 1.77), tint, 11.)
+		halo(beam, Vector3(0, .165, -.081), Vector2(HALF * 2., .29), tint, 9.)
+		halo(beam, Vector3(0, 1.998, -.071), Vector2(HALF * 2., .235), "60b4f1", 9.)
+		halo(beam, Vector3(-HALF, 1.04, -.163), Vector2(.51, 1.77), tint, 11.)
 		for x in [-1.52, 1.52]:
 			# Paired lamp bars on steel outriggers fixed to the balcony.
 			barrier.box(Vector3(x, 2.76, 1.96), Vector3(.59, .156, .207), "101727")
@@ -438,18 +481,18 @@ func arena(detailed := true):
 				if detailed:
 					barrier.box(lamp + Vector3(0, .026, .043), Vector3(.094, .087, .154), "273950")
 		f.trans = b.trans
-		barrier.box(Vector3(0, .081, 0), Vector3(4.01, .16, .13), "101622", 0, Vector3.ZERO, 1, true)
+		barrier.box(Vector3(0, .081, 0), Vector3(HALF * 2., .16, .13), "101622", 0, Vector3.ZERO, 1, true)
 		barrier.box(
 			Vector3(0, .16, 0),
-			Vector3(4.01, .019, .081),
+			Vector3(HALF * 2., .019, .081),
 			"f34b21" if i % 2 else "35aaff",
 			0,
 			Vector3.ZERO,
 			1,
 			true
 		)
-		f.box(Vector3(0, .003, -.37), Vector3(3.71, .003, .045), "aac1cc", 0, Vector3.ZERO, 1, true)
-		balconies(barrier, beam, a, i, detailed)
+		f.box(Vector3(0, .003, -.37), Vector3(HALF * 2. - .31, .003, .045), "aac1cc", 0, Vector3.ZERO, 1, true)
+		balconies(barrier, beam, a, i, detailed, rows)
 		beam.finish(fence[-1], haze_mat)
 		barrier.fine = false
 		for y in [4.53, 4.83]:
@@ -463,7 +506,7 @@ func arena(detailed := true):
 		barrier.finish(fence[-1], mat)
 		var sign = Label3D.new()
 		sign.font = preload("res://pitlane.ttf")
-		sign.position = dir * 4.86 + Vector3.UP * .037
+		sign.position = dir * (RADIUS + .01) + Vector3.UP * .014
 		sign.rotation.y = a + PI
 		sign.font_size = 42
 		sign.pixel_size = .00235
@@ -488,10 +531,11 @@ func arena(detailed := true):
 		sections.append(Forge.new())
 	# Lay out seats in the same octagonal sections as the two balconies.
 	# Each bank starts behind its fascia, with clear aisles at the ends.
-	for row in (range(SEATS.size()) if detailed else [0, 1, 3, 5, 6]):
-		var seat = SEATS[row]
+	for row in rows.size():
+		var seat = rows[row]
 		var count = int(seat.z)
-		var pitch = (seat.x * .82843 - .68) / count
+		var pitch = (seat.x * .82843 - .98) / count
+		capacity += 8 * count
 		for side in 8:
 			var angle = TAU * side / 8.
 			var turn = Basis(Vector3.UP, angle)
@@ -502,11 +546,11 @@ func arena(detailed := true):
 				var crowd = sections[posmod(side * 2 - int(x < 0.), 16)]
 				var phase = seed_rng.randf() * TAU
 				var lean = seed_rng.randf_range(-.128, .128)
-				var size = seed_rng.randf_range(.73, .94)
+				var size = seed_rng.randf_range(.76, .95)
 				var yaw = angle + x / seat.x + seed_rng.randf_range(-.17, .17)
 				var facing = Basis.from_euler(Vector3(0, yaw, lean)).scaled(Vector3.ONE * size)
 				crowd.trans = Transform3D(facing, p)
-				supporter(crowd, seed_rng.randi_range(0, 63), phase, detailed and row < 3, seed_rng.randf() < .124)
+				supporter(crowd, seed_rng.randi_range(0, 63), phase, detailed and row < 2, seed_rng.randf() < .19)
 	people = ShaderMaterial.new()
 	people.shader = preload("res://crowd.gdshader")
 	people.set_shader_parameter("figures", preload("res://supporters.png"))
@@ -518,9 +562,15 @@ func arena(detailed := true):
 func set_event(label, color):
 	surface.set_shader_parameter("accent", Color(color))
 	people.set_shader_parameter("team", Color(color).lightened(.28))
-	for panel in sponsor:
-		panel.text = label.to_upper() + "      LIVE"
-		panel.modulate = Color(color).lightened(.51)
+	for i in sponsor.size():
+		var panel = sponsor[i]
+		var bank = i >> 1
+		if i % 2 == 0:
+			panel.text = label.to_upper() + "    /    LIVE" if bank % 2 == 0 else "BATTLEBOTS    /    PRO"
+			panel.modulate = Color(color).lightened(.74)
+		else:
+			panel.text = BRANDS[bank % BRANDS.size()]
+			panel.modulate = Color("fff3dc") if bank % 2 else Color("def4ff")
 	for sign in banners:
 		sign.text = label.to_upper() + "      BATTLEBOTS"
 		sign.modulate = Color(color).lightened(.28)
@@ -529,13 +579,15 @@ func set_event(label, color):
 func sight(cam, cheer, clock = 0.):
 	for i in 8:
 		var a = TAU * i / 8.
-		fence[i].visible = cam.position.dot(Vector3(sin(a), 0, cos(a))) < 3.96
+		fence[i].visible = cam.position.dot(Vector3(sin(a), 0, cos(a))) < RADIUS - .98
 	# Cull entire seating blocks behind the camera and leave intact
 	# silhouettes along the edges of the remaining blocks.
 	for i in terraces.size():
 		var a = (i + .5) * TAU / terraces.size()
 		terraces[i].visible = cam.global_basis.z.dot(Vector3(sin(a), 0, cos(a))) < .43
 	people.set_shader_parameter("cheer", cheer)
+	haze_mat.set_shader_parameter("clock", clock)
+	haze_mat.set_shader_parameter("surge", minf(1., cheer))
 	people.set_shader_parameter("clock", clock)
 	# Match the end of each beam to the light pool on the mat, including
 	# freeze frames and replay. Evaluate the sweep only once per frame.

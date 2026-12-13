@@ -374,7 +374,42 @@ func check_flight(kit):
 	assert(rebound and fall.attempt == 0. and a.down == 1. and !fall.rising)
 
 
+# Start at the same head impact and track the loaded boot in world space.
+func carry(speed, hz):
+	var a = Bout.new([KITS[0], KITS[1]], 912).fighters[0]
+	var dt = 1. / hz
+	a.vel = Vector3.LEFT * speed
+	var fall = Bout.Knockdown.new(a, a.vol[0][0], a.vel * a.mass, 0., dt)
+	var index = 6 + 8 * fall.loaded
+	var patch = a.pos + Basis(Vector3.UP, a.yaw) * a.pose[index] * a.height
+	var origin = a.pos
+	var coasting = 0.
+	for i in hz:
+		var previous = a.vel.length()
+		fall.advance(a, dt, false)
+		fall.coast(a, dt)
+		var t = a.down_time
+		if t < a.fall_span:
+			var foot = a.pos + Basis(Vector3.UP, a.yaw) * fall.sample(a)[index] * a.height
+			if foot.y < .15:
+				assert(foot.slide(Vector3.UP).distance_to(patch.slide(Vector3.UP)) < .025)
+			if t - dt >= fall.support_span:
+				assert(is_equal_approx(previous, a.vel.length()))
+				coasting += dt
+		elif t - dt < a.fall_span:
+			assert(previous > speed - .5 and a.vel.length() < previous - .5)
+	assert(coasting > .15 and a.vel.length() < .001)
+	return origin.x - a.pos.x
+
+
 func run():
+	var light = carry(1.2, 60)
+	var heavy = carry(2.4, 60)
+	assert(light > .36 and heavy > light + .52)
+	for hz in [30, 120]:
+		assert(absf(carry(1.2, hz) - light) < .002)
+		assert(absf(carry(2.4, hz) - heavy) < .002)
+	print("PASS boot lock and carry at 30/60/120 Hz ", light, " m and ", heavy, " m")
 	check_dynamics()
 	for maker in 4:
 		check_flight(KITS[maker])

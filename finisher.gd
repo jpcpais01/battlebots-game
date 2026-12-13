@@ -154,7 +154,7 @@ func approach(sim, a, b, distance):
 	return clampf((distance - gap - brake) * 9.5, -1.85, 3.65)
 
 
-func launch(a, b):
+func launch(a, b, fence_radius):
 	var axis = (b.pos - a.pos).normalized()
 	var exit = EXIT[index] * clampf(sqrt(a.mass / b.mass), .88, 1.13)
 	var lateral = axis.cross(Vector3.UP)
@@ -162,7 +162,7 @@ func launch(a, b):
 	# carry some of the horizontal energy along it instead.
 	var out = axis * exit.x + lateral * exit.y
 	var edge = b.pos.normalized()
-	if b.pos.length() > 2.45 and out.dot(edge) > 0.:
+	if b.pos.length() > fence_radius - 2.4 and out.dot(edge) > 0.:
 		var tangent = edge.cross(Vector3.UP)
 		out = out.slide(edge) + tangent * (.7 if out.dot(tangent) >= 0. else -.7) * out.dot(edge)
 	b.vel = out

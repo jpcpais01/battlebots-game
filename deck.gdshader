@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded;
 global uniform bool economy;
+uniform float radius = 4.85;
 uniform bool arena;
 uniform float sway;
 uniform vec4 flash;
@@ -64,7 +65,8 @@ void fragment(){
 		surface*=.67+.55*grain+.39*scuff;
 	}else{
 		vec3 bank=bank_frame(p);
-		float oct=bank.y;
+		float size_factor=4.85/radius;
+		float oct=bank.y*size_factor;
 		// Darken the edges of the platform beneath the apron. The
 		// central softbox is warmer than the ambient fill from the stands.
 		float shade=smoothstep(.15,4.91,oct);
@@ -72,9 +74,9 @@ void fragment(){
 		float mat=(rubber.b-.5)*.177+.43*scuff;
 		surface=base*(.71+.53*grain+mat);
 		surface+=vec3(.111,.088,.062)*pool((p-vec2(-.83,.32))*vec2(.79,1.),.61);
-		surface+=accent*.096*smoothstep(1.7,4.6,d);
+		surface+=accent*.096*smoothstep(1.7,4.6,d*size_factor);
 		// Keep the narrow scuff trails and lettering in low-angle shots.
-		vec3 print_mask=texture(canvas_map,p*.1+.5,-.4).rgb;
+		vec3 print_mask=texture(canvas_map,p*size_factor*.1+.5,-.4).rgb;
 		float enamel=max(0.,2.*print_mask.b-1.);
 		float tread=max(0.,1.-print_mask.b*2.);
 		float press=(1.-tread*.68)*(.91+.16*grain);
@@ -98,16 +100,16 @@ void fragment(){
 		surface+=accent*.54*exp(-abs(oct-4.22)*125.);
 		// Follow the paired lamps above each panel. Feather the pools
 		// at the corners where the neighbouring banks overlap.
-		float feather=1.-smoothstep(.25,.414,abs(bank.x)/max(.01,oct));
+		float feather=1.-smoothstep(.25,.414,abs(bank.x)/max(.01,bank.y));
 		float lateral=abs(bank.x-sway*feather)-.858;
-		vec2 spot=vec2(lateral,(oct-4.09)*.59);
+		vec2 spot=vec2(lateral,(bank.y-radius+.76)*.59);
 		vec3 light=lamp_color(bank.z);
 		surface+=light*(.062+feather*.173)*pool(spot,3.16);
 		// Project both lamp bars in the same frame as the corresponding
 		// rails and posts. The weave scatters highlights on abraded patches.
 		vec2 slope=r.xz/max(.13,r.y);
 		vec3 lamps=bank_frame(p+slope*2.76);
-		vec2 hotspot=vec2(abs(lamps.x)-1.52,lamps.y-6.71);
+		vec2 hotspot=vec2(abs(lamps.x)-1.52,lamps.y-radius-1.86);
 		float sheen=(.34+gloss*.66)*(.65+.68*grain);
 		surface+=lamp_color(lamps.z)*pool(hotspot*vec2(1.2,.46),1.72)*sheen*.265;
 		if(!economy){
@@ -116,13 +118,13 @@ void fragment(){
 			// A fine core sits inside the broader reflection of the diffuser.
 			surface+=lamp_color(lamps.z)*pool((hotspot+rough)*vec2(.85,.37),16.)*sheen*polish*.34;
 			vec3 hit=bank_frame(p+slope*1.96);
-			float rail=hit.y-4.85;
+			float rail=hit.y-radius;
 			float streak=pool(vec2(rail+rough,0.),22.);
 			float wash=pool(vec2(rail,0.),1.8);
 			vec3 corner=mix(vec3(.097,.53,1.),vec3(1.,.218,.041),hit.z);
 			surface+=sheen*(.235*streak*polish+.137*wash)*corner;
 			// Color spill and occlusion where each post meets the apron.
-			vec2 foot=vec2(abs(bank.x)-2.,oct-4.85);
+			vec2 foot=vec2(abs(bank.x)-radius*.414214,bank.y-radius);
 			surface+=light*pool(foot*vec2(1.4,.74),4.)*.111;
 			surface*=1.-.68*pool(foot,23.);
 			// Reflected strike light follows the same clock as the live

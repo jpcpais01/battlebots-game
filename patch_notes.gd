@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.22.0", "Ringside", "A planted boot holds its ground until the knee buckles. Hard hits carry the hips back through the fall, and the mat takes the impact. Watch the opening camera sweep over a wider octagon with three tiers of fans, new lights and sponsor boards. AR keeps the same room size."],
 	["0.21.0", "Taking the hit", "A hook can roll a bot over one shoulder. A heavy blow can send it sliding across the mat. Watch the feet brace and the armor buckle around the hit. In Full detail, shadows trace the actual shape of the bots. In AR, choose Full lighting to see the effect on your floor."],
 	["0.20.0", "Sun and shade", "In Full or Adaptive AR lighting, strips of sunlight can cross individual armor plates. Cast shadows follow the same light and fade in the shade. If the direction looks wrong, pause and tap Match Shadow. Drag along a real shadow, then tap Apply. Auto restores the camera estimate."],
 	["0.19.0", "Graphics controls", "Open Settings → Graphics to choose resolution, scene detail, edge smoothing and AR lighting separately. Full and Eco stay fixed. Only Adaptive AR lighting can simplify shadows and reduce floor sampling under load. Pause a fight to see the active settings."],
