@@ -14,26 +14,26 @@ void vertex() {
 void fragment() {
 	vec2 p = local.xy;
 	float aa = max(fwidth(p.x), .001);
-	vec2 q = p - vec2(expression.y, .008);
-	q.x = abs(q.x) - .084;
-	float curve = mix(.0, .027, smile);
-	q.y -= curve - curve * pow(clamp(q.x / .033,-1.,1.),2.);
-	q.y = abs(q.y);
-	float half_height = .034 * expression.x * (1.-smile);
-	float eye = length(vec2(q.x, max(0.,q.y-half_height))) - .022;
-	float line = length(vec2(max(0.,abs(q.x)-.022),q.y)) - .011;
-	eye = mix(line,eye,expression.x*(1.-smile));
-	float squint = length(vec2(q.x - .76*q.y + .012,max(0.,q.y-.035))) - .011;
+	// A soft rectangular lens. Narrow the display slightly during a
+	// count and ease the outer corners down for the welcome.
+	vec2 q = p - vec2(expression.y, .012);
+	q.x = abs(q.x) - .083;
+	q.y -= q.x * mix(.14, -.08, smile);
+	float open = expression.x * (1. - .20 * expression.w);
+	vec2 size = vec2(.032, .009 + .025 * open);
+	float radius = min(size.y, .014);
+	vec2 edge = abs(q) - size + radius;
+	float eye = length(max(edge, vec2(0.))) + min(max(edge.x,edge.y),0.) - radius;
+	float squint = length(vec2(q.x - .66*abs(q.y) + .008,max(0.,abs(q.y)-.029))) - .011;
 	eye = mix(eye,squint,expression.z);
-	float cheek = length(vec2(max(0.,abs(q.x-.049)-.012),q.y-.051)) - .007;
-	float mouth = abs(length(p - vec2(0.,-.013)) - .022) - .006;
-	mouth = max(mouth,p.y+.022);
+	// The dash only lifts into a smile at the walkout and escort.
+	float lip = clamp(p.x / .032,-1.,1.);
+	float mouth = length(vec2(p.x - lip*.032, p.y + .039 - .014*smile*lip*lip)) - .006;
 	float glow = min(eye,mouth);
 	float rim = pow(1.-clamp(abs(dot(NORMAL,VIEW)),0.,1.),2.);
-	vec3 tint = mix(vec3(.12,1.,.98),vec3(1.,.62,.085),max(expression.z,expression.w));
+	vec3 tint = mix(vec3(.20,.87,1.),vec3(1.,.62,.085),max(expression.z,expression.w));
 	vec3 c = vec3(.009,.021,.051) + rim*vec3(.17,.28,.39);
 	c += vec3(.047,.075,.106)*smoothstep(.015,.102,p.y);
-	c += tint * (.26*exp(-max(0.,glow)*87.) + (1.-smoothstep(-aa,aa,glow)));
-	c += vec3(1.,.28,.13)*(1.-smoothstep(-aa,aa,cheek))*step(p.y,0.);
+	c += tint * (.20*exp(-max(0.,glow)*87.) + (1.-smoothstep(-aa,aa,glow)));
 	ALBEDO = c;
 }

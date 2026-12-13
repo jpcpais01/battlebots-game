@@ -1,5 +1,11 @@
 # Playtest record
 
+## 0.22.1 — Eyes on the fight
+
+- Inspected welcome, patrol and count expressions in the visor preview and checked the opening and fight cameras in a 1152 × 540 Cape Town match. Pip now has rounded rectangular eyes, a low amber beacon, shorter winglets and smaller gestures. The smile is reserved for greetings and the escort.
+- Godot 4.7.2, disposable profiles. Passed referee entrance, flinch, patrol, pause, replay, escort, unchanged outcome and extraction at 30/60/120 Hz. The 55-entry patch history passed its 960 × 432 touch, scroll and Back checks on Mesa llvmpipe.
+- Reused the verified 0.22.0 Android host with the new Godot export and version fields. Verified all exported assets and compared the signed APK entries against the previous release. Only the referee, face shader, notes, pack index, manifest and signature metadata changed. ARM64, code 55, matching package and signing certificate, v2/v3 and alignment verified. No phone testing.
+
 ## 0.22.0 — Ringside
 
 - Repeated the 20 controlled knockdowns from 0.21.0 at 60 Hz with the same kits, seeds and incoming speeds. Measured from the first knockdown tick through the last tick before hip contact. The mean maximum horizontal displacement of the supporting ankle while its center was below 15 cm dropped from 17.8 cm to 0.5 cm. Including the lifted portion of the step, mean maximum displacement fell from 72.0 to 21.4 cm. Mean horizontal hip travel through the fall increased from 28.2 to 41.9 cm. These are measurements of the rig in the drills, not player statistics.

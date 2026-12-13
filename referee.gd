@@ -49,24 +49,10 @@ func _init(detailed := true):
 		DARK,
 		20
 	)
-	# Off-centre sprung beacon with an orange tip.
-	var stem = Vector3(-.092, .27, -.054)
-	f.rod(Vector3(-.048, .136, -.023), stem, .011, DARK, 8)
-	f.rod(stem - Y * .035, stem, .019, STEEL, 8)
-	f.trans = Transform3D(Basis.IDENTITY, stem)
-	f.fairing(
-		[
-			[-.031, .019, .019, 0, 0],
-			[-.01, .04, .04, 0, 0],
-			[.017, .039, .039, 0, 0],
-			[.036, .022, .022, 0, 0],
-			[.04, .008, .008, 0, 0]
-		],
-		ORANGE,
-		10
-	)
-	f.rod(Z * .031, Z * .042, .017, "ffcc50", 8, true)
-	f.trans = Transform3D.IDENTITY
+	# Recess the amber beacon in a short, dark housing.
+	f.box(Vector3(-.072, .165, -.043), Vector3(.126, .048, .093), DARK, .014)
+	f.box(Vector3(-.072, .192, -.043), Vector3(.09, .021, .055), ORANGE, .008)
+	f.box(Vector3(-.072, .191, -.014), Vector3(.066, .01, .005), "ffcc50", 0., Vector3.ZERO, 1., true)
 	# Referee uniform and a tiny whistle hanging at the collar.
 	f.rod(-Y * .145, -Y * .274, .148, DARK, 16, false, .104)
 	for i in 8:
@@ -127,7 +113,7 @@ func make_fan(side):
 		[
 			[.023, .033, .064, .091 * side, -.04],
 			[.095, .035, .042, .125 * side, -.086],
-			[.19, .011, .021, .155 * side, -.145]
+			[.152, .014, .022, .163 * side, -.145]
 		],
 		ORANGE,
 		8
@@ -203,9 +189,9 @@ func animate(t, roll, gaze, hit, inspect, grin, tilt, pulse = 0.):
 		var s = 2 * i - 1
 		var fan = fans[i]
 		var signal_down = inspect * (.16 + .84 * pulse)
-		fan.position.y = -.018 + .032 * sin(t * 6.4 + .34 * s) + grin * .088 + hit * .056 - signal_down * .119
+		fan.position.y = -.018 + .032 * sin(t * 6.4 + .34 * s) + grin * .056 + hit * .046 - signal_down * .119
 		fan.rotation.z = (
-			s * (.127 + .088 * sin(t * 5.) + grin * .52 + hit * .59 - signal_down * .58) - roll * .52
+			s * (.127 + .088 * sin(t * 5.) + grin * .34 + hit * .46 - signal_down * .58) - roll * .52
 		)
 		fan.rotation.x = -tilt * .54 + sin(t * 3.75) * .14
 
