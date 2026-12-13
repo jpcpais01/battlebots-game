@@ -148,27 +148,32 @@ func customize():
 	var width = 300.
 	var rx = w - mx - width
 	overline("FACTORY SETS" if factory else Spec.slots[game.slot].to_upper(), rx, top)
-	for j in 4:
-		var y = top + 26 + j * 91
+	var rows = 4 if factory else Spec.models[game.slot].size()
+	var step = 91 if rows == 4 else 73
+	var tile = step - (8 if rows == 4 else 5)
+	for j in rows:
+		var y = top + 26 + j * step
 		var id = ("setpreview/" if factory else "preview/" if shop else "equip/") + str(j)
-		region(id, rx, y, width, 83)
+		region(id, rx, y, width, tile)
 		var active = game.parts.count(j) == 6 if factory else game.parts[game.slot] == j
 		var sel = game.preview == j if shop or factory else active
 		var col = Color(Spec.fx[j]).lightened(.15)
 		var base = Color("244968") if hover == id else Color("192f44ed")
-		surface(rx, y, width, 83, base.lerp(col, .26) if sel else base, Color("091626f7"))
+		surface(rx, y, width, tile, base.lerp(col, .26) if sel else base, Color("091626f7"))
 		if sel:
-			rect(rx, y, 4, 73, col)
-			rect(rx + 10, y + 81, width - 10, 2, col)
+			rect(rx, y, 4, tile - 10, col)
+			rect(rx + 10, y + tile - 2, width - 10, 2, col)
 		marque(j, rx + 29, y + 25)
 		txt(Spec.makers[j], rx + 53, y + 24, 16, col, 0, 2)
 		title(
-			Spec.lines[j] if factory else Spec.models[game.slot][j], rx + 18, y + 57, 21, WHITE, 0, width - 36
+			Spec.lines[j] if factory else Spec.models[game.slot][j], rx + 18, y + (50 if rows == 5 else 57), 21, WHITE, 0, width - 36
 		)
 		var owned = game.set_owned(j) if factory else int(game.has_part(game.slot, j))
 		if active:
 			icon("check", rx + width - 111, y + 24, 18, SKY)
 			txt("EQUIPPED", rx + width - 17, y + 24, 15, SKY, 2, 2)
+		elif j == Spec.FLARE:
+			txt("FREE", rx + width - 17, y + 24, 15, col, 2, 2)
 		elif owned == (6 if factory else 1):
 			txt("OWNED", rx + width - 17, y + 24, 15, DIM, 2, 2)
 		elif factory:

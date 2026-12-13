@@ -50,7 +50,7 @@ static func balance(a, dt: float):
 	var tilt = (effort - a.pressure * .105).limit_length(.224)
 	a.lean_vel += ((tilt - a.lean) * (194. * weight) - a.lean_vel * 21.) * dt
 	a.lean = (a.lean + a.lean_vel * dt).limit_length(.23)
-	var rate = [14., 18., 12., 15.][a.kit[4]]
+	var rate = [14., 18., 12., 15., 13.][a.kit[4]]
 	a.lag_vel -= change * .84
 	a.lag_vel -= (a.lag * rate + a.lag_vel * 1.37) * rate * dt
 	a.lag = (a.lag + a.lag_vel * dt).limit_length(.135)
@@ -468,6 +468,16 @@ static func sequence(a, p, kicking):
 	else:
 		p.hit = reach
 		match a.state:
+			"Solar Flare":
+				# Set the elbow early, then carry a shallow sweep across
+				# the committed line while the hips stay behind the fist.
+				p.hit = smoothstep(-.19,.25,phase)*(1.-back)
+				p.wind = load*(1.-smoothstep(-.24,.14,phase))
+				p.hip_turn *= .51
+				p.chest_turn *= .56
+				p.through = 0.
+				p.arc_out = (1.-2.*smoothstep(.19,.99,phase))*p.hit
+				p.jet = smoothstep(.23,.45,phase)*(1.-smoothstep(.945,1.,phase))
 			"Piston Punch":
 				# First the arm, then the short high-pressure stroke.
 				p.ram = .24 * smoothstep(.36, .78, drive) * (1. - back) ** 2
@@ -541,6 +551,8 @@ static func glove_depth(maker: int, up: Vector3) -> float:
 		2:
 			var back := .142 * lateral + .123 * absf(z) + .014 * z
 			return maxf(back, .149 * lateral + .209 * z)
+		4:
+			return maxf(.155 * radial + maxf(.019*z,.184*z), .13*radial+.212*z)
 	var rail := maxf(-up.x, .5 * up.x + .866 * absf(up.y))
 	return maxf(.125 * rail + .1 * z + .045, .084 * rail + .235 * z + .013)
 
@@ -874,6 +886,8 @@ static func solve(kit, p, time):
 		"side": side,
 		"effect": p.get("effect", -1),
 		"charge": p.get("charge", 0.),
+		"jet": p.get("jet",0.),
+		"obstruction": Spec.FLARE_REACH,
 		"brace": block
 	}
 	var target = p.get("target", Vector3(0, 1.9, 1.49))
@@ -892,7 +906,7 @@ static func solve(kit, p, time):
 			var reach = [-.21, -.34, -.19, -.29][arms] + lead * .33 - (1. - lead) * .28
 			elbow = shoulder + Vector3(s * flare, -1., reach).normalized() * length1
 			var pitch = [.63, .49, .29, .47][arms] - lead * [.44, .76, .33, .54][arms]
-			pitch += [.045, -.06, .087, -.015][kit[4]] + wave * .043
+			pitch += [.045, -.06, .087, -.015, .018][kit[4]] + wave * .043
 			var inward = .12 + lead * .18
 			wrist = Vector3(pitch, -s * inward, s * (.14 + lead * .16))
 			hand = elbow + Basis.from_euler(wrist).z * length1
@@ -902,8 +916,8 @@ static func solve(kit, p, time):
 			var extension = 0.
 			# The resting position accommodates each assembly's mass and reach.
 			hand += Vector3(
-				[.03, .024, -.023, .014][kit[4]] * s,
-				[-.061, -.106, .037, -.024][kit[4]],
+				[.03, .024, -.023, .014, .017][kit[4]] * s,
+				[-.061, -.106, .037, -.024, -.056][kit[4]],
 				[.015, .065, -.028, .137][kit[3]] * lead
 			)
 			hand += Vector3(.034 * rhythm, .059 * sin(time * 6.13 + s), .077 * rhythm * s) * sway
@@ -981,7 +995,13 @@ static func solve(kit, p, time):
 							draw = Vector3(.083 * s, .824, -.26)
 					hand += draw * wind
 					hand.z -= p.get("draw_back", 0.)
-					hand = hand.lerp(target, punch)
+					if action == "Solar Flare":
+						# Brace instead of lunging through the defender.
+						var span = clampf(target.z-.77,.56,.94*arm_len)
+						var brace = Vector3(s*.183+target.x*.38,lerpf(1.59,target.y,.37),span)
+						hand = hand.lerp(brace,punch)
+					else:
+						hand = hand.lerp(target, punch)
 					hand += Vector3(s * arc + p.cast, -dip * .78, 0) * arc_out
 					# Hooks cut across the centerline and uppercuts continue
 					# upward. A glancing impact retains more of this sweep.
@@ -1004,9 +1024,9 @@ static func solve(kit, p, time):
 				# One palm catches the fall and posts behind the hip. The
 				# free arm reaches forward as the boots come underneath.
 				var post = s == post_side
-				var cushion = [.159, .152, .188, .135][kit[4]]
+				var cushion = [.159, .152, .188, .135, .166][kit[4]]
 				if arms == 1:
-					cushion += [.03, .012, .04, .052][kit[4]]
+					cushion += [.03, .012, .04, .052, .034][kit[4]]
 				elif arms == 2 and kit[4] == 3:
 					cushion += .023
 				var brace = Vector3(s * .81 - spill * .095, cushion, -.37 + spill * s * .14)
@@ -1097,6 +1117,13 @@ static func solve(kit, p, time):
 				wrist = seated[2]
 			else:
 				wrist = seat_wrist(elbow, hand, wrist, flex)
+			if action == "Solar Flare" and side == s:
+				var line = target - hand
+				line.z = maxf(.74,line.z)
+				line.x += s * .23 * arc_out
+				var mount = Basis.from_euler(wrist)
+				var aim = Basis(Quaternion(mount.z,line.normalized()))*mount
+				wrist = mount.slerp(aim,punch).get_euler()
 			if waving:
 				# Swing the entire forearm about its solved elbow, keeping
 				# the glove seated and the link length unchanged on every kit.

@@ -6,6 +6,10 @@ The Android build targets ARM64 phones running Android 7.0 or later with OpenGL 
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
 
+## 0.14.0 update — Solar Flare
+
+Open **Garage → Fists → Solar Flare** to equip the free experimental **Forge X** fist. It works with every arm and skin. Your bot chooses when to use the burst based on spacing, balance, energy and cooldown. A guard can catch the flame, and moving clear can avoid it. The hot core scores one contact, while the smoke and trailing embers are cosmetic. The experiment is opt-in and does not change random rival loadouts.
+
 ## 0.13.3 update — The moon gate
 
 In the Skin Shop, turn your bot to look through Pearl Bay’s circular hotel. A ferry crosses below the train, sunlight moves across the glass as the camera turns, and the water reflects the towers and shaded gardens. Eco mode keeps the landmarks with simpler geometry and skips the ferry.
@@ -197,7 +201,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.13.3 package uses Android version code 43 and the same signing certificate as 0.13.2 (code 42), 0.13.1 (code 41), 0.13.0 (code 40), 0.12.1 (code 39), 0.12.0 (code 38), 0.11.1 (code 37), 0.11.0 (code 36), 0.10.0 (code 35), 0.9.0 (code 34), 0.8.1 (code 33), 0.8.0 (code 32), 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.14.0 package uses Android version code 44 and the same signing certificate as 0.13.3 (code 43), 0.13.2 (code 42), 0.13.1 (code 41), 0.13.0 (code 40), 0.12.1 (code 39), 0.12.0 (code 38), 0.11.1 (code 37), 0.11.0 (code 36), 0.10.0 (code 35), 0.9.0 (code 34), 0.8.1 (code 33), 0.8.0 (code 32), 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -230,7 +234,7 @@ The speaker button on the home screen and the Sound option in Settings mute the 
 
 In a fight, listen for a motor winding up, the sweep of the strike and the sound of contact. The part that takes the hit supplies its own resonance, even on a hybrid. A deflection rings, a broken plate rattles apart and a knockdown has a separate floor impact. Listen for the two boots planting in sequence as the bot gets up. A missing boot stays silent. The eight powered moves have distinct cues. The audience swells after big hits, then drops back during the replay. Stereo positioning follows the camera.
 
-The game ships with 102 synthesized effects and loops in `sound.bank`. To regenerate them, run `python3 tools/make_audio.py` from the project root using NumPy and SciPy. The script uses a fixed random seed, synthesized resonances, filtered noise and calculated reflections. It reads no recorded samples. The checked-in bank works without Python on the device or export machine.
+The game ships with 105 synthesized effects and loops in `sound.bank`. To regenerate them, run `python3 tools/make_audio.py` from the project root using NumPy and SciPy. The script uses a fixed random seed, synthesized resonances, filtered noise and calculated reflections. It reads no recorded samples. The checked-in bank works without Python on the device or export machine.
 
 The 160 original English calls use speech generated with [ElevenLabs](https://elevenlabs.io). The game plays the finished recordings offline. `commentary.gd` considers actual contacts, defense, remaining health, lost parts and energy. It discards stale calls and leaves space between lines. Replay doesn't count an impact a second time.
 
@@ -296,6 +300,8 @@ The checked-in assets are ready for export. In Godot 4.7.2, rebuild the maps aft
 
 ```sh
 godot --headless -s tests/bake_finish.gd
+# Bake periodic 3D turbulence on a graphical display
+godot --rendering-method gl_compatibility --rendering-driver opengl3_es -s tests/bake_flare.gd
 godot --headless -s tests/bake_weather.gd
 godot --headless -s tests/bake_studio.gd
 godot --headless --import
@@ -351,5 +357,7 @@ Run `tools/ar/test_search.sh` after Gradle resolves ARCore, with the same ANDROI
 Run `tests/ar_light.gd` with GLES at 1280×720 to compare lit and shaded armor pixels, orbit stability, light reversal, estimate dropout, performance fallback and restoration. The Godot AR test uses simulated poses. To check the GLES background orientation, run it without `--headless` at `--resolution 1280x720` with `AR_SHOTS` pointing to an existing temporary directory. On Android check permission denial and retry, initial ARCore installation, plane boundaries, tracking while circling the anchor, focus loss and camera release, replay, Eco, thermal behavior and update installation over the previous version.
 
 The inertia test checks loaded boots, braking, strike commitment and independent openings. The framing test projects visible helmet corners, aperture rims, vane tips and soles through the broadcast camera at 30 and 120 updates per second. The lighting test checks batch capacity, detached limbs and airborne feet. Run it without `--headless` at 960 × 540 or larger to check the heel and toe shadows, paint visibility in both quality modes, the disappearance of reflected color after armor loss and the effect of pose shadows on rendered armor.
+
+Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/solar_flare.gd` for the experimental fist, cone contact, interruptions, save and replay checks.
 
 The factory tests compare full and Eco mesh budgets, check slot alignment and stance for every combination, garage previews and equipment, then compare complete factory sets over 72 fights. The contact test checks tunneling, misses, guard interception, disabled parts, momentum, planting and all eight special moves. The footwork test measures toe drift, landing speed and kick support across four factory sets and two hybrids. It checks pivots, replay interpolation and braking at the fence. The strike test checks hip and shoulder timing, knee lift, return paths and joint travel at transitions. The defense test checks contact timing within a tick, guard deflection, momentum exchange, limb clashes, slips and recoil. The grappling test checks grip contact, missed throws, flight, touchdown and recovery across 36 pairings. The knockdown test covers gravity, mesh clearance, recovery with missing limbs, planted contacts during replay interpolation and a decision mid-rise. The combinations test covers punch transitions, interruptions, guarded exits and spacing in 24 full bouts. The audio test checks that the landing cue plays once on the correct replay frame and that the return to live playback holds the last pose until the next tick. The simulation test covers 200 seeded matchups. The career test injects cup outcomes to cover reward branches, reloads the save, then plays a full quick fight through replay, evacuation and results. The voice test exercises synthetic tones with tempo changes. See [playtest notes](PLAYTEST.md) for limitations.

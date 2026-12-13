@@ -22,6 +22,7 @@ const MOVES = {
 	"Arc Flash": [.218, .156, .339, 17, 1.83, .1, .414, .354],
 	"Pile Driver": [.398, .252, .513, 24, 1.62, .24, .194, -.609],
 	"Lance Strike": [.245, .149, .397, 18, 2.27, .125, 0., 0.],
+	"Solar Flare": [.298, .615, .396, 24, 2.45, .029, .116, .0],
 	"Rocket Knee": [.284, .221, .436, 20, 1.43, .217, .09, 0.],
 	"Cyclone Kick": [.325, .241, .389, 17, 1.8, .167, .943, 0.],
 	"Quake Stomp": [.363, .237, .437, 21, 1.75, .244, .09, 0.],
@@ -298,6 +299,11 @@ func striking_slot(a):
 	return 7 + side
 
 
+func working_fist(a):
+	# A missing arm and the opposite missing glove leave only a bare cuff.
+	return a.broken[3] < 0 or a.broken[4] < 0 or a.broken[3] == a.broken[4]
+
+
 func choose(i, d):
 	var a = fighters[i]
 	var b = fighters[1 - i]
@@ -348,6 +354,14 @@ func choose(i, d):
 		if b.state == "Angle" and a.energy > b.energy and a.balance > .54:
 			option = "Step"
 			length *= .62
+	elif (
+		a.kit[4] == Spec.FLARE and a.cool[0] <= 0. and d > 2.12 and gap < 2.84
+		and a.energy >= MOVES["Solar Flare"][3] and a.balance > .55 and a.parts[4] > 0.
+		and working_fist(a)
+		and rand.randf() < .61 * pressure
+	):
+		attack(i,"Solar Flare",active and advice == "Head")
+		return
 	elif (
 		d < 2.41
 		and (
@@ -458,6 +472,8 @@ func choose(i, d):
 		for j in 2:
 			var slot = j + 4
 			var special = Spec.models[slot][a.kit[slot]]
+			if special == "Solar Flare" and (d < 1.49 or !working_fist(a)):
+				continue
 			if (
 				a.cool[j] <= 0
 				and a.parts[slot] > 0
@@ -558,7 +574,7 @@ func attack(i, option, head_call = false):
 	a.energy = maxf(0., a.energy - m[3])
 	for j in 2:
 		if option == Spec.models[4 + j][a.kit[4 + j]]:
-			a.effect = j * 4 + a.kit[j + 4]
+			a.effect = Spec.FLARE_FX if option == "Solar Flare" else j * 4 + a.kit[j + 4]
 			a.cool[j] = [7., 6., 8., 5.3][a.kit[2]]
 	a.sight = b.vel
 	a.aim = aim_at(a, b)
@@ -654,10 +670,12 @@ func sample(a, dt = 0.):
 				p.load = sin(PI * minf(1., phase * 1.12)) * .179
 		else:
 			Rig.sequence(a, p, a.state in KICKS)
+			if a.effect == Spec.FLARE_FX and int(a.side > 0) in [a.broken[3],a.broken[4]]:
+				p.jet = 0.
 			if dt > 0. or a.stop_time > 0.:
 				p.motor = a.motor
 				p.dt = dt
-				p.rate = [31., 36., 28., 30.][a.kit[5 if a.state in KICKS else 4]]
+				p.rate = [31., 36., 28., 30., 34.][a.kit[5 if a.state in KICKS else 4]]
 			p.arc = m[6] * a.curve
 			p.dip = m[7] * a.curve
 			# One continuous arc from the loaded shoulder or hip, with
@@ -861,6 +879,8 @@ func motion(i, dt):
 				if a.state not in KICKS and a.state not in GRABS and a.state not in INSIDE:
 					reach = arm_range(a, m[4])
 				walk = clampf((projected_gap(a, b, d) - reach + .045) * 4.6, -.49, 2.32)
+			elif a.state == "Solar Flare":
+				walk = -.47 * (1.-smoothstep(1.47,2.46,d))
 			elif a.clock < a.entry + a.exit and !a.connected:
 				walk = .48
 				if a.state in INSIDE:
@@ -1035,9 +1055,48 @@ func constrain(dt = 1. / 60.):
 				body.vel -= 1.23 * maxf(0., body.vel.dot(normal)) * normal
 
 
+# The luminous core expands from the solved wrist. Test the nearest
+# exposed sphere along that short cone, including a shielding forearm.
+# Hot gas transfers heat once per burst, never a remote punch or grip.
+func flame_contact(a,b,k):
+	var j = int(a.side > 0)
+	if a.pose.jet <= 0. or a.broken[3] == j or a.broken[4] == j:
+		return []
+	var axis = Basis(Y,a.yaw)*Basis.from_euler(a.pose[8*j+3]).z
+	var origin = a.vol[0][k]+axis*((Spec.FLARE_PORT-.063)*a.height)
+	var best = Spec.FLARE_REACH*a.height*(1. if a.connected else a.pose.jet)
+	var result_hit = []
+	for link in b.vol[0].size():
+		var r = b.vol[1][link]
+		if r <= 0.:
+			continue
+		var delta = b.vol[0][link]-origin
+		var along = delta.dot(axis)
+		if along < -r:
+			continue
+		var radial = delta-axis*along
+		var width = .061*a.height + .115*maxf(0.,along)
+		var miss = maxf(0.,radial.length()-width)
+		if miss >= r:
+			continue
+		var entry = maxf(0.,along-sqrt(r*r-miss*miss))
+		if entry >= best:
+			continue
+		best = entry
+		a.pose.obstruction = best / a.height
+		if a.connected:
+			continue
+		var spot = origin+axis*entry+radial.limit_length(width)
+		result_hit = [b.vol[2][link],spot,axis,0.,link,k,1.]
+	return result_hit
+
+
 func collision(i, dt):
 	var a = fighters[i]
 	var b = fighters[1 - i]
+	# After first contact only the visual front follows moving armor.
+	if a.connected and a.effect == Spec.FLARE_FX and a.pose.jet > 0.:
+		flame_contact(a,b,striking_slot(a))
 	if !MOVES.has(a.state) or a.connected or a.held or b.down > .175 or b.air > .04:
 		return []
 	var previous = a.clock - dt
@@ -1047,6 +1106,8 @@ func collision(i, dt):
 	var finish = minf(1., (a.entry + a.exit - previous) / dt)
 	var k = 9 if a.side == 1 else 0
 	var indices = [striking_slot(a)]
+	if a.effect == Spec.FLARE_FX:
+		return flame_contact(a,b,indices[0])
 	if a.state in GRABS:
 		if a.broken[3] >= 0 or a.broken[4] >= 0 or b.down > 0.:
 			return []
@@ -1256,7 +1317,8 @@ func impact(i, hit, dt, clash = false):
 	# A glancing powered strike transfers some tangential momentum along
 	# the plating. Use the actual swept direction, including the motion
 	# of the target. A stationary or perfectly square impact has no drag.
-	if a.effect >= 0 and !clash:
+	var burning = a.effect == Spec.FLARE_FX
+	if a.effect >= 0 and !burning and !clash:
 		var drag = [.12, .39, .51, .08, .42, .53, .59, .25][a.effect]
 		var tangent = travel.slide(n) / maxf(1., travel.length())
 		n = (n + tangent * drag).normalized()
@@ -1271,7 +1333,7 @@ func impact(i, hit, dt, clash = false):
 	var brace = lerpf(b.prev_guard, b.guard, hit[6])
 	var block = !clash and !grab and guard_link and in_front and brace > .37
 	a.connected = true
-	if !grab:
+	if !grab and !burning:
 		stop_strike(a, b, hit, dt, clash, block)
 	# Normal impulse of two masses with small restitution. Support, arm
 	# leverage and the active assembly determine effective striking mass.
@@ -1285,6 +1347,10 @@ func impact(i, hit, dt, clash = false):
 	if block and a.state == "Pile Driver":
 		absorb = .91
 	var damage = clampf(.012 * impulse * sqrt(speed) * 2.31, 1., 27.) * (1.31 - b.stats[2] * .0044)
+	if burning:
+		var distance = p.distance_to(a.vol[0][hit[5]]) / a.height
+		damage = lerpf(14.,8.,smoothstep(.36,1.96,distance)) * (1.31-b.stats[2]*.0044)
+		b.energy = maxf(0.,b.energy-(2. if block else 7.))
 	if clash:
 		damage *= .43
 	elif a.is_counter:
@@ -1501,6 +1567,7 @@ func resolve_strikes(dt):
 		impact(0, hits[0], dt)
 	elif (
 		hits[0][4] == hits[1][5] and hits[1][4] == hits[0][5]
+		and fighters[0].effect != Spec.FLARE_FX and fighters[1].effect != Spec.FLARE_FX
 		and fighters[0].state not in GRABS and fighters[1].state not in GRABS
 	):
 		clash_strikes(hits, dt)

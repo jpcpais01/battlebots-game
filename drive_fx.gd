@@ -14,12 +14,20 @@ const PULSE = .32
 var trail := PackedVector3Array()
 var source := -1
 var pulse
+var plume
+# Per-tick immutable tuple of origin, axis, scale, ignition time, last
+# emission time, extension and distance to the first obstructing surface.
+var burst
+const Flare = preload("res://flare.gd")
 var sample
 var following
 var blend := 0.
 
 
-func _init():
+func _init(has_flare = false, fine = true):
+	if has_flare:
+		plume = Flare.new(fine)
+		add_child(plume)
 	var mat = StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.vertex_color_use_as_albedo = true
@@ -48,16 +56,31 @@ func record(frame, height: float):
 	var kind = pose.effect
 	var j = 1 if pose.side == 1 else 0
 	var broken = frame[4]
-	var missing = (broken[3] == j or broken[4] == j) if kind < 4 else broken[5] == j
+	var hand = kind < 4 or kind == Spec.FLARE_FX
+	var missing = (broken[3] == j or broken[4] == j) if hand else broken[5] == j
 	if missing:
 		kind = -1
+	# Retain the last emission pose through recovery or interruption.
+	# Each frame owns an immutable sample, including the time of ignition.
+	if burst and frame[5]-burst[4] > Flare.AFTER+1./60.:
+		burst = null
+	if kind == Spec.FLARE_FX and pose.jet > 0.:
+		var rot = Basis(Y,frame[1])
+		var axis = rot*Basis.from_euler(pose[j*8+3]).z
+		var point = frame[0]+(rot*pose[j*8+2]+axis*Spec.FLARE_PORT)*height
+		var start = burst[3] if burst else frame[5]
+		var extent = maxf(pose.jet,burst[5] if burst else 0.)
+		var limit = pose.obstruction
+		if burst:
+			limit = lerpf(burst[6],limit,.64 if limit < burst[6] else .19)
+		burst = [point,axis,height,start,frame[5],extent,limit]
 	var id = kind * 2 + j if kind >= 0 else -1
 	if source != id:
 		source = id
 		trail = PackedVector3Array()
-	if kind < 0 and !pulse:
+	if kind < 0 and !pulse and !burst:
 		return null
-	if kind >= 0:
+	if kind >= 0 and kind != Spec.FLARE_FX:
 		var k = j * 8
 		var point: Vector3
 		if kind < 4:
@@ -67,7 +90,7 @@ func record(frame, height: float):
 		trail.insert(0, frame[0] + Basis(Y, frame[1]) * (point * height))
 		if trail.size() > TRAIL + 1:
 			trail.resize(TRAIL + 1)
-	return [source, trail.duplicate(), pulse]
+	return [source, trail.duplicate(), pulse, burst]
 
 
 func seek(a, b, fraction: float):
@@ -141,6 +164,12 @@ func impact(wave, age, camera):
 	var fade = 1. - age
 	var radius = .11 + .843 * sqrt(age)
 	match kind:
+		Spec.FLARE_FX:
+			for i in 16:
+				var spoke = right.rotated(axis,2.4*i)
+				var drift = spoke*(.23+.24*sin(i*7.)) + Y*.42 - axis*.11
+				var p = center + drift * radius
+				streak(p,p-drift*.19,camera,.013,Color("ffb745"),fade)
 		0:
 			# Pressure front and six jets venting back along the ram.
 			circle(center, axis, radius * .78, fade * .031, Color(tint, .68 * fade))
@@ -264,6 +293,16 @@ func exhaust(bone, knee: bool, power: float, clock: float, color: Color):
 func render(bot, pose, clock: float, camera: Vector3):
 	halo.visible = false
 	beam.clear_surfaces()
+	if plume:
+		plume.visible = false
+		if sample and sample[3]:
+			var puff = sample[3]
+			if following[3] and puff[4] != following[3][4]:
+				puff = puff.duplicate()
+				for index in [0,1,4,5,6]:
+					puff[index] = lerp(puff[index],following[3][index],blend)
+				puff[1] = puff[1].normalized()
+			plume.display(puff,clock,camera)
 	if !sample:
 		return
 	var kind = pose.effect if sample[0] >= 0 else -1
@@ -277,10 +316,11 @@ func render(bot, pose, clock: float, camera: Vector3):
 	if kind >= 0:
 		var power = pose.charge
 		var j = 1 if pose.side == 1 else 0
-		var bone = bot.limbs[j][2 if kind < 4 else (4 if kind == 4 else 5)]
+		var hand = kind < 4 or kind == Spec.FLARE_FX
+		var bone = bot.limbs[j][2 if hand else (4 if kind == 4 else 5)]
 		var point = bone.global_position
 		var aim = bot.global_basis.z.normalized()
-		if kind < 4:
+		if hand:
 			aim = bone.global_basis.z.normalized()
 			point += bone.global_basis.z * (pose.ram + .095)
 		var color = Color(Spec.fx[kind % 4])
@@ -290,6 +330,22 @@ func render(bot, pose, clock: float, camera: Vector3):
 		halo.modulate = Color(color, power * .63)
 		ribbon(point, color, power, camera, kind)
 		match kind:
+			Spec.FLARE_FX:
+				point += aim*.11
+				halo.position = point
+				halo.modulate = Color("ff5516",power*.49)
+				circle(point,aim,.087,.009,Color("ffd074",power))
+				if sample[3] and pose.jet > 0.:
+					var age1 = clock-sample[3][3]
+					var far = minf(Spec.FLARE_REACH,sample[3][6]+.28)
+					for i in (27 if bot.fine else 11):
+						var t = fposmod(age1*2.35+i*.618,1.)
+						if t > age1*2.35:
+							continue
+						var spoke = bone.global_basis.x.rotated(aim,i*2.4)
+						var v = (aim*far+spoke*(.4+.22*sin(i*17.))) * bot.scale.y
+						var spark = point + v*t + Y*(.41*t*t)
+						streak(spark,spark-v*.068,camera,.009,Color("ff9026"),1.-t*t)
 			0:
 				for side in [-1, 1]:
 					var vent = point - aim * (.099 + pose.ram)

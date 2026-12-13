@@ -75,7 +75,7 @@ func _init(camera, audio, stage, pair, inks, match_seed, detailed := true):
 		add_child(bot)
 		bots.append(bot)
 		helmets.append(bot.shields[0].get_aabb())
-		var drive = Drive.new()
+		var drive = Drive.new(pair[i][4] == Spec.FLARE,fine)
 		add_child(drive)
 		fx.append(drive)
 		poses.append({})
@@ -443,6 +443,14 @@ func show_frame(key, next, fraction):
 		set_light(glow, key[6])
 	for i in 2:
 		fx[i].seek(key[7 + i], next[7 + i], fraction)
+		var burst = key[7+i]
+		if burst and burst[3] and glow.w < .18:
+			var fire = burst[3]
+			var strength = fire[5]*(1.-smoothstep(.0,.24,render_time-fire[4]))
+			if strength > 0.:
+				var point = fire[0]+fire[1]*(minf(.72,fire[6])*fire[2]*fire[5])
+				var intensity = strength*(.68+.093*sin(render_time*47.))
+				set_light(Vector4(point.x,point.y,point.z,intensity),Vector3(1.,.276,.046))
 	referee.patrol(key[3], next[3], fraction, render_time, bots)
 
 

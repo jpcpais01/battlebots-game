@@ -443,6 +443,8 @@ func marque(j, x, y):
 	var color = Color(Spec.fx[j])
 	draw_set_transform(Vector2(x, y))
 	match j:
+		4:
+			path([-1, -11, 6, 0, 9, -4, 10, 4, 5, 10, -5, 10, -10, 3, -5, -2, -4, 3, -1, -11], color, 2.5)
 		0:
 			path([-10, 9, -7, -9, 10, -9, 6, -3, -1, -3, -2, 2, 4, 2], color, 3.8)
 		1:

@@ -1,10 +1,16 @@
 extends RefCounted
 
+# The experimental fifth fist shares Forge finishes, but occupies its own
+# saved part index. The original eight move IDs stay stable in replays.
+const FLARE = 4
+const FLARE_FX = 8
+const FLARE_PORT = .211
+const FLARE_REACH = 1.73
 const slots = ["Head", "Chest", "Core", "Arms", "Fists", "Legs"]
-const makers = ["FORGE", "KITE", "BASTION", "VECTOR"]
+const makers = ["FORGE", "KITE", "BASTION", "VECTOR", "FORGE X"]
 const lines = ["FOUNDRY", "ALPINE", "RAMPART", "ORBITAL"]
 const technology = ["Twin hydraulics", "Active aerofoils", "Layered armor", "Magnetic suspension"]
-const colors = ["f69466", "86d4d0", "e5c27c", "b6b7dd"]
+const colors = ["f69466", "86d4d0", "e5c27c", "b6b7dd", "ff8152"]
 const focus = ["Power", "Speed", "Armor", "Reach"]
 const paints = ["c95a31", "247787", "c89842", "595985", "a42735", "bdc6c9", "67755a"]
 const names = [
@@ -17,7 +23,7 @@ const standard = [0, 0, 0, 0, 0, 0]
 
 
 static func part_health(slot, maker):
-	return [65., 82., 57., 60., 58., 61.][slot] * [1., .89, 1.27, .95][maker]
+	return [65., 82., 57., 60., 58., 61.][slot] * [1., .89, 1.27, .95, .93][maker]
 
 
 static func price(i, j):
@@ -31,9 +37,13 @@ static func stats(parts):
 	for i in 6:
 		var j = parts[i]
 		var boost = [4, 8, 7, 6, 6, 8][i]
-		s[j] += boost
-		kg += [4, -2, 7, 1][j]
-		height += [0, -1, 1, 2][j] * (3 if i == 5 else 1)
+		if j == FLARE:
+			s[0] += 2
+			s[3] += 4
+		else:
+			s[j] += boost
+		kg += [4, -2, 7, 1, 5][j]
+		height += [0, -1, 1, 2, 0][j] * (3 if i == 5 else 1)
 		if i == 5:
 			s[1] += 5
 		if i == 4:
@@ -74,13 +84,13 @@ static func rival_kit(player, theme = -1, stage = 0):
 	return kit
 
 
-# Rows follow the six garage slots, columns the four manufacturers.
+# Rows follow the six garage slots, with an extra experimental column for fists.
 const models = [
 	["Furnace", "Kestrel", "Citadel", "Prism"],
 	["Blast shield", "Slipstream", "Rampart", "Split keel"],
 	["Turbine", "Flux cells", "Pressure stack", "Gyroscope"],
 	["Twin ram", "Aerofoil", "Bulwark", "Longstroke"],
-	["Piston Punch", "Arc Flash", "Pile Driver", "Lance Strike"],
+	["Piston Punch", "Arc Flash", "Pile Driver", "Lance Strike", "Solar Flare"],
 	["Rocket Knee", "Cyclone Kick", "Quake Stomp", "Comet Heel"]
 ]
 const talents = [
@@ -88,10 +98,10 @@ const talents = [
 	["Body torque", "Fast weave", "Thick plating", "Deep guard"],
 	["Harder bursts", "Fast recharge", "Shock absorber", "Short cooldown"],
 	["Strong hooks", "Fast hands", "Brace blocks", "Extra extension"],
-	["Ram extends on impact", "Drains energy", "Breaks guards", "Long-range thrust"],
+	["Ram extends on impact", "Drains energy", "Breaks guards", "Long-range thrust", "Experimental flame burst"],
 	["Rising knee thrust", "Sweeping high kick", "Buckles stance", "Jet-assisted push"]
 ]
-const fx = ["ff7722", "43eeff", "ffce53", "ce80ff"]
+const fx = ["ff7722", "43eeff", "ffce53", "ce80ff", "ff5421"]
 # Chests set the location of their shoulder sockets. Arms and legs set
 # extension and gait independently so hybrid builds retain their mechanics.
 const span = [.466, .373, .519, .398]
@@ -100,5 +110,5 @@ const idle_height = [1.177, 1.144, 1.131, 1.256]
 const neck = [.697, .763, .623, .796]
 const arm_scale = [1.035, .955, .99, 1.205]
 const leg_scale = [1., 1.06, .969, 1.102]
-const glove_size = [.15, .122, .167, .127]
+const glove_size = [.15, .122, .167, .127, .149]
 const leg_size = [.111, .099, .134, .097]

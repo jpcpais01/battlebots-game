@@ -35,14 +35,15 @@ func _init(spec, paint, detailed := true):
 
 func start(slot):
 	j = kit[slot]
-	f = Forge.new(j, fine)
+	var finish = j % 4
+	f = Forge.new(finish, fine)
 	# The side panels carry the selected paint even in profile, when
 	# the front plates and the crest disappear behind the guard.
-	inlay = Color(Color(p), .41 + .02 * j)
+	inlay = Color(Color(p), .41 + .02 * finish)
 	f.part_key = j * 1000 + slot * 100 + sequence[slot]
 	sequence[slot] += 1
-	glow = ["ffac61", "8bd8e4", "e1b979", "a6abde"][j]
-	trim = [CU, W, BR, "b2bed1"][j]
+	glow = ["ffac61", "8bd8e4", "e1b979", "a6abde"][finish]
+	trim = [CU, W, BR, "b2bed1"][finish]
 
 
 func base(pos = Vector3.ZERO, rot = Vector3.ZERO):
@@ -985,6 +986,31 @@ func strut(parent, index, s):
 
 func glove(parent, s):
 	start(4)
+	if j == Spec.FLARE:
+		# Forge X. Recessed amber sun behind a split ceramic knuckle.
+		f.rod(-Z*.128,Z*.031,.096,IRON,12)
+		f.rod(-Z*.065,Z*.055,.119,BRONZE,12)
+		f.rod(Z*.021,Z*.184,.13,D,16,false,.118)
+		for k in 3:
+			var z = -.051+.027*k
+			f.rod(Z*z,Z*(z+.011),.126,CU if k==1 else G,16)
+		for k in 8:
+			var a = k*TAU/8.
+			var d = Vector3(cos(a),sin(a),0)
+			f.box(d*.126+Z*.092,Vector3(.048,.089,.147),p if k%2==0 else G,.014,Z*a)
+			f.box(d*.151+Z*.083,Vector3(.008,.027,.093),inlay,.003,Z*a)
+			f.box(d*.123+Z*.173,Vector3(.049,.084,.043),CU,.008,Z*a)
+			f.box(d*.122+Z*.198,Vector3(.036,.054,.009),IRON,.003,Z*a)
+			if fine:
+				bolt(d*.124+Z*.199,.011)
+				for m in 3:
+					f.box(d*.151+Z*(.048+m*.03),Vector3(.009,.051,.009),"ff6016",0.,Z*a,1,true)
+		f.rod(Z*.171,Z*.202,.103,IRON,16)
+		f.rod(Z*.2,Z*.205,.084,"ff400d",16,true)
+		f.rod(Z*.205,Z*.208,.063,"ffac29",16,true)
+		f.rod(Z*.208,Z*Spec.FLARE_PORT,.039,"fff7bc",12,true)
+		f.ring(Z*.208,.089,.008,BR,false,true,0.,TAU,24)
+		return f.finish(parent)
 	f.rod(-Z * .128, Z * .071, [.106, .084, .112, .069][j], [BRONZE, CARBON, SLATE, INDIGO][j], 10)
 	if j == 0:
 		for i in 3:

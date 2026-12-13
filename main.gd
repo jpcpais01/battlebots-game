@@ -246,7 +246,7 @@ func tell(msg):
 
 
 func has_part(i, j):
-	return unlock or (owned[i] & (1 << j)) != 0
+	return (i == 4 and j == Spec.FLARE) or unlock or (owned[i] & (1 << j)) != 0
 
 
 func set_owned(maker):

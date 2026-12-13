@@ -611,6 +611,35 @@ def referee():
         s.save(name, .45, drive=1.1)
 
 
+def flare():
+    # Mechanical anticipation, ignition and contact have independent
+    # timestamps. A missed burst still roars, without the hot armor hiss.
+    s = Sound(.45)
+    s.latch(0, .52, 420)
+    s.latch(.073, .33, 680)
+    s.sweep(.025, .24, .18, 188, 662)
+    s.air(.08, .27, 2500, 7700, .117, .045)
+    s.save("drive8", .45)
+
+    s = Sound(1.11)
+    t = s.t
+    s.punch(0, .66, 83)
+    envelope = (1 - np.exp(-t*79)) * np.exp(-np.maximum(t-.398, 0)*11)
+    gust = np.clip(.81 + .19*band(len(t), 6, 19), .35, 1.18)
+    s.x += envelope * gust * (.49*band(len(t), 47, 166) +
+                               .24*band(len(t), 170, 680) +
+                               .092*band(len(t), 620, 4100))
+    for tap in rng.uniform(.03, .61, 43):
+        s.air(tap, rng.uniform(.12, .48), 1100, 9300, rng.uniform(.0018, .009))
+    s.save("flare", .83, drive=1.6)
+
+    s = Sound(.65)
+    s.air(0, .59, 510, 2100, .076)
+    s.air(.014, .26, 3200, 11100, .113)
+    s.metal(0, .17, 570, .125)
+    s.save("release8", .54)
+
+
 def bake():
     impacts()
     drives()
@@ -618,6 +647,7 @@ def bake():
     interface()
     ambience()
     referee()
+    flare()
     path = Path(__file__).resolve().parents[1] / "sound.bank"
     with path.open("wb") as out:
         out.write(struct.pack("<4sII", b"BOT1", RATE, len(bank)))

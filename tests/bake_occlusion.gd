@@ -35,12 +35,17 @@ func _initialize():
 		var angle = i * 2.39996323
 		directions.append(Vector3(r * cos(angle), r * sin(angle), sqrt(1. - r*r)) * .162)
 	var bake = Resource.new()
-	for maker in 4:
-		var bot = Chassis.new().build([maker, maker, maker, maker, maker, maker], 0)
+	for maker in 5:
+		var kit = [maker, maker, maker, maker, maker, maker]
+		if maker == Chassis.Spec.FLARE:
+			kit = [0,0,0,0,Chassis.Spec.FLARE,0]
+		var bot = Chassis.new().build(kit, 0)
 		for node in bot.find_children("*", "MeshInstance3D", true, false):
 			if !node.has_meta("part_key"):
 				continue
 			var key = "mesh_%d" % node.get_meta("part_key")
+			if maker == Chassis.Spec.FLARE and bake.has_meta(key):
+				continue
 			assert(!bake.has_meta(key))
 			bake.set_meta(key, sample_mesh(node.mesh))
 		bot.free()

@@ -1,5 +1,13 @@
 # Playtest record
 
+## 0.14.0 — Solar Flare
+
+- Free fifth fist in Garage and Parts Shop. Left the four factory sets, existing save indices, unlock switch and random opponent pool intact. Baked two new Forge X glove assemblies and a periodic two-channel 80³ field. Added three original cues to the sound bank and compared the previous 102 clips byte for byte.
+- The initial plume passed straight through a block. It now billows out at the nearest piece of armor and follows that obstruction each tick. One expanding hot core can score a single contact per burst without applying a distant punch impulse. Smoke, detached embers and the edges of the flame are visual. The depth-tested volume uses 18 view-aligned slices in full quality and nine in Eco.
+- Godot 4.7.2 with disposable saves passed Solar Flare guard, miss, interruption, missing glove, save, AI and replay checks at 30/60/120 Hz, original contact, strikes, defense, damage, factory, career and 105-cue audio suites. Checked both glove bakes and assignments for 20 skins across four arm types and both detail levels. Passed 54 touch targets and patch notes for 44 releases.
+- Inspected five seeded AI exchanges on desktop Mesa llvmpipe GLES and recorded quick fights seeded with 27 and 33 at 1280×720. The video cues a replay of the second exchange. In the packaged 1280×570 guarded fixture the active frame used 160 draw calls and 97,234 primitives. Eco used 159 and 66,098. No physical Android installation, AR check or phone GPU measurement.
+- Verified ARM64 games.battlebots.pit 0.14.0 (44), BattleAR, 16 KB alignment, v2/v3/v4, certificate continuity with 0.13.3, both audio banks, occlusion, turbulence, volume shader and ZIP integrity. APK SHA-256 d4c74bfa31bbfc2cdb48dd59c583a8f5f0a491ec5ce28d979bf5c7d2b776d7e4.
+
 ## 0.13.3 — The moon gate
 
 - Replaced repeated pairs of box towers with a circular hotel, tapering glass blades and curved garden terraces. Lowered the district beyond the opening, reworked the helix, layered foliage and moved the landing pad’s shaft into the city mesh. The passenger launch and its wake follow the same channel. Eco omits the launch.

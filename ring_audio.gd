@@ -1,6 +1,7 @@
 extends RefCounted
 # Log each audible contact on its actual simulation frame. During a replay
 # reuse that take and world position, panned for the new camera.
+const Spec = preload("res://spec.gd")
 const KICKS = preload("res://bout.gd").KICKS
 const GRABS = preload("res://bout.gd").GRABS
 var mix
@@ -9,6 +10,7 @@ var cues = []
 var foot = [-1, -1]
 var foot_at = [0., 0.]
 var landed = [false, false]
+var flared = [false,false]
 var swung = [false, false]
 var prior_speed = [0., 0.]
 var scuff_at = [0., 0.]
@@ -60,6 +62,7 @@ func take():
 func wind(a, event):
 	var i = event[1]
 	swung[i] = false
+	flared[i] = false
 	var name1 = event[2]
 	var slot = 5 if name1 in KICKS else 3
 	if name1 == "Head ram":
@@ -108,6 +111,9 @@ func motion(sim):
 			elif a.state == "Elbow":
 				pitch *= 1.14
 			emit(whoosh, a.pos, gain, pitch * mix.noise.randf_range(.94, 1.04))
+		if a.effect == Spec.FLARE_FX and !flared[i] and a.pose.jet > 0.:
+			flared[i] = true
+			emit("flare",a.vol[0][sim.striking_slot(a)],-6.,clampf(.61/a.exit,.78,1.35),3)
 		if !landed[i] and a.down >= 1. and a.air <= 0.:
 			landed[i] = true
 			var speed_y = a.fall.impact_speed if a.fall else 4.5
@@ -175,7 +181,7 @@ func impact(hit, defender, broken):
 			emit(mix.variant("clash"), point, gain - 6., pitch * 1.16, 1)
 		# A cracked panel rings less brightly. A lost panel exposes a
 		# shorter, higher frame resonance and no longer sustains a note.
-		var resonator = "shell" + str(defender.kit[zone])
+		var resonator = "shell" + str(defender.kit[zone] % 4)
 		var remaining = hit[14] if hit.size() > 14 else defender.parts[zone]
 		var intact = clampf(remaining / defender.durability[zone], 0., 1.)
 		var ring = pitch * [1.23, .87, .79, 1.04, 1.18, .97][zone]
@@ -186,7 +192,7 @@ func impact(hit, defender, broken):
 			emit(resonator, point, tone, ring * (.9 + .1 * intact), 2)
 	# Keep mechanical actuation in windup and discharge at contact. A
 	# guarded Arc Flash or Pile Driver still transfers power to the guard.
-	if hit[7] >= 0 and (!blocked or hit[7] in [1, 2]):
+	if hit[7] >= 0 and (!blocked or hit[7] in [1, 2, Spec.FLARE_FX]):
 		var level = -14. + 4. * force - (4. if blocked else 0.)
 		emit("release" + str(hit[7]), point, level, pitch, 2)
 	if broken:
