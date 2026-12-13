@@ -71,6 +71,38 @@ func test():
 	game.ar.illumination.reduced = true
 	game.paused = true
 	await snap("pause")
+	assert(game.hud.regions.has("match_shadow"))
+	game.cam.set_frustum(.10, Vector2(.005,-.004), .1, 120.)
+	game.cam.look_at_from_position(Vector3(.5, 5., 8.), Vector3.ZERO)
+	game.action("match_shadow")
+	await snap("guide")
+	var base = Vector3(-1,0,0)
+	var end = Vector3(1,0,1)
+	for point in [base, end]:
+		var click = InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = point == base
+		click.position = game.cam.unproject_position(point)
+		game.hud._input(click)
+	assert(game.ar.tip.distance_to(end) < .001 and game.ar.stroke.distance_to(base) < .001)
+	var light = game.ar.illumination
+	var saved = light.override_light
+	assert(saved.is_equal_approx(Vector3(-2,2.4,-1).normalized()))
+	for i in 60:
+		light.align_light(1./60.)
+	assert(light.slope.distance_to((end-base)/2.4) < .001)
+	await snap("matched")
+	game.action("apply_light")
+	assert(!game.ar.matching and game.paused)
+	game.action("match_shadow")
+	game.ar.match_shadow(game.cam, game.cam.unproject_position(end), true)
+	game.ar.match_shadow(game.cam, game.cam.unproject_position(base), false)
+	assert(light.override_light.x > 0.)
+	game.back()
+	assert(light.override_light == saved and game.paused)
+	game.action("match_shadow")
+	game.action("auto_light")
+	assert(light.override_light == Vector3.ZERO and !game.ar.matching)
 	game.action("home")
 	game.action("preset/1")
 	game.action("smoothing/0")

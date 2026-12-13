@@ -450,6 +450,10 @@ func back():
 	if choosing:
 		choosing = ""
 		return
+	if ar and ar.matching:
+		ar.illumination.override_light = ar.previous_light
+		ar.matching = false
+		return
 	if ar and !ar.started:
 		go(view_origin)
 		return
@@ -616,6 +620,17 @@ func action(id):
 				if choosing == "cup":
 					round_no = runs[cup]
 				start(choosing, id == "augmented")
+		"match_shadow":
+			if paused and ar and ar.illumination.mode != LightMode.SOFT:
+				ar.previous_light = ar.illumination.override_light
+				ar.stroke = Vector3.INF
+				ar.tip = Vector3.INF
+				ar.matching = true
+		"auto_light", "apply_light":
+			if ar and ar.matching:
+				if id == "auto_light":
+					ar.illumination.override_light = Vector3.ZERO
+				ar.matching = false
 		"arena":
 			if ar:
 				switch_to_arena()

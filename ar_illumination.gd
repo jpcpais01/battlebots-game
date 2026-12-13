@@ -1,7 +1,8 @@
 extends RefCounted
 # In fight coordinates, just like the animation, ground batch and replay.
 const STUDIO = Vector3(-.396, .867, .301)
-const WHITE = Projection(Vector4.ONE, Vector4.ONE, Vector4.ONE, Vector4.ONE)
+const SIDE = 48
+const N = SIDE * SIDE
 var direction = Vector3.UP
 var direct = Vector3.ONE
 var ambient = Vector3.ONE
@@ -10,11 +11,18 @@ var weight = 0.
 var strength = 0.
 var correction = Vector3.ONE
 var stale = 0.
-const FIELDS = [&"room_field", &"room_east", &"room_south", &"room_corner"]
-# Four 4x4 blocks keep all 64 samples in global uniforms, without an
-# uploaded texture or an extra camera image on the GPU.
-var field = [WHITE, WHITE, WHITE, WHITE]
-var target = [WHITE, WHITE, WHITE, WHITE]
+# One 4.5 KiB pair of visibility maps. Interpolate on the GPU between
+# camera observations. Coordinates stay attached to the floor, even in replay.
+var field: ImageTexture
+var pixels = PackedByteArray()
+var phase = 1.
+var age = 10.
+var fade = 0.
+var band = Vector2.ZERO
+var contrast = 0.
+var local_sun = 0.
+var slope = Vector3.ZERO
+var override_light = Vector3.ZERO
 var source = Vector3.UP
 var confidence = 0.
 var key_power = 0.
@@ -26,7 +34,6 @@ var reduced = false
 enum Mode { FULL, SOFT, ADAPTIVE }
 var mode = Mode.FULL
 var probe_cooldown = 0.
-var field_active = false
 var stable_time = 0.
 
 
@@ -37,6 +44,8 @@ func directional():
 func status():
 	if mode == Mode.SOFT:
 		return "Soft contacts"
+	if override_light != Vector3.ZERO:
+		return "Matched  /  simplified shadows" if reduced else "Matched shadow"
 	var shadows = "Soft contacts"
 	if directional():
 		shadows = "Simplified shadows" if reduced else "Directional shadows"
@@ -50,8 +59,9 @@ func status():
 func clear():
 	RenderingServer.global_shader_parameter_set(&"room_light", Vector3.ONE)
 	RenderingServer.global_shader_parameter_set(&"room_key", Vector4(STUDIO.x, STUDIO.y, STUDIO.z, 0.))
-	for name in FIELDS:
-		RenderingServer.global_shader_parameter_set(name, WHITE)
+	RenderingServer.global_shader_parameter_set(&"room_beam", Vector4.ZERO)
+	RenderingServer.global_shader_parameter_set(&"room_contrast", 0.)
+	RenderingServer.global_shader_parameter_set(&"room_map", null)
 
 
 func rgb(data, i):
@@ -99,68 +109,87 @@ func measure(data, rotation, dt):
 		gradient[i] = gradient[i].lerp((slopes[i] / fill).clampf(-.78, .78) * brightness, blend)
 
 
-func observe_floor(values):
-	if values.size() != 64:
+func observe_floor(values: PackedFloat32Array):
+	if values.size() != N + 3 or values[N] < 0.:
 		return
-	var reference = []
-	for v in values:
-		if v >= 0.:
-			reference.append(v)
-	if reference.size() < 8:
-		return
-	field_active = true
-	reference.sort()
-	# Reject isolated dark flecks and bright reflections. Contiguous
-	# shade survives, including narrow stripes along a window frame.
-	var lit = reference[reference.size() * 3 / 4]
-	for i in 64:
-		var v = values[i]
-		if v < 0.:
-			continue
-		var x = i % 8
-		var z = i / 8
-		var neighbors = 0
-		var support = 0.
-		for j in [i - 8, i + 8, i - 1, i + 1]:
-			if j < 0 or j >= 64 or abs(j % 8 - x) > 1 or values[j] < 0.:
-				continue
-			neighbors += 1
-			support += smoothstep(.08, .38, (lit - values[j]) / (.13 + lit))
-		var contrast = (lit - v) / (.13 + lit)
-		var coherent = smoothstep(.09, .54, support / maxf(1., neighbors))
-		var shade = smoothstep(.09, .65, contrast) * coherent
-		target[x / 4 + 2 * (z / 4)][x % 4][z % 4] = 1. - .76 * shade
+	if pixels.is_empty():
+		pixels.resize(2 * N)
+		pixels.fill(255)
+	for i: int in N:
+		var old: float = lerpf(255., lerpf(pixels[2*i], pixels[2*i+1], phase), fade)
+		pixels[2*i] = roundi(old)
+		# Hold unobserved cells briefly while circling the anchor.
+		var next: float = lerpf(old, 255., .15) if values[i] < 0. else values[i] * 255.
+		pixels[2*i+1] = roundi(lerpf(old, next, .84))
+	var image = Image.create_from_data(SIDE, SIDE, false, Image.FORMAT_RG8, pixels)
+	if !field:
+		field = ImageTexture.create_from_image(image)
+		RenderingServer.global_shader_parameter_set(&"room_map", field)
+	else:
+		field.update(image)
+	phase = 0.
+	age = 0.
+	contrast = values[N]
+	band = Vector2(values[N+1], values[N+2])
 
 
 func cell(x, z):
-	return field[x / 4 + 2 * (z / 4)][x % 4][z % 4]
+	var i = (z * SIDE + x)*2
+	return lerpf(pixels[i], pixels[i+1], phase) / 255.
 
 
 func at(p):
-	var u = clampf(p.x + 3.5, 0., 7.)
-	var v = clampf(p.z + 3.5, 0., 7.)
-	var x = mini(6, int(u))
-	var z = mini(6, int(v))
-	return lerpf(lerpf(cell(x,z), cell(x+1,z), u-x),
+	if !field:
+		return 1.
+	var u = p.x * 4. + 23.5
+	var v = p.z * 4. + 23.5
+	var edge = 1. - smoothstep(21., 23.5, maxf(absf(u-23.5), absf(v-23.5)))
+	if edge <= 0.:
+		return 1.
+	var x = mini(SIDE-2, int(u))
+	var z = mini(SIDE-2, int(v))
+	var level = lerpf(lerpf(cell(x,z), cell(x+1,z), u-x),
 		lerpf(cell(x,z+1), cell(x+1,z+1), u-x), v-z)
+	return lerpf(1., level, fade * edge)
 
 
 func sample_ground(cam, bridge):
 	if cam.position.y < .1:
 		return
-	coords.resize(128)
-	var pixels = cam.get_viewport().get_visible_rect().size
-	for i in 64:
-		var p = Vector3(i % 8 - 3.5, 0., i / 8 - 3.5)
-		var uv = Vector2(-1, -1) if cam.is_position_behind(p) else cam.unproject_position(p) / pixels
-		coords[2*i] = uv.x * 2. - 1.
-		coords[2*i+1] = 1. - uv.y * 2.
-	# Only time the camera read. Projection and decoding run in the game thread.
+	# Clip-space X,Y,W for (x,0,z,1). Project all cells in one Android call.
+	var vp = cam.get_camera_projection() * Projection(cam.global_transform.affine_inverse())
+	coords = PackedFloat32Array([vp.x.x,vp.x.y,vp.x.w, vp.z.x,vp.z.y,vp.z.w, vp.w.x,vp.w.y,vp.w.w])
 	var start = Time.get_ticks_usec() if mode == Mode.ADAPTIVE else 0
 	var samples = bridge.floorLight(coords)
 	if mode == Mode.ADAPTIVE and Time.get_ticks_usec() - start > 5000:
 		probe_cooldown = 2.
 	observe_floor(samples)
+
+
+func align_light(dt):
+	# A strip has no sign, and may be a painted line. Only steer a plausible
+	# HDR bearing toward it. Keep the measured elevation and fade out old maps.
+	phase = minf(1., phase + dt * 6.)
+	age += dt
+	var fresh = (1. - smoothstep(.5, 1.6, age)) if field else 0.
+	fade = lerpf(fade, fresh, 1. - exp(-dt * 7.))
+	var axis = Vector2(source.x, source.z)
+	var along = band.normalized()
+	var alignment = axis.normalized().dot(along)
+	var trust = band.length() * smoothstep(.52,.92,absf(alignment)) * smoothstep(.05,.35,axis.length())
+	var target = axis.normalized().lerp(along * signf(alignment), trust * fade * .93).normalized() * axis.length()
+	var incoming = Vector3(target.x, source.y, target.y)
+	var goal = Vector3.UP.lerp(incoming, weight).normalized()
+	if override_light != Vector3.ZERO:
+		goal = override_light
+	direction = direction.lerp(goal, 1. - exp(-dt * 13.)).normalized()
+	slope = -Vector3(direction.x, 0., direction.z) / maxf(.36, direction.y)
+	if weight == 0. and override_light == Vector3.ZERO:
+		slope = Vector3.ZERO
+	local_sun = lerpf(local_sun, contrast * fade, 1. - exp(-dt * 7.))
+	var beam = Vector4(slope.x, slope.z, phase, fade)
+	RenderingServer.global_shader_parameter_set(&"room_contrast", local_sun)
+	RenderingServer.global_shader_parameter_set(&"room_beam", beam)
 
 
 func update(cam, data, rotation, dt, bridge):
@@ -186,8 +215,11 @@ func update(cam, data, rotation, dt, bridge):
 	# AR stays a separate lighting environment even before the first
 	# estimate, on Eco, and if the camera can only report a color tint.
 	correction = correction.lerp(tint, 1. - exp(-dt * 3.))
-	direction = Vector3.UP.lerp(source, weight).normalized()
+	align_light(dt)
 	key_power = strength * weight * (.35 + .65 * confidence)
+	key_power += local_sun * smoothstep(.08, .35, key_power) * (1. - key_power) * .54
+	if override_light != Vector3.ZERO:
+		key_power = maxf(key_power, .63)
 	penumbra = lerpf(.20, .018, smoothstep(.07, .7, key_power))
 	RenderingServer.global_shader_parameter_set(&"room_light", correction)
 	RenderingServer.global_shader_parameter_set(&"room_key", Vector4(direction.x, direction.y, direction.z, 1.))
@@ -205,16 +237,3 @@ func update(cam, data, rotation, dt, bridge):
 		# Carry fractional frames so the sample rate stays fixed at 30 and 60 Hz.
 		countdown = interval + maxf(-dt, countdown)
 		sample_ground(cam, bridge)
-	if !field_active:
-		return
-	var rise = 1. - exp(-dt * 5.)
-	var fade = 1. - exp(-dt * (.24 if !reduced else 1.6))
-	for i in 4:
-		var block = field[i]
-		var goal = target[i]
-		for x in 4:
-			block[x] = block[x].lerp(goal[x], rise)
-			goal[x] = goal[x].lerp(Vector4.ONE, fade)
-		target[i] = goal
-		field[i] = block
-		RenderingServer.global_shader_parameter_set(FIELDS[i], block)

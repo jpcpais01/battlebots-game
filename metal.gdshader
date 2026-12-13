@@ -20,6 +20,7 @@ global uniform bool economy;
 global uniform vec3 room_light;
 global uniform vec4 room_key;
 global uniform mat4 room_fill;
+global uniform float room_contrast;
 #include "res://ar_field.gdshaderinc"
 global uniform mat4 fighter_a;
 global uniform mat4 fighter_b;
@@ -27,7 +28,6 @@ global uniform vec3 enamel_a;
 global uniform vec3 enamel_b;
 varying vec4 nearby;
 varying float visibility;
-varying float sunlit;
 const vec3 KEY=vec3(-.396,.867,.301);
 
 // Project the head, torso and gloves along the same key as the deck
@@ -59,14 +59,7 @@ void vertex(){
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 	wn=MODEL_NORMAL_MATRIX*NORMAL;
 	vec3 source=KEY;
-	sunlit=1.;
-	if(room_key.w>0.){
-		source=normalize(mix(KEY,room_key.xyz,room_key.w));
-		if(!economy){
-			vec2 foot=wp.xz-source.xz*(wp.y/max(.36,source.y));
-			sunlit=ground_light(foot);
-		}
-	}
+	if(room_key.w>0.) source=room_key.xyz;
 	visibility=1.;
 	if(fighter_a[0].w>0.) visibility-=.91*shade(wp,fighter_a,source);
 	if(fighter_b[0].w>0.) visibility=min(visibility,1.-.91*shade(wp,fighter_b,source));
@@ -217,6 +210,12 @@ void fragment(){
 	rough=clamp(rough-.91*gloss+grain*1.28-finish.a*.94+.73*recess-1.09*lip,.65,5.);
 	vec3 spec=environment(r,rough);
 	float ar=room_key.w;
+	// Follow the same light ray from each visible fragment to the measured
+	// floor. Long shin panels and armor plates can cross a sharp sun boundary.
+	float sunlit=1.;
+	if(ar>0. && room_beam.w>.001){
+		sunlit=ground_light(wp.xz+room_beam.xy*max(0.,wp.y));
+	}
 	vec3 source=mix(KEY,room_key.xyz,ar);
 	float key=max(0.,dot(n,source))*visibility*sunlit;
 	float soft=max(0.,dot(n,vec3(.75,.16,.64)));
@@ -312,6 +311,17 @@ void fragment(){
 		// Iridescent enamel catches a restrained secondary edge in motion.
 		vec3 pearl_tint=mix(pigment.brg,pigment,smoothstep(.72,.98,gloss));
 		c+=(pearl_tint*pearl_tint)*gloss*(.024+grazing*.15)*sunlit;
+	}
+	if(ar>0. && room_beam.w>.001){
+		// Bring out the sunlit clearcoat even on dark metal. Keep optical
+		// emitters and the later impact flash independent of room shade.
+		// Reflected floor light remains visible when the camera reports
+		// only ambient tint. It cannot provide a reliable shadow bearing.
+		float bounce=room_contrast*sunlit*(.032+.046*max(0.,-n.y)+.018*grazing);
+		c+=bounce*(.43+.75*pigment)*vec3(1.,.945,.862);
+		float sun=room_fill[0].w * visibility * sunlit;
+		vec3 hue=vec3(room_fill[1].w,room_fill[2].w,room_fill[3].w);
+		c+=sun*room_contrast*hue*(.025+.15*max(0.,dot(n,source)))*(.62+pigment*.46);
 	}
 	c=sqrt(max(c,vec3(0.)));
 	c*=.53+.47*smoothstep(-.04,.42,wp.y);

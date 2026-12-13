@@ -213,8 +213,7 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 	var projected = false
 	var active = 0
 	if room:
-		var ray = room.direction
-		slope = -Vector3(ray.x, 0., ray.z) / maxf(.36, ray.y)
+		slope = room.slope
 		density = .62 * room.key_power
 		spread = room.penumbra
 		projected = !room.reduced and room.directional()

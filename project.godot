@@ -31,21 +31,17 @@ room_fill={
 "type": "mat4",
 "value": Projection(1, 1, 1, 0.5, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1)
 }
-room_field={
-"type": "mat4",
-"value": Projection(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+room_beam={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
 }
-room_east={
-"type": "mat4",
-"value": Projection(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+room_contrast={
+"type": "float",
+"value": 0.0
 }
-room_south={
-"type": "mat4",
-"value": Projection(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
-}
-room_corner={
-"type": "mat4",
-"value": Projection(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+room_map={
+"type": "sampler2D",
+"value": ""
 }
 room_light={
 "type": "vec3",

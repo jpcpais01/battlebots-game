@@ -1,5 +1,13 @@
 # Playtest record
 
+## 0.20.0 — Sun and shade
+
+- Reproduced a diagonal bright strip occupying under 20% of a simulated floor. The old 75th-percentile reference could classify the shaded floor as fully lit. Compared 0.19.0 with 0.20.0 in the same camera pose using the same two kits. The new comparison used the Android light solver on the synthetic grid. The new cast follows the strip and fades along its boundary.
+- The AR bridge projects a 48 × 48 grid into the current camera image. It filters small outliers and estimates contrast and an unsigned bearing for long narrow bright regions with shade on both sides. A matching HDR direction provides the sign. Armor and projected shadows sample the same 4.5 KiB RG8 map, with interpolation between measurements. The camera image is released before the map is filtered. Full keeps the five-per-second sampling target. Soft skips the map. Only Adaptive throttles optional reads under load.
+- Match Shadow on the AR pause screen unprojects a drag to the floor and anchors the result for this fight. Verified offset frustum, direction, length, Apply, cancel and Auto using simulated touch input at 1280 × 720. Rechecked graphics persistence and AR retries.
+- Godot 4.7.2, Mesa llvmpipe and disposable profiles. AR light passed at 1280 × 720, including orbit, dropout, a simulated slow read, the diagonal strip and fade after losing the floor. In the split-light render the sampled torso in shade measured 0.63 times its original luminance, the lit torso 1.53 times. Arena contacts, reflections, armor loss and Eco passed at 960 × 540. Patch notes passed for 52 releases at 960 × 432. AR view passed headless through lock, FAR, tracking loss, replay and evacuation.
+- Android Java tests passed for a rotated image, strip, single boundary, isolated glare, missing samples, HDR anchor rotation and surface search. Verified ARM64 code 52, package ID, AR bridge, 16 KB alignment and v2/v3 signature with the same signing certificate as 0.19.0. No physical phone test. Floor patterns, uneven surfaces or occluders can still confuse the estimate.
+
 ## 0.19.0 — Explicit graphics settings
 
 - Audited changes driven by performance. The old Resolution switch controlled the entire visual preset. The game did not vary resolution with FPS. In AR, slow frames could silently simplify shadows, reduce sample frequency or pause sampling. Android could also retire floor reads after three slow acquisitions.

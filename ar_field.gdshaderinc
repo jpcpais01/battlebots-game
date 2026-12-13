@@ -1,18 +1,11 @@
-// Floor probes in anchor space, ordered by x then z. Interpolate through
-// the central seams too. No fragment texture reads or camera-space drift.
-global uniform mat4 room_field;
-global uniform mat4 room_east;
-global uniform mat4 room_south;
-global uniform mat4 room_corner;
-
-vec4 probe_weights(float p) {
-	return max(vec4(0.), 1. - abs(p - vec4(0., 1., 2., 3.)));
-}
+// Floor coordinates in the fight's anchor space. The two channels hold
+// consecutive observations, so the shadow receiver and armor fade together.
+global uniform sampler2D room_map : filter_linear, repeat_disable;
+global uniform vec4 room_beam;
 
 float ground_light(vec2 point) {
-	vec2 p = clamp(point + 3.5, vec2(0.), vec2(7.));
-	vec4 west = probe_weights(p.x);
-	vec4 east = probe_weights(p.x - 4.);
-	return dot(probe_weights(p.y), room_field * west + room_east * east)
-		+ dot(probe_weights(p.y - 4.), room_south * west + room_corner * east);
+	vec2 uv = point / 12. + .5;
+	vec2 pair = texture(room_map, uv).rg;
+	float edge = 1. - smoothstep(5.25, 5.875, max(abs(point.x), abs(point.y)));
+	return mix(1., mix(pair.r, pair.g, room_beam.z), room_beam.w * edge);
 }

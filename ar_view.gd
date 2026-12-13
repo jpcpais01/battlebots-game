@@ -23,6 +23,10 @@ var bridge
 var external: ExternalTexture
 var screen: MeshInstance3D
 var illumination = preload("res://ar_illumination.gd").new()
+var matching = false
+var previous_light = Vector3.ZERO
+var stroke = Vector3.INF
+var tip = Vector3.INF
 var waiting = 0.
 var scanning = 0.
 var top_left = Vector2.INF
@@ -105,6 +109,29 @@ func guidance():
 	if state == State.SCAN and diameter_cm() >= 300:
 		return "Scan nearby ground. Move slowly side to side."
 	return MESSAGE.get(state, "Finding a surface…")
+
+
+# Unproject against the tracked floor, including the phone's off-axis
+# frustum. Keeping the first point in world space allows hand movement.
+func floor_point(cam, at):
+	var ndc = at / cam.get_viewport().get_visible_rect().size * 2. - Vector2.ONE
+	var ray = cam.get_camera_projection().inverse() * Vector4(ndc.x, -ndc.y, 0., 1.)
+	var axis = cam.global_basis * Vector3(ray.x,ray.y,ray.z).normalized()
+	if axis.y >= -.015 or cam.global_position.y <= 0.:
+		return Vector3.INF
+	return cam.global_position - axis * (cam.global_position.y / axis.y)
+
+
+func match_shadow(cam, at, begin):
+	var p = floor_point(cam, at)
+	if begin:
+		stroke = p
+		tip = Vector3.INF
+	elif stroke.is_finite() and p.is_finite():
+		var length = (p - stroke).limit_length(6.)
+		if length.length_squared() > .015:
+			tip = stroke + length
+			illumination.override_light = (Vector3.UP * 2.4 - length).normalized()
 
 
 func open(mode = illumination.Mode.FULL):

@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.20.0", "Sun and shade", "In Full or Adaptive AR lighting, strips of sunlight can cross individual armor plates. Cast shadows follow the same light and fade in the shade. If the direction looks wrong, pause and tap Match Shadow. Drag along a real shadow, then tap Apply. Auto restores the camera estimate."],
 	["0.19.0", "Graphics controls", "Open Settings → Graphics to choose resolution, scene detail, edge smoothing and AR lighting separately. Full and Eco stay fixed. Only Adaptive AR lighting can simplify shadows and reduce floor sampling under load. Pause a fight to see the active settings."],
 	["0.18.0", "Light and scale", "In AR, choose Mini, Table or Floor and adjust Bot Height before placing the fight. Try anything from 8 cm to 8 m. Full graphics uses the light around you to cast shadows and shade the armor. Eco keeps soft shadows at the feet."],
 	["0.17.0", "Finishers", "Pick one of six finishers at the top of the Garage. Below 30% enemy HP, a clean hit can open a finishing sequence. Hard shots to the head and core have the best odds. Watch Redline unleash six quick punches and a launch uppercut. If the last strike misses, the fight goes on."],

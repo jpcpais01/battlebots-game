@@ -103,6 +103,8 @@ func _input(e):
 			queue_redraw()
 		hover = target
 		if e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			if pressed == "trace_light" and game.ar and game.ar.matching:
+				game.ar.match_shadow(game.cam, e.position, false)
 			if drag_at.distance_to(e.position) > 10.:
 				dragged = true
 			if (dragged and !notes and pressed == "" and (game.garage.visible or game.page == "skins")
@@ -113,11 +115,15 @@ func _input(e):
 		queue_redraw()
 		if e.pressed:
 			pressed = under(e.position)
+			if pressed == "trace_light" and game.ar and game.ar.matching:
+				game.ar.match_shadow(game.cam, e.position, true)
 			hover = pressed
 			drag_at = e.position
 			dragged = false
 		else:
-			if pressed != "" and pressed == under(e.position) and !dragged:
+			if pressed == "trace_light" and game.ar and game.ar.matching:
+				game.ar.match_shadow(game.cam, e.position, false)
+			elif pressed != "" and pressed == under(e.position) and !dragged:
 				game.action(pressed)
 			pressed = ""
 			if OS.has_feature("mobile"):

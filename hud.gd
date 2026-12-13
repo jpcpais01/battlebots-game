@@ -758,8 +758,31 @@ func damage_report(i, cy):
 					rect(left, y + 15, half * ratio, 4, color)
 
 
+func shadow_guide(ar):
+	region("trace_light", 0, 0, w, h)
+	surface(mid-407, hud_top+3, 814, 86, Color("122537ee"), Color("081422e8"))
+	title("Drag from the base of a real object to its shadow tip", mid, hud_top+30, 21, WHITE, 1, 770)
+	txt("Match the direction. Drag farther for longer shadows.", mid, hud_top+62, 18, DIM, 1)
+	if ar.tip.is_finite() and !game.cam.is_position_behind(ar.stroke) and !game.cam.is_position_behind(ar.tip):
+		var a = game.cam.unproject_position(ar.stroke)
+		var b = game.cam.unproject_position(ar.tip)
+		var d = a.direction_to(b)
+		draw_line(a,b,INK,7.,true)
+		draw_line(a,b,SKY,3.,true)
+		draw_circle(a,7.,SKY)
+		for j in [-1,1]:
+			draw_line(b,b-d.rotated(.5*j)*18.,SKY,4.,true)
+	var y = h - hud_bottom - 88
+	button("back","Cancel",mid-336,y,200,64)
+	button("auto_light","Auto",mid-112,y,224,64,false,"",ar.illumination.override_light == Vector3.ZERO)
+	button("apply_light","Apply",mid+136,y,200,64,true)
+
+
 func pause_screen():
 	regions.clear()
+	if game.ar and game.ar.matching:
+		shadow_guide(game.ar)
+		return
 	rect(0, 0, w, h, Color("030a15db"))
 	var cy = h * .5
 	title("PAUSED", mid, cy - 241, 46, WHITE, 1, 540, .88, true)
@@ -771,8 +794,11 @@ func pause_screen():
 		title("AR " + AR_LIGHTS[light.mode] + "  /  " + light.status(), mid, cy - 160, 17, SKY, 1, 475)
 	for i in 2:
 		damage_report(i, cy)
-	overline("COACHING", mid - 77, cy - 119)
-	txt("Calls guide your bot for 5 seconds.", mid, cy - 76, 18, WHITE, 1)
+	if game.ar and game.ar.illumination.mode != game.LightMode.SOFT:
+		button("match_shadow", "MATCH SHADOW", mid - 150, cy - 122, 300, 64, false, "quality")
+	else:
+		overline("COACHING", mid - 77, cy - 119)
+		txt("Calls guide your bot for 5 seconds.", mid, cy - 76, 18, WHITE, 1)
 	button("back", "RESUME", mid - 150, cy - 32, 300, 68, true, "play")
 	button("home", "LEAVE FIGHT", mid - 150, cy + 52, 300, 65)
 	if game.ar:

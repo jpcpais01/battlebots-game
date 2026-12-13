@@ -11,6 +11,7 @@ var data = PackedFloat32Array()
 var calls = 0
 var slow_read = false
 var shade = false
+var beam = false
 var display = false
 var path = OS.get_environment("AR_SHOTS")
 
@@ -20,13 +21,26 @@ func _initialize():
 
 
 func floorLight(ndc):
-	assert(ndc.size() == 128)
+	assert(ndc.size() == 9)
+	var marker = Vector3(.3, 0., -.2)
+	var screen = cam.unproject_position(marker) / cam.get_viewport().get_visible_rect().size
+	var clip = Vector3.ZERO
+	for j in 3:
+		clip[j] = ndc[j] * marker.x + ndc[j+3] * marker.z + ndc[j+6]
+	assert((Vector2(clip.x, -clip.y) * .5 / clip.z + Vector2(.5,.5)).distance_to(screen) < .001)
 	calls += 1
 	if slow_read:
 		OS.delay_msec(7)
 	var field = PackedFloat32Array()
-	for i in 64:
-		field.append(.15 if shade and i % 8 < 4 else .82)
+	if beam:
+		for i in Light.N:
+			var d = (i%48-23.5)*.215+(i/48-23.5)*.1275+.38
+			field.append(1. if absf(d) < .78 else .04)
+		field.append_array(PackedFloat32Array([1.,.51,-.86]))
+		return field
+	for i in Light.N:
+		field.append(.04 if shade and i % Light.SIDE < 27 else 1.)
+	field.append_array(PackedFloat32Array([1. if shade else 0.,0.,0.]))
 	return field
 
 
@@ -186,6 +200,26 @@ func run():
 		frame(1./60.)
 	assert(room.key_power < .16 and deck.spread > .16 and deck.slope.x < 0.)
 	await capture("diffuse")
+	# Isolate the strip test from the intentional slow-read Adaptive cooldown.
+	room = Light.new()
+	beam = true
+	data[32] = .17
+	data[33] = .81
+	data[34] = -.56
+	for j in range(35,38):
+		data[j] = 1.4
+	for i in 150:
+		frame(1./60.)
+	assert(deck.slope.normalized().dot(Vector3(-.51,0,.86)) > .99)
+	assert(room.at(Vector3(-.8,0,0)) > .95 and room.at(Vector3(1.,0,0)) < .1)
+	# A tilted plate spans both sides of the measured strip at the same height.
+	assert(room.at(Vector3(-.8,1,0) + deck.slope) > .95)
+	assert(room.at(Vector3(1,1,0) + deck.slope) < .1)
+	await capture("strip")
+	for i in 150:
+		room.update(cam, data, Basis.IDENTITY, 1./60., null)
+	assert(room.at(Vector3(1.,0,0)) > .99)
+	room.clear()
 	room = Light.new()
 	room.mode = Light.Mode.SOFT
 	before = calls
