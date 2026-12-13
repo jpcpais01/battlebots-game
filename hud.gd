@@ -856,12 +856,14 @@ func clock_plate(top):
 	elif sim.result >= 0:
 		info = sim.cause
 		tint = GOLD
-	elif b.banner > 0 and b.caption == "KNOCKDOWN":
+	elif b.banner > 0 and b.caption == "KNOCKDOWN" and !sim.count:
 		info = b.caption
 		tint = GOLD
 		opacity = smoothstep(0., .16, b.banner)
 	else:
-		if b.special_clock > 0:
+		if sim.count:
+			info = ""
+		elif b.special_clock > 0:
 			info = b.special
 			opacity = smoothstep(0., .16, b.special_clock)
 			tint = b.accent
@@ -882,6 +884,44 @@ func clock_plate(top):
 		if b.slow >= 0:
 			var progress = clampf(b.slow / maxi(1, b.highlight.size()), 0., 1.)
 			rect(mid - dx*.5 + 5, top + 74, (dx - 10) * progress, 2, ORANGE)
+
+
+# The referee takes the coaching strip so the numeral remains legible
+# against both the arena floor and a bright real-world camera feed.
+func count_plate(y, count):
+	var beat = count.number
+	var age = maxf(0., count.elapsed - beat)
+	var danger = smoothstep(5., 9., float(beat))
+	var pulse = 1. - smoothstep(.02, .38, age) if beat else 0.
+	var tint = GOLD.lerp(Color("ff6846"), danger)
+	var label = "REF COUNT" if beat else "KNOCKDOWN"
+	if beat == count.LIMIT:
+		label = "KNOCKOUT"
+	elif count.rising:
+		label = "RISING"
+		tint = SKY
+	var left = mid - 143
+	var center = y - 16
+	var dial = Vector2(left + 44, center)
+	var corner = fighter_color(count.target)
+	fight_panel(left, center - 43, 286, 86, Color("122639f7"), Color("040b15f5"), 12.)
+	rect(left, center - 27, 3, 54, corner)
+	draw_circle(dial, 31., Color("08131e"))
+	draw_arc(dial, 31., 0., TAU, 48, Color("304356"), 3., true)
+	var phase = clampf(age, .0, 1.)
+	if count.rising:
+		phase = game.bout.sim.fighters[count.target].fall.rise_time
+	elif beat == count.LIMIT:
+		phase = 1.
+	draw_arc(dial, 31., -PI * .5, TAU * phase - PI * .5, 48, tint, 3., true)
+	if pulse > .0:
+		draw_arc(dial, 32. + 5. * (1. - pulse), 0., TAU, 48, Color(tint, .42 * pulse), 2., true)
+	txt(str(beat) if beat else "–", dial.x, center, 35 + roundi(5 * pulse), WHITE, 1, 2, true)
+	title(fighter_name(count.target), left + 92, center - 22, 16, corner, 0, 175)
+	title(label, left + 92, center + 2, 23, tint, 0, 174)
+	for i in count.LIMIT:
+		var color = tint if i < beat else Color("344658")
+		rect(left + 92 + i * 18, center + 23, 15, 5, color)
 
 
 func coaching(y):
@@ -1014,6 +1054,8 @@ func live():
 			factory_label(b.bots[i].parts, x + 12, y)
 		fight_panel(mid - 204, y - 22, 408, 44, Color("102336df"), Color("050d19d9"))
 		txt("Tap a call to guide your bot for 5 seconds.", mid, y, 17, WHITE, 1)
+	elif b.sim.count:
+		count_plate(y, b.sim.count)
 	elif b.sim.result == -1:
 		coaching(y)
 

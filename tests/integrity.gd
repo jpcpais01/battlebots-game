@@ -39,7 +39,7 @@ func check_risk():
 	for i in 20:
 		value = Integrity.remaining(value, 12., 155.)
 	assert(value > 0. and is_equal_approx(value, Integrity.remaining(155., 240., 155.)))
-	print("Full-force KO risk, fresh plating. Chest at 80% ", torso, ", head at 35% ", head)
+	print("Full-force critical hit risk, fresh plating. Chest at 80% ", torso, ", head at 35% ", head)
 	return true
 
 
@@ -65,13 +65,31 @@ func check_contact():
 		b.balance = 1.
 		var e = strike(sim, 0, 13.)
 		assert(e[3] == 0 and b.hp > 0. and b.hp < .35 * 155.)
-		if sim.result == 0:
-			assert(sim.cause == "KNOCKOUT" and e[2] == sim.cause and e[5])
-			assert(sim.finish_move == "Cross" and sim.finish_zone == 0)
-			kos += 1
-		elif e[5]:
-			assert(e[2] == "KNOCKDOWN" and b.knocks == 1)
-			falls += 1
+		assert(sim.result == -1)
+		if e[5]:
+			assert(e[2] == "KNOCKDOWN" and b.knocks == 1 and sim.count)
+			var health = b.hp
+			var number = 0
+			var last = b.fall_span
+			for tick in 650:
+				sim.tick(DT)
+				assert(b.hp == health)
+				for event in sim.events:
+					assert(event[0] != "hit")
+					if event[0] == "count":
+						number += 1
+						assert(event[2] == number and event[1] == 1)
+						assert(absf(b.down_time - last - 1.) <= DT + .00001)
+						last = b.down_time
+				if !sim.count or sim.result >= 0:
+					break
+			if sim.result == 0:
+				assert(sim.cause == "KNOCKOUT" and number == 10 and b.down == 1.)
+				assert(sim.finish_move == "Cross" and sim.finish_zone == 0)
+				kos += 1
+			else:
+				assert(!sim.count and number in range(1, 10) and b.down == 0.)
+				falls += 1
 	print(
 		"80 identical contacts, varied seeds. KO ",
 		kos,
@@ -130,7 +148,7 @@ func check_decision():
 func sequence(stride):
 	var sim = Bout.new(PAIR, 116)
 	var result = []
-	for i in 5400:
+	for i in 6050:
 		sim.tick(DT)
 		if i % stride == 0:
 			sim.frame()

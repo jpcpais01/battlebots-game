@@ -6,6 +6,12 @@ The Android build targets ARM64 phones running Android 7.0 or later with OpenGL 
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
 
+## 0.15.0 update — Beat the count
+
+After a strike knocks a bot down, Pip starts a ten-count when the hips hit the mat. The opponent steps back. On each second from one to nine the bot has another chance to get up. Hard hits, damaged legs and repeated knockdowns make a comeback harder. A failed push can leave the bot back on the mat.
+
+Ten ends the fight by knockout. A bot that starts getting up on nine has time to finish. The round clock keeps running, and the judges wait for an active count to resolve. Throws keep their quick recovery. Replays wait for the outcome and show the original impact.
+
 ## 0.14.1 update — Off balance
 
 Knockdowns now carry the direction of a blow and the motion already in the body into the landing. A high hit can roll a bot over one shoulder. A low hit can send a boot forward while the upper body hangs back. Listen for the shell touching down separately from the weight of the hips. The replay follows the same contacts.
@@ -205,7 +211,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.14.1 package uses Android version code 45 and the same signing certificate as 0.14.0 (code 44), 0.13.3 (code 43), 0.13.2 (code 42), 0.13.1 (code 41), 0.13.0 (code 40), 0.12.1 (code 39), 0.12.0 (code 38), 0.11.1 (code 37), 0.11.0 (code 36), 0.10.0 (code 35), 0.9.0 (code 34), 0.8.1 (code 33), 0.8.0 (code 32), 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.15.0 package uses Android version code 46 and the same signing certificate as 0.14.1 (code 45), 0.14.0 (code 44), 0.13.3 (code 43), 0.13.2 (code 42), 0.13.1 (code 41), 0.13.0 (code 40), 0.12.1 (code 39), 0.12.0 (code 38), 0.11.1 (code 37), 0.11.0 (code 36), 0.10.0 (code 35), 0.9.0 (code 34), 0.8.1 (code 33), 0.8.0 (code 32), 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -286,6 +292,7 @@ The Android preset targets ARM64 with OpenGL ES 3, SDK 36 and a minimum API leve
 
 - `forge.gd`, `workshop.gd` and `chassis.gd` generate and articulate the 24 modular assemblies. `rig.gd` solves the feet, limbs, torso and head, then attaches 21 collision volumes to each bot. The rig drives both live and recorded poses.
 - `bout.gd` runs at 60 ticks per second. The AI considers the opponent, available equipment, balance, stamina, momentum and coaching. Ordinary punches can start the next preparation during recovery. The AI adjusts spacing after misses or short interceptions and covers an approach against longer arms. During the active stroke the first swept sphere contact determines which part was hit. Effective mass, normal closing speed, guard and leverage drive recoil and damage. Movement combines foot placement, impulses and constrained body positions. A clinch or throw starts on swept contact and checks each glove against the opposing shoulder before release. Throws use a mass-dependent launch and gravity.
+- `standing_count.gd` samples recovery on whole seconds from a dedicated seeded random stream. A replay, a pause or the camera update rate cannot trigger an extra roll.
 - `knockdown.gd` carries the interrupted pose into the fall and times the landing, push and return to stance. The rig pivots a supporting glove or bare wrist against the mat until the first boot takes the load. It uses the fitted arm and glove dimensions to approximate floor contact. Check these dimensions when changing the models in `workshop.gd`.
 - `metal.gdshader` shades the four factory coatings, curved armor normals, dents and impact light with a prefiltered studio reflection map. Rebuild the map with `godot --headless -s tests/bake_studio.gd` followed by an import. The side panels carry a factory finish code in vertex alpha. Their stripes use the part’s original coordinates so they stay on the panel through dents and replays.
 - `ground.gd` uses the visible poses for soft occlusion. In full quality the torso volumes approximate nearby paint reflections. Losing the chest plate removes its color from the reflection. Limb shadows, tread pressure and partial floor reflections share one batch. Update the toe pivots in `rig.gd` and the contact profiles in `ground.gd` and `ground.gdshader` together when changing a boot. `hall.gd` batches and culls audience sections and near cage panels.
@@ -336,6 +343,7 @@ XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/follow_through.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/defense.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/grappling.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/knockdown.gd
+XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/standing_count.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/combinations.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/damage.gd
 XDG_DATA_HOME=$(mktemp -d) godot --headless -s tests/lighting.gd

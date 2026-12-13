@@ -661,7 +661,7 @@ func action(id):
 				rebuild()
 			save()
 		"coach":
-			if !bout or bout.sim.fighters[0].down > .18 or bout.sim.fighters[0].rest > .1:
+			if !bout or bout.sim.count or bout.sim.fighters[0].down > .18 or bout.sim.fighters[0].rest > .1:
 				return
 			bout.sim.call_coach(["Attack", "Defend", "Head"][idx])
 			audio.play(["attack", "defend", "head"][idx], -11., 1., 0., 3)

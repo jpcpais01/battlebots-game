@@ -186,19 +186,23 @@ func advance(sim, camera_height: float):
 	var horizontal = flight.slide(Y)
 	flight += horizontal.limit_length(4.23) - horizontal
 	bank = lerpf(bank, clampf(-velocity.dot(right) * .082, -.32, .32), dt * 8.)
-	return [flight, bank, watch, flinch, checking]
+	var pulse = 0.
+	if sim.count and sim.count.number > 0:
+		var age = sim.count.elapsed - sim.count.number
+		pulse = 1. - smoothstep(.04, .42, age)
+	return [flight, bank, watch, flinch, checking, pulse]
 
 
-func animate(t, roll, gaze, hit, inspect, grin, tilt):
+func animate(t, roll, gaze, hit, inspect, grin, tilt, pulse = 0.):
 	var blink = smoothstep(.008, .085, abs(fmod(t + .51, 2.77) - 1.385))
 	visor.set_shader_parameter("expression", Vector4(blink, gaze * .021, smoothstep(.36, .86, hit), inspect))
 	visor.set_shader_parameter("smile", grin)
 	rotation.z = roll + .043 * sin(t * 4.3)
-	rotation.x = tilt + .046 * sin(t * 5.2) - hit * .25
+	rotation.x = tilt + pulse * .16 + .046 * sin(t * 5.2) - hit * .25
 	for i in 2:
 		var s = 2 * i - 1
 		var fan = fans[i]
-		var signal_down = inspect * (.5 + .5 * cos(t * 8.6))
+		var signal_down = inspect * (.16 + .84 * pulse)
 		fan.position.y = -.018 + .032 * sin(t * 6.4 + .34 * s) + grin * .088 + hit * .056 - signal_down * .119
 		fan.rotation.z = (
 			s * (.127 + .088 * sin(t * 5.) + grin * .52 + hit * .59 - signal_down * .58) - roll * .52
@@ -215,7 +219,7 @@ func patrol(a, b, fraction, t, bots):
 	var dir = toward.normalized().lerp(axis.cross(Y), .56) + axis * gaze * .18
 	rotation.y = atan2(dir.x, dir.z)
 	animate(
-		t, lerpf(a[1], b[1], fraction), gaze, lerpf(a[3], b[3], fraction), inspect, 0., .11 + inspect * .28
+		t, lerpf(a[1], b[1], fraction), gaze, lerpf(a[3], b[3], fraction), inspect, 0., .11 + inspect * .28, lerpf(a[5], b[5], fraction)
 	)
 
 

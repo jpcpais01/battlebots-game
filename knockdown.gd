@@ -49,6 +49,9 @@ var rising := false
 var base: Vector3
 var facing: float
 var rise_time := 0.
+var rise_begin := 0.
+var attempt_start := 0.
+var attempt := 0.
 var first_boot: int
 var footfall := -1
 var skid: float
@@ -300,6 +303,18 @@ func integrate(a):
 	neck = clampf(neck + H * neck_rate, -.17, .17)
 
 
+func anchor(a):
+	base = a.pos
+	facing = a.yaw
+	first_boot = 1 if a.broken[5] == 0 else 0
+
+
+func brace(a, effort: float):
+	anchor(a)
+	attempt_start = a.down_time
+	attempt = effort
+
+
 func advance(a, dt: float, recover: bool):
 	a.down_time += dt
 	var t: float = a.down_time
@@ -322,17 +337,23 @@ func advance(a, dt: float, recover: bool):
 			# Freeze the floor under the resting pose. A shove during the
 			# recovery should move the chassis relative to the contacts.
 			rising = true
-			base = a.pos
-			facing = a.yaw
-			first_boot = 1 if a.broken[5] == 0 else 0
+			anchor(a)
+			rise_begin = maxf(wake, t - dt)
 		var last := rise_time
-		rise_time = minf(1., (t - wake) / (STANDING - wake))
+		rise_time = minf(1., (t - rise_begin) / (STANDING - wake))
 		if last < Rig.FRONT_SET and rise_time >= Rig.FRONT_SET:
 			footfall = first_boot
 		elif last < Rig.REAR_SET and rise_time >= Rig.REAR_SET and a.broken[5] < 0:
 			footfall = 1 - first_boot
 		a.down = 1. - smoothstep(0., 1., rise_time)
 		a.balance = maxf(a.balance, .67)
+	elif attempt > 0.:
+		var age = t - attempt_start
+		var peak = .23 + attempt
+		rise_time = attempt * smoothstep(.03, peak, age) * (1. - smoothstep(peak, peak + .33, age))
+		a.down = 1. - smoothstep(0., 1., rise_time)
+		if age >= peak + .33:
+			attempt = 0.
 
 
 # Friction impulse per unit mass, integrated over the part of the tick

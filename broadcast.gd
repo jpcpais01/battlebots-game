@@ -30,6 +30,10 @@ var caption = ""
 var hit_pause = 0.
 var banner = 0.
 var highlight = []
+# Keep one short copy of the actual impact. A full count runs much
+# longer than the rolling replay window, and must stay live throughout.
+var counted_hit = []
+var review_on_rise := false
 var history = []
 var slow = -1.
 var replay_width = 0.
@@ -86,6 +90,21 @@ func _init(camera, audio, stage, pair, inks, match_seed, detailed := true):
 
 
 func react(event):
+	if event[0] == "count":
+		var beat = event[2]
+		cheer = maxf(cheer, .24 + beat * .065)
+		if sim.result != -1:
+			replay_delay = .94
+		return
+	if event[0] == "up":
+		cheer = 1.
+		banner = .78
+		caption = "BACK UP"
+		if review_on_rise and sim.result < 0:
+			replay_delay = .34
+		else:
+			counted_hit = []
+		return
 	if event[0] == "wind":
 		foley.wind(sim.fighters[event[1]], event)
 		if event[3] >= 0:
@@ -133,6 +152,11 @@ func react(event):
 	wear.record(bot, event, remaining, broken, sim.clock, self)
 	# A second hit can finish the bout while an earlier replay is pending.
 	# Never cut that final fall short, even on a fast combination.
+	if event[5] and sim.count:
+		counted_hit = []
+		review_on_rise = replay_cooldown <= 0.
+		replay_delay = -1.
+		return
 	var highlight_hit = event[5] or broken or (damage > 17. and zone < 3)
 	if sim.result != -1 or (highlight_hit and replay_cooldown <= 0 and replay_delay < 0):
 		replay_delay = maxf(replay_delay, a.fall_span + a.fall.settle_time if event[5] else .35)
@@ -319,6 +343,13 @@ func camera(dt):
 	var dist = diff.length()
 	var radius = maxf(6.09, 4.23 + dist * .86) + delay * .83
 	var h = HEIGHTS[style]
+	if sim.count and slow < 0. and exiting <= 0.:
+		# Ease toward the mat without losing the standing bot or pulling
+		# the camera away from a tracked AR viewpoint.
+		var focus = smoothstep(.02, 1.24, sim.count.elapsed) * sim.fighters[sim.count.target].down
+		mid = mid.lerp(bots[sim.count.target].position, .22 * focus)
+		h = lerpf(h, 1.84, focus)
+		radius -= .43 * focus
 	if slow >= 0:
 		h = lerpf(1.96, 1.57, replay_width) + replay_lift
 		radius = 5.87
@@ -533,10 +564,13 @@ func update(dt):
 			history.append(tick)
 			if history.size() > 74:
 				history.pop_front()
+			if sim.count and counted_hit.is_empty() and sim.count.elapsed >= .53 and sim.count.number == 0:
+				counted_hit = history.duplicate()
 			if replay_delay >= 0:
 				replay_delay -= 1. / 60
 				if replay_delay < 0:
-					highlight = history.duplicate()
+					highlight = history.duplicate() if counted_hit.is_empty() else counted_hit
+					counted_hit = []
 					var closest = INF
 					for sample in highlight:
 						var poses_at_tick = sample[0]

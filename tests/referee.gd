@@ -34,7 +34,8 @@ func test():
 	var replay_cheer = false
 	var escorted = false
 	var final_replay = false
-	for i in 2000:
+	# Allow a full round, the last count and replay breaks.
+	for i in 4500:
 		game._process(1. / 30.)
 		assert(ref.transform.is_finite())
 		if b.delay > 0:

@@ -1,5 +1,14 @@
 # Playtest record
 
+## 0.15.0 — Beat the count
+
+- Previously a strike either ended the bout instantly or returned the bot to its feet on a fixed timer. Pip now starts a live ten-count at hip contact. Critical impacts, chassis condition, leg damage, energy and accumulated knockdowns affect a fresh recovery roll at seconds one through nine. The count has its own seeded random stream. A throw keeps its grapple recovery.
+- Reused the planted glove and boot anchors for failed pushes and the final rise. The opponent yields space. The coaching strip becomes the count display, with a timed dial, ten marks, the affected bot and a rising indicator. Pip nods and signals each beat to a pitched chirp. The crowd responds, and the bell sounds at ten. An active count can run past the end of regulation.
+- Kept a bounded snapshot of the original hit and fall so a slow-motion replay never interrupts the count or rerolls the outcome. A rendered regression exercised recoveries on one, four and nine and a count-out, including pause, skipped replay, saved impact frames, hurt versus healthy odds, a final-bell decision and a final-bell knockout.
+- With 80 seeded repeats of the same cross to a hurt head, 46 stayed up, 25 beat the count and nine were counted out. Checked timing from floor contact, damage isolation and no follow-up strikes. Passed knockdown, grappling, integrity, referee, audio, standing count and rendered patch notes (46 entries) using disposable profiles. Extended the referee test window to allow a complete round with replays. The 200-bout simulation test was updated and syntax checked, not run in full.
+- Verified 0.15.0 (46), games.battlebots.pit, ARM64, BattleAR, 16 KiB alignment, v2/v3/v4 and certificate continuity with 0.14.1. Both audio banks matched. The count test also passed with packaged assets at 30, 60 and 120 Hz. One headless shutdown warned of four leftover ObjectDB instances. Neither the verbose rerun nor the rendered test reproduced this warning. The Android footprint and placement tests passed. No device testing.
+- Captured a nine-second, 720p AI exchange and replay with GLES software rendering at fixed playback speed. APK SHA-256 `7ebe840b36dd8f4f6d19912f97cd5487f0aa8b98544fe6f5eff79810184dd000`.
+
 ## 0.14.1 — Off balance
 
 - Compared the same guarded stance at seed 45 with a low hit, an oblique head hit and a stronger rising hit. The old solver dropped all three along the backward axis and pulled the shoulders level too early. A 12-seed bout survey also showed large sideways velocities at the start of knockdowns.

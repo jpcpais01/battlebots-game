@@ -35,6 +35,9 @@ const PUNCHES = ["Jab", "Cross", "Hook", "Uppercut"]
 const INSIDE = {"Shoulder drive": 4, "Head ram": 0, "Elbow": 5}
 const GRABS = ["Clinch", "Throw"]
 var fighters = []
+const StandingCount = preload("res://standing_count.gd")
+var count: StandingCount
+var recovery_rng = RandomNumberGenerator.new()
 var seconds = 0.
 var result = -1
 var cause = ""
@@ -59,6 +62,7 @@ var execution = RandomNumberGenerator.new()
 
 func _init(pair, game_seed):
 	rand.seed = game_seed
+	recovery_rng.seed = game_seed ^ 0x62cd913
 	outcomes.seed = game_seed ^ 0x7d6a53
 	steps.seed = game_seed ^ 0x37a6
 	execution.seed = game_seed ^ 0x7531ca
@@ -337,7 +341,7 @@ func choose(i, d):
 		var outside = (b.pos - a.pos).normalized().cross(Y).dot(a.pos)
 		if absf(outside) > .38:
 			a.orbit = -signf(outside)
-	if b.down > .1 or b.rest > 0:
+	if count or b.down > .1 or b.rest > 0:
 		option = "Circle"
 	elif (
 		!threat and !answer and gap < 2.48
@@ -601,7 +605,7 @@ func aim_at(a, b, dt = 0.):
 
 
 func sample(a, dt = 0.):
-	if a.down > 0. and !a.fall.rising:
+	if a.down > 0. and !a.fall.rising and a.fall.rise_time == 0.:
 		return a.fall.sample(a)
 	var inv = Basis(Y, -a.yaw)
 	var p = {
@@ -813,7 +817,7 @@ func motion(i, dt):
 		a.cool[j] -= dt
 	a.strain = move_toward(a.strain, 0., dt * .34)
 	if a.state == "Down":
-		a.fall.advance(a, dt, result < 0)
+		a.fall.advance(a, dt, result < 0 and (!count or count.rising))
 	var busy = a.stun > 0 or a.held or a.down > 0 or result != -1 or i == grip
 	var moving = MOVES.has(a.state)
 	if !busy:
@@ -928,6 +932,11 @@ func motion(i, dt):
 		elif a.state == "Circle":
 			walk = clampf((d - 2.21) * 2.5, -1.21, .68)
 			circle = 1.38 * a.orbit
+			if count:
+				# Yield the floor, then wait near the neutral side instead
+				# of orbiting the downed bot or starting a combination.
+				walk = clampf((d - 2.96) * 2.8, -1.56, 0.)
+				circle = a.orbit * .28 * smoothstep(.35, 1.18, 3.22 - d)
 		elif a.state == "Retreat":
 			walk = -1.52 if d < 2.41 else 0.
 			circle = .87 * a.orbit
@@ -1441,7 +1450,7 @@ func impact(i, hit, dt, clash = false):
 	var ko = Integrity.knockout(zone, b.hp, wear, force, b.strain) if clean else 0.
 	var drop = Integrity.topple(zone, b.balance, force, b.strain, b.hp) if clean else 0.
 	var roll = outcomes.randf()
-	var knockout = roll < ko
+	var critical = roll < ko
 	var knocked = a.state == "Throw" or roll < ko + (1. - ko) * drop
 	# A joint can fail independently of a fall. Preserve one working
 	# limb per pair so an injured fighter can still move or strike.
@@ -1495,6 +1504,8 @@ func impact(i, hit, dt, clash = false):
 		b.fall = Knockdown.new(b, p, knock, lift, dt)
 		b.stun = 1.746
 		transition(b, "Down", 1.77)
+		if !grab:
+			count = StandingCount.new(1 - i, b, a.state, zone, force, critical)
 		b.energy = minf(100., b.energy + 21.)
 	elif !block and !clash and (grab or damage > 12. or (force > .2 and b.strain > .57)):
 		var stagger = .135 + .095 * force + .083 * b.strain
@@ -1503,8 +1514,6 @@ func impact(i, hit, dt, clash = false):
 	var label = a.state.to_upper()
 	if block:
 		label = "BLOCK"
-	elif knockout:
-		label = "KNOCKOUT"
 	elif knocked and a.state != "Throw":
 		label = "KNOCKDOWN"
 	elif clash:
@@ -1515,18 +1524,22 @@ func impact(i, hit, dt, clash = false):
 		"hit", i, label, zone, damage, knocked, p, a.effect, impulse, a.state, hit[4], -hit[2],
 		travel, carried, left
 	])
-	if knockout:
-		finish_move = a.state
-		finish_zone = zone
-		result = i
-		cause = "KNOCKOUT"
 
 
 func tick(dt):
 	events.clear()
 	clock += dt
 	if result == -1:
-		seconds += dt
+		seconds = minf(90., seconds + dt)
+		if count:
+			var bot = fighters[count.target]
+			if count.advance(bot, dt, recovery_rng):
+				events.append(["count", count.target, count.number])
+				if count.number == StandingCount.LIMIT:
+					finish_move = count.move
+					finish_zone = count.zone
+					result = 1 - count.target
+					cause = "KNOCKOUT"
 	for i in 2:
 		motion(i, dt)
 	if grip >= 0:
@@ -1539,14 +1552,24 @@ func tick(dt):
 		a.vol = Rig.shapes(a)
 	if result != -1:
 		return
-	for i in 2:
-		if !fighters[i].follow.is_empty():
-			separate_links(fighters[i], fighters[1-i])
-	if grip >= 0:
-		resolve_grip(dt)
+	if count:
+		# Protect the entire stand-up, including the last few degrees
+		# where the usual down threshold would allow a follow-up.
+		var bot = fighters[count.target]
+		if count.rising and bot.down == 0.:
+			events.append(["up", count.target, count.number])
+			bot.rest = .26
+			count = null
 	else:
-		resolve_strikes(dt)
-	if seconds >= 90. - .000001 and result == -1:
+		for i in 2:
+			if !fighters[i].follow.is_empty():
+				separate_links(fighters[i], fighters[1-i])
+		if grip >= 0:
+			resolve_grip(dt)
+		else:
+			resolve_strikes(dt)
+	# The round clock runs during a count. The bell cannot save a bot.
+	if seconds >= 90. - .000001 and result == -1 and !count:
 		seconds = 90.
 		var margin = fighters[0].score - fighters[1].score
 		if is_zero_approx(margin):

@@ -84,6 +84,19 @@ func motion(sim):
 	mix.booth.observe(sim, mix.can_comment())
 	if !mix.enabled:
 		return
+	for event in sim.events:
+		if event[0] == "count":
+			var pos = sim.fighters[event[1]].pos
+			var beat = event[2]
+			if sim.result >= 0:
+				emit("bell", pos, -7., .83, 3)
+				mix.reaction(1.)
+			else:
+				emit("pip_ready", pos, -14., .61 + .039 * beat, 2)
+				mix.reaction(.26 + .054 * beat)
+		elif event[0] == "up":
+			emit("pip_salute", sim.fighters[event[1]].pos, -12., 1.14, 2)
+			mix.reaction(.97)
 	for i in 2:
 		var a = sim.fighters[i]
 		var mass = clampf(133. / a.mass, .82, 1.23)

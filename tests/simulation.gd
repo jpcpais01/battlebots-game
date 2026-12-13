@@ -10,7 +10,7 @@ func _init():
 	var seconds = 0.
 	var decisions = 0
 	var recoverable = 0
-	var finishes = [0, 0, 0]
+	var finishes = [0, 0, 0, 0, 0, 0]
 	var breaks = 0
 	var longest = 0.
 	var shortest = 90.
@@ -23,18 +23,19 @@ func _init():
 				sim.call_coach(["Attack", "Defend", "Head"].pick_random())
 			sim.tick(1. / 60)
 			frames += 1
-			assert(frames <= 5402)
+			assert(frames <= 6050 and (frames <= 5402 or sim.count or sim.result >= 0))
 			for event in sim.events:
 				if event[0] == "hit":
 					var label = event[2]
 					assert(event[6].is_finite() and event[8] > 0. and event[4] > 0.)
 					landed[label] = landed.get(label, 0) + 1
-					if label == "KNOCKOUT":
-						assert(sim.result == event[1] and event[5] and event[3] < 3)
-						assert(sim.finish_move == event[9] and sim.finish_zone == event[3])
-						finishes[event[3]] += 1
-					elif event[5]:
+					if event[5]:
 						recoverable += 1
+				elif event[0] == "count" and event[2] == 10:
+					assert(sim.result == 1 - event[1] and sim.cause == "KNOCKOUT")
+					assert(sim.finish_move == sim.count.move and sim.finish_zone == sim.count.zone)
+					finishes[sim.finish_zone] += 1
+					recoverable -= 1
 			if frames % 20 == 1:
 				for a in sim.frame():
 					assert(a[0].is_finite() and a[0].length() < 3.8)
@@ -65,8 +66,8 @@ func _init():
 		" broken parts ",
 		breaks
 	)
-	var kos = finishes[0] + finishes[1] + finishes[2]
+	var kos = finishes.reduce(func(x, y): return x + y, 0)
 	assert(kos + decisions == 200 and recoverable > kos)
-	print("Head, chest, core KOs ", finishes, " recoverable knockdowns ", recoverable)
+	print("Count-outs by zone ", finishes, " recoverable knockdowns ", recoverable)
 	print(landed)
 	quit()
