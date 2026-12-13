@@ -7,6 +7,18 @@ import java.util.Arrays;
 public final class RoomLightTest {
     public static void main(String[] args) {
         RoomLight room = new RoomLight();
+        room.start(true, true);
+        room.cost(1, 6_000_000);
+        assert !room.ready(500_000_001L) && room.ready(2_000_000_001L);
+        room.cost(2_000_000_001L, 7_000_000);
+        room.cost(4_000_000_001L, 6_000_000);
+        assert !room.ready(6_000_000_001L);
+        room.reset();
+        assert room.ready(1);
+        room.start(false, true);
+        assert room.ready(1);
+        room.start(false, false);
+        assert !room.ready(1);
         Pose worldToFloor = Pose.makeTranslation(4, 8, 24)
                 .compose(Pose.makeRotation(0, .70710678f, 0, .70710678f));
         float[] sh = new float[27], out = new float[50];

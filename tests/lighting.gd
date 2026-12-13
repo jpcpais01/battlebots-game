@@ -191,11 +191,15 @@ func run():
 	assert(full == 60 and full + 1 <= deck.multimesh.instance_count)
 	var right = bots[1]
 	assert(deck.glove(right, 1, 1.).w > 0.)
-	right.damage([1, 1, 1, 1, 0, 0], [-1, -1, -1, -1, 1, 0])
+	right.damage([1, 1, 1, 1, 0, 1], [-1, -1, -1, -1, 1, -1])
 	assert(deck.glove(right, 1, 1.) == Vector4.ZERO)
 	deck.redraw(cam, bots)
-	# Lost glove removes two patches, lower leg removes six.
-	assert(deck.used == full - 8)
+	assert(deck.used == full - 2)
+	# The whole leg leaves at the hip. Remove both casts, knee
+	# contact, two boot contacts and all three boot reflections.
+	right.damage([1, 1, 1, 1, 0, 0], [-1, -1, -1, -1, 1, 0])
+	deck.redraw(cam, bots)
+	assert(deck.used == full - 2 - 8)
 	right.damage([1, 1, 1, 1, 1, 1], [-1, -1, -1, -1, -1, -1])
 	deck.redraw(cam, bots)
 	assert(deck.used == full)

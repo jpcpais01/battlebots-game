@@ -82,7 +82,7 @@ public final class BattleAR extends GodotPlugin {
                     config.setLightEstimationMode(Config.LightEstimationMode.AMBIENT_INTENSITY);
                     session.configure(config);
                 }
-                room.start(hdr);
+                room.start(hdr, highQuality);
             }
             session.resume();
             running = true;

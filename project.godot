@@ -35,6 +35,18 @@ room_field={
 "type": "mat4",
 "value": Projection(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
 }
+room_east={
+"type": "mat4",
+"value": Projection(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+}
+room_south={
+"type": "mat4",
+"value": Projection(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+}
+room_corner={
+"type": "mat4",
+"value": Projection(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+}
 room_light={
 "type": "vec3",
 "value": Vector3(1, 1, 1)

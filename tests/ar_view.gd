@@ -1,6 +1,7 @@
 extends SceneTree
 # Synthetic camera transforms exercise game integration without requesting a camera.
 const Main = preload("res://main.tscn")
+const WIDTHS = [45, 90, 300]
 const AR = preload("res://ar_view.gd")
 var game
 var staged
@@ -59,7 +60,7 @@ func far_view():
 	pose[26] = 0.
 	pose[27] = 0.
 	game.action("size/3")
-	assert(AR.WIDTHS[staged.size_index] == 0)
+	assert(staged.diameter_cm() == 0)
 	sample_frame(AR.State.FAR_PREVIEW)
 	game._process(.05)
 	var cam = game.cam
@@ -190,13 +191,31 @@ func test():
 	for i in 3:
 		game.action("size/" + str(i))
 		sample_frame(AR.State.PREVIEW)
-		assert(is_equal_approx(game.cam.position.z, .38 * 900 / AR.WIDTHS[i]))
+		assert(is_equal_approx(game.cam.position.z, .38 * 900 / WIDTHS[i]))
 		var projection = game.cam.get_camera_projection()
 		assert(is_equal_approx(projection.z.x, .04) and is_equal_approx(projection.z.y, -.03))
 		game._process(.05)
 		assert(b.visible and game.lighting.visible and b.elapsed == 0.)
 	assert(needs_distance(game.cam, b.bots))
 	await snap("close")
+	# Quick picks set the reference height. Every local mode can then
+	# cover the whole range without silently switching to FAR.
+	for preset in 3:
+		game.action("size/" + str(preset))
+		assert(staged.diameter_cm() == WIDTHS[preset])
+		for step in AR.LOCAL_CM.size():
+			game.action("height/-1")
+		assert(staged.diameter_cm() == 30)
+		for height in AR.LOCAL_CM:
+			sample_frame(AR.State.ASSISTED)
+			assert(staged.size_index == preset and staged.needs_confirmation())
+			assert(absf(staged.diameter_cm() / 3.75 - height) < .15)
+			assert(is_equal_approx(game.cam.position.z, .38 * 900. / staged.diameter_cm()))
+			game.action("place")
+			game.action("height/1")
+			assert(!staged.place and !staged.ready_to_place() and staged.coverage == 0)
+		assert(staged.diameter_cm() == 3000)
+	assert(AR.length_label(125) == "1.25 M" and AR.length_label(80) == "80 CM")
 	# A partly mapped table and a small section of floor should both
 	# preview at true size, with the fight frozen until confirmation.
 	var original = pose.duplicate()
@@ -211,7 +230,7 @@ func test():
 		sample_frame(AR.State.ASSISTED)
 		game._process(.033)
 		assert(b.visible and game.lighting.visible and !staged.started and b.elapsed == 0.)
-		assert(is_equal_approx(game.cam.position.y, pose[26]*900./AR.WIDTHS[i]))
+		assert(is_equal_approx(game.cam.position.y, pose[26]*900./WIDTHS[i]))
 		assert(staged.coverage == (0x80ffffc0 if i != 2 else 0))
 		assert(!needs_distance(game.cam, b.bots))
 		await snap("assisted%d" % i)
@@ -295,6 +314,15 @@ func test():
 	game._process(.033)
 	assert(staged.needs_confirmation() and is_equal_approx(game.cam.position.z, 30.))
 	await snap("ground10")
+	game.action("height/1")
+	game.action("height/1")
+	sample_frame(AR.State.EXTENDED)
+	game._process(.033)
+	assert(staged.diameter_cm() == 469)
+	if !OS.get_environment("AR_SHOTS").is_empty():
+		await snap("custom")
+		assert(game.hud.regions.has("height/1") and game.hud.regions.has("height/-1"))
+		assert(!game.hud.regions.has("distance/1"))
 	var initial = game.cam.transform
 	game.action("place")
 	sample_frame(AR.State.LOCKED)
@@ -305,7 +333,9 @@ func test():
 	pose[25] = 2.
 	sample_frame(AR.State.LOCKED)
 	game._process(.033)
-	assert(game.cam.position.is_equal_approx(initial.origin + Vector3.RIGHT * 6.))
+	game.action("height/1")
+	assert(staged.diameter_cm() == 469 and staged.state == AR.State.LOCKED)
+	assert(game.cam.position.is_equal_approx(initial.origin + Vector3.RIGHT * (1800. / 469.)))
 	assert(game.bout.visible and !game.audio.paused)
 	game.action("arena")
 	game.action("home")

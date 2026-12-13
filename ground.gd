@@ -9,6 +9,8 @@ var slope = KEY
 var density = 1.
 var spread = .102
 var floor_light = null
+const Projector = preload("res://ar_shadow.gd")
+var projectors = []
 var used = 0
 var eye: Vector3
 var garage = false
@@ -52,6 +54,15 @@ func band(
 	a: Vector3, b: Vector3, r: float, opacity: float, inner: float = 0.,
 	color: Color = DIM, fade := 0., profile := 0.
 ):
+	if color != DIM:
+		profile = 1.
+	elif floor_light:
+		# Camera colors already contain real ambient occlusion.
+		if profile < 0.:
+			opacity *= .58
+		elif profile == 0.:
+			opacity *= .52
+		color = Color("0a0b0d")
 	if opacity < .005:
 		return
 	var offset = b - a
@@ -63,8 +74,6 @@ func band(
 	var axes = Basis(axis.cross(UP) * (r * 2.), axis * (length + r * 2.), UP)
 	multimesh.set_instance_transform(used, Transform3D(axes, center))
 	multimesh.set_instance_color(used, Color(color, opacity))
-	if color != DIM:
-		profile = 1.
 	multimesh.set_instance_custom_data(used, Color(length / (r * 2.), inner, profile, fade))
 	used += 1
 
@@ -141,7 +150,7 @@ func footprint(limb, size, maker, paint, eco):
 	var halo = 1. - smoothstep(0., .276, height)
 	var gradient = clampf((front - back) * 4.1, -.85, .85)
 	band(heel, toe, width + (.083 + height * .53) * size, .58 * halo, .055, DIM, gradient)
-	if !eco and halo > .01:
+	if !eco and !floor_light and halo > .01:
 		reflect_boot(limb, size, maker, paint, width, heel, toe, halo)
 	# Place the opaque contact over the blurred image of the shin.
 	if close > .005:
@@ -153,8 +162,6 @@ func reflect_boot(limb, size, maker, paint, width, heel, toe, halo):
 	# A smaller grazing angle reveals more of the leg in the satin deck.
 	var shallow = 1. - absf(ankle.direction_to(eye).y)
 	var gain = halo * (.54 + .45 * shallow * shallow) * (1.28 if garage else 1.)
-	if floor_light:
-		gain *= lerpf(1., .58, floor_light.weight)
 	var shin = SHELL[maker].lerp(paint, [.61, .34, .39, .46][maker])
 	var cap = TREAD[maker].lerp(paint, [.71, .08, .31, .09][maker])
 	band(mirror(ankle), mirror(limb[4].global_position), .175 * size, .38 * gain, .015, shin)
@@ -202,13 +209,15 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 	slope = KEY
 	density = 1.
 	spread = .102
-	floor_light = null
-	if room and room.weight > 0.:
-		floor_light = room
-		var ray = Vector3(-.396, .867, .301).lerp(room.direction, room.weight)
+	floor_light = room
+	var projected = false
+	var active = 0
+	if room:
+		var ray = room.direction
 		slope = -Vector3(ray.x, 0., ray.z) / maxf(.36, ray.y)
-		density = lerpf(1., .23 + room.strength * 1.18, room.weight)
-		spread = lerpf(.102, .178 - room.strength * .144, room.weight)
+		density = .62 * room.key_power
+		spread = room.penumbra
+		projected = !eco and !room.reduced and density > .015
 	garage = showroom
 	eye = cam.global_position
 	used = 0
@@ -247,10 +256,23 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 		# Keep a compact shadow under the seat until the legs lift it,
 		# even when the shoulders have already tilted upright.
 		var seated = 1. - smoothstep(.23, .7, hips.y / scale1)
-		band(hips, chest, (.76 - .36 * down) * scale1, .34 + .39 * maxf(down, seated * .78))
+		var pool = .34 + .39 * maxf(down, seated * .78)
+		if room:
+			# No permanent pool of light beneath a standing or flying bot.
+			pool *= 1. - smoothstep(.25, 1.19, hips.y / scale1)
+		band(hips, chest, (.76 - .36 * down) * scale1, pool)
 		band(chest, skull, .31 * scale1, .58 * down, .22)
-		cast(hips, chest, .31 * scale1)
-		cast(chest, skull, .228 * scale1)
+		if projected:
+			if projectors.size() == active:
+				var patch = Projector.new()
+				add_child(patch)
+				projectors.append(patch)
+			projectors[active].project(bot, hips, chest, skull, body, slope, spread, density,
+				HEEL, Rig.TOE, SOLE_WIDTH)
+			active += 1
+		else:
+			cast(hips, chest, .31 * scale1)
+			cast(chest, skull, .228 * scale1)
 		for side in 2:
 			var limb = bot.limbs[side]
 			var hip = limb[3].global_position
@@ -272,21 +294,23 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 				band(contact, contact, .188 * scale1, .73 * close * seated, .34)
 			if limb[0].visible and !eco:
 				var wrist = limb[2].global_position
-				cast(limb[0].global_position.lerp(chest, .22), elbow, .155 * scale1)
-				cast(elbow, wrist, .154 * scale1)
+				if !projected:
+					cast(limb[0].global_position.lerp(chest, .22), elbow, .155 * scale1)
+					cast(elbow, wrist, .154 * scale1)
 				if limb[2].visible:
 					var sphere = body[side + 2]
 					var hand = Vector3(sphere.x, sphere.y, sphere.z)
 					var low = 1. - smoothstep(.17, .46, hand.y / scale1)
 					var radius = [.166, .157, .194, .146, .161][bot.parts[4]]
 					band(wrist, hand, (radius + .066 * (1. - low)) * scale1, .8 * low, .43 * low)
-					if low > .01:
+					if low > .01 and !room:
 						var shell = SHELL[bot.parts[4]].lerp(color, .45)
 						band(mirror(hand), mirror(elbow), .173 * scale1, .24 * low, .09, shell)
 			if limb[3].visible:
-				cast(hip, knee, .158 * scale1)
+				if !projected:
+					cast(hip, knee, .158 * scale1)
+					cast(knee, ankle, .128 * scale1)
 				band(knee, knee, .186 * scale1, .58 * (1. - smoothstep(.13, .39, knee.y)), .31)
-				cast(knee, ankle, .128 * scale1)
 				footprint(limb, scale1, bot.parts[5], color, eco)
 	RenderingServer.global_shader_parameter_set(&"enamel_a", first_ink)
 	RenderingServer.global_shader_parameter_set(&"enamel_b", second_ink)
@@ -295,6 +319,8 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 	if referee and referee.visible:
 		var p = referee.position
 		band(p - Vector3.RIGHT * .12, p + Vector3.RIGHT * .12, .25 + p.y * .084, .16, .08)
+	for i in range(active, projectors.size()):
+		projectors[i].visible = false
 	loose_shadows(debris, eco)
 	multimesh.visible_instance_count = used
 	lamps.multimesh.visible_instance_count = count

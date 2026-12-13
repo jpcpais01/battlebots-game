@@ -566,18 +566,8 @@ func action(id):
 			if ar:
 				switch_to_arena()
 		"size", "distance", "height":
-			if ar and !ar.started:
-				if id.begins_with("size/"):
-					ar.size_index = idx
-				elif ar.size_index != AR.FAR:
-					return
-				elif id.begins_with("distance/"):
-					ar.distance_index = clampi(ar.distance_index + idx, 0, AR.DISTANCES.size() - 1)
-				else:
-					ar.height_index = clampi(ar.height_index + idx, 0, AR.HEIGHTS.size() - 1)
-				ar.place = false
-				ar.scanning = 0.
-				ar.state = AR.State.SCAN
+			if ar:
+				ar.adjust(id.get_slice("/", 0), idx)
 		"place":
 			if ar and ar.ready_to_place():
 				ar.place = true

@@ -12,22 +12,25 @@ final class RoomLight {
     private final float[] pixels = new float[128], level = new float[64];
     private long last, lastFloor;
     private Frame current;
-    private boolean hdr, skipFloor;
+    private boolean hdr, readFloor;
+    private int slowReads;
+    private long retryAt;
 
-    void start(boolean enabled) {
-        hdr = enabled;
-        skipFloor = false;
+    void start(boolean environmental, boolean fullQuality) {
+        hdr = environmental;
+        readFloor = fullQuality;
         reset();
     }
 
     void reset() {
         current = null;
-        last = lastFloor = 0;
+        last = lastFloor = retryAt = 0;
+        slowReads = 0;
     }
 
     void observe(Frame frame, Pose inverse, boolean locked, float[] out) {
         long now = frame.getTimestamp();
-        current = hdr && locked && !skipFloor ? frame : null;
+        current = locked && ready(now) ? frame : null;
         // Hold the most recent measurement between camera images.
         if (locked && last != 0 && now >= last && now - last < 100_000_000L) return;
         last = now;
@@ -68,6 +71,21 @@ final class RoomLight {
         if (out[38] + out[39] + out[40] > .00001f) out[31] = 1;
     }
 
+    // Allow a cold camera buffer to recover. Repeated slow acquisitions
+    // retire the optional probes until resume, without touching tracking.
+    boolean ready(long now) {
+        return readFloor && slowReads < 3 && now >= retryAt;
+    }
+
+    void cost(long now, long nanos) {
+        if (nanos > 5_000_000L) {
+            retryAt = now + 2_000_000_000L;
+            slowReads++;
+        } else {
+            slowReads = Math.max(0, slowReads - 1);
+        }
+    }
+
     // Only on demand, after Godot projects the anchor floor with this frame's
     // calibrated camera. No RGB conversion, bitmap, GPU readback or retained image.
     float[] floor(float[] ndc) {
@@ -94,9 +112,9 @@ final class RoomLight {
         } catch (NotYetAvailableException ignored) {
             // Skip this observation instead of waiting for an image.
         } catch (RuntimeException | LinkageError ignored) {
-            skipFloor = true;
+            readFloor = false;
         } finally {
-            if (System.nanoTime() - start > 5_000_000L) skipFloor = true;
+            cost(lastFloor, System.nanoTime() - start);
         }
         return level;
     }

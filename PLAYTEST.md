@@ -1,5 +1,14 @@
 # Playtest record
 
+## 0.18.0 — AR light and scale
+
+- Tracked placement can set a reference bot height of 8 cm to 8 m. The presets start at 12, 24 and 80 cm. The phone pose, frustum, outline and ARCore coverage test share the same rounded diameter in centimetres. A size change cancels a pending tap. A confirmed fight retains its scale through tracking loss, sidesteps and replay. FAR retains its independent controls.
+- AR previously reused the fixed studio direction during dropouts and left satin reflections and dark overlapping patches on the floor. Full mode now combines up to sixteen projected links in a single soft silhouette per fighter. Strong light follows ARCore’s main direction in anchor space. Broad light uses the brighter hemisphere. With no direction the contacts remain and the cast fades out. Reduced detail retains direction and simplifies the projection. No location access.
+- Kept 64 floor observations instead of averaging down to sixteen. Neighbor support rejected an isolated dark spot in a synthetic test. A continuous shaded strip crossed both field seams. One slow camera read now triggers a cooldown, with repeated stalls retiring probes until resume. Lighting is inferred from visible floor brightness. Dark materials and occluders can mislead it.
+- Godot 4.7.2, Mesa llvmpipe, disposable profiles. Compared identical poses under simulated directional light with 0.17.0. In the split-light test the shaded torso measured 91.7% of its lit brightness while the other held at 100.0%. Checked orbit, reversal, diffuse light, dropout and a lost leg. A 350-sample headless CPU probe of ground geometry alone measured medians of 199 µs normal, 192 µs AR and 61 µs AR Eco. This excludes GPU and camera work. No phone performance or physical AR test.
+- Passed AR view including all tracked height steps, partial surfaces, 5 m and 10 m ground, a custom 1.25 m bot at 10 m with 2 m sidestep, FAR, tracking recovery, Eco replay and evacuation. Passed AR lighting, finishers, patch history and Java footprint, surface and light tests. Reproduced an outdated lower-leg-only assertion against the previous ground renderer (60 patches to 50). Corrected the test to check glove and whole-leg loss separately.
+- Passed the updated graphical lighting regression at 1280 × 720, including tread lift, reflections, armor loss and restoration, hidden bots and Eco. Verified Android ARM64 code 50, games.battlebots.pit, AR bridge, unchanged sound banks, new shaders, package alignment, archive integrity and v2/v3/v4 signing with the 0.17.0 certificate. APK SHA-256 `d6d05684094d9dc28dd14bc4dc44f8f0bb079e1fe9a129fb6b898bac010914c2`.
+
 ## 0.17.0 — Finishers
 
 - Garage now saves one of six free moves. Redline is the default for new and existing pilots. A seeded rival has its own choice. Clean contacts against an opponent already under 30% integrity use a separate random stream weighted by contact strength, remaining reserve and zone.

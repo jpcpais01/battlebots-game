@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.18.0", "Light and scale", "In AR, choose Mini, Table or Floor and adjust Bot Height before placing the fight. Try anything from 8 cm to 8 m. Full graphics uses the light around you to cast shadows and shade the armor. Eco keeps soft shadows at the feet."],
 	["0.17.0", "Finishers", "Pick one of six finishers at the top of the Garage. Below 30% enemy HP, a clean hit can open a finishing sequence. Hard shots to the head and core have the best odds. Watch Redline unleash six quick punches and a launch uppercut. If the last strike misses, the fight goes on."],
 	["0.16.0", "Last leg", "Lose a leg and the surviving boot has to spring, land and catch the weight. Watch for punches through the gaps in a broken guard. A severed leg comes away at the hip and can still get kicked across the mat."],
 	["0.15.1", "Nine and rising", "Pip calls every number out loud. Listen as the crowd builds and the commentators start to worry. Get back on your feet at nine and the whole arena erupts."],

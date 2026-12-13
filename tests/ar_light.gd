@@ -82,15 +82,32 @@ func run():
 	data[10] = 1.
 	data[11] = 1.
 	data[12] = 1.
-	frame(.016)
-	assert(room.weight == 0. and deck.slope == Ground.KEY and calls == 0)
+	deck.redraw(cam, bots)
 	var base = await capture("studio")
+	frame(.016)
+	assert(room.weight == 0. and deck.slope == Vector3.ZERO and deck.density == 0.)
+	assert(deck.projectors.is_empty())
+	await capture("ambient")
+	calls = 0
+	room.countdown = 0.
 	data.append_array(PackedFloat32Array([1, -.59,.8,.13, 5.,3.55,2.1, .77,.91,1.12,
 		.12,.06,-.09, .28,.33,.41, -.18,-.11,-.03]))
 	for i in 120:
 		frame(1./60.)
 	assert(calls <= 10 and calls >= 9 and room.weight == 1.)
 	assert(deck.slope.x > .7 and deck.slope.z < 0.)
+	assert(deck.projectors.size() == 2 and deck.projectors[0].visible)
+	var first = deck.projectors[0]
+	assert(first.used == 16)
+	var original = first.links.duplicate()
+	bots[0].limbs[0][3].visible = false
+	frame(.016)
+	assert(first.used == 13 and first.links[31].w == 0.)
+	bots[0].limbs[0][3].visible = true
+	frame(.016)
+	assert(first.used == 16 and first.links[31].w > 0.)
+	assert(first.links[0].x > bots[0].hips.global_position.x)
+	assert(original[0].is_equal_approx(first.links[0]) or absf(original[0].x - first.links[0].x) < .002)
 	var axis = deck.slope
 	var sunny = await capture("warm")
 	shade = true
@@ -129,7 +146,8 @@ func run():
 	for i in 100:
 		frame(.06)
 	var stopped = calls
-	assert(room.reduced and room.weight == 0.)
+	assert(room.reduced and room.weight == 1. and deck.slope.x > .7)
+	assert(!first.visible)
 	for i in 60:
 		frame(.016)
 	assert(calls == stopped)
@@ -139,9 +157,20 @@ func run():
 	data[31] = 0.
 	for i in 130:
 		frame(1./60.)
-	assert(room.weight == 0. and deck.slope == Ground.KEY)
+	assert(room.weight == 0. and deck.slope == Vector3.ZERO and !first.visible)
+	# Weak, diffuse illumination can have a bright side even with no key.
+	for j in range(32,38):
+		data[j] = 0.
+	data[31] = 1.
+	for i in 150:
+		frame(1./60.)
+	assert(room.key_power < .16 and deck.spread > .16 and deck.slope.x < 0.)
+	await capture("diffuse")
+	deck.redraw(cam, bots, false, true, null, room)
+	assert(!first.visible)
 	room.clear()
 	deck.redraw(cam, bots)
+	assert(deck.slope == Ground.KEY and !first.visible)
 	var restored = await capture("restored")
 	if display:
 		assert(absf(brightness(restored, bots[0]) / brightness(base, bots[0]) - 1.) < .01)

@@ -3,8 +3,11 @@ extends Node3D
 # into the anchor's coordinate system, including during slow-motion replay.
 enum State { BUSY, SCAN, SMALL, PREVIEW, LOCKED, LOST, ASSISTED, DARK, FAST, FEATURES, STEADY, FAR_PREVIEW, EXTENDED }
 const FAR = 3
-const WIDTHS = [45, 90, 300, 0] # footprint in cm, zero requests a local observer anchor
-const LABELS = ["45 CM", "90 CM", "3 M", "FAR"]
+const LABELS = ["MINI", "TABLE", "FLOOR", "FAR"]
+# Height of a 2.4-unit reference bot. A 9-unit circle encloses the fight.
+const LOCAL_CM = [8, 12, 16, 20, 24, 30, 40, 50, 60, 80, 100, 125, 150, 175, 200, 250, 300, 400, 500, 600, 700, 800]
+const PRESETS = [12, 24, 80]
+var local_index = LOCAL_CM.find(PRESETS[0])
 const DISTANCES = [10, 15, 20, 25, 30, 35, 40, 50, 60, 75, 100]
 const HEIGHTS = [2, 3, 4, 5, 6, 7, 8]
 const AIM_Y = .62
@@ -43,6 +46,41 @@ const MESSAGE = {
 }
 
 
+func diameter_cm():
+	if size_index == FAR:
+		return 0
+	return roundi(LOCAL_CM[local_index] * 9. / 2.4)
+
+
+static func length_label(cm: int):
+	if cm < 100:
+		return "%d CM" % cm
+	return String.num(cm * .01, 2) + " M"
+
+
+func adjust(control, value):
+	if started:
+		return
+	if control == "size" and value >= 0 and value <= FAR:
+		size_index = value
+		if value != FAR:
+			local_index = LOCAL_CM.find(PRESETS[value])
+	elif control == "height":
+		if size_index == FAR:
+			height_index = clampi(height_index + value, 0, HEIGHTS.size() - 1)
+		else:
+			local_index = clampi(local_index + value, 0, LOCAL_CM.size() - 1)
+	elif control == "distance" and size_index == FAR:
+		distance_index = clampi(distance_index + value, 0, DISTANCES.size() - 1)
+	else:
+		return
+	# Never confirm an old preview or its coverage after changing scale.
+	place = false
+	scanning = 0.
+	coverage = 0
+	state = State.SCAN
+
+
 func needs_confirmation():
 	return state == State.ASSISTED or state == State.EXTENDED
 
@@ -61,10 +99,10 @@ func guidance():
 			State.LOST:
 				return "Fight paused. Point back toward the original view."
 	if state == State.SCAN and scanning >= 4.:
-		if size_index == 2:
+		if diameter_cm() >= 300:
 			return "Scan near your feet, then tilt up to aim."
 		return "Scan nearby ground or a patterned tabletop."
-	if state == State.SCAN and size_index == 2:
+	if state == State.SCAN and diameter_cm() >= 300:
 		return "Scan nearby ground. Move slowly side to side."
 	return MESSAGE.get(state, "Finding a surface…")
 
@@ -77,6 +115,7 @@ func open(full = true):
 	external = ExternalTexture.new()
 	external.size = Vector2(get_window().size)
 	make_screen(external)
+	illumination.probe_enabled = full
 	bridge.begin(full)
 
 
@@ -113,7 +152,7 @@ func poll(cam, dt):
 	if !bridge or state < 0:
 		return
 	var size = get_window().size
-	var data = bridge.sample(external.get_external_texture_id(), size.x, size.y, WIDTHS[size_index], place)
+	var data = bridge.sample(external.get_external_texture_id(), size.x, size.y, diameter_cm(), place)
 	place = false
 	if data == null or data.size() != 50:
 		state = -4
@@ -148,7 +187,7 @@ func apply_frame(cam, data, size, dt):
 	var distant = size_index == FAR
 	# A standing chassis is roughly 2.4 game units tall. Scale both together
 	# so mixed builds retain their relative height, reach and movement.
-	var units = 2.4 / HEIGHTS[height_index] if distant else 900. / WIDTHS[size_index]
+	var units = 2.4 / HEIGHTS[height_index] if distant else 900. / diameter_cm()
 	var near_clip = (.1 if distant else .02) * units
 	var half_height = near_clip / data[7]
 	var offset = Vector2(data[8] * float(size.x) / size.y, data[9]) * half_height

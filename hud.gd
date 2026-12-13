@@ -785,10 +785,10 @@ func area_guide(ar):
 		last = next
 
 
-func far_control(id, label, values, index, x, y):
+func ar_control(id, label, values, index, x, y, cm = false):
 	surface(x, y, 268, 68, Color("162b40"), DARK)
 	txt(label, x + 134, y + 18, 14, DIM, 1)
-	title("%d M" % values[index], x + 134, y + 45, 22, SKY, 1)
+	title(game.ar.length_label(values[index] if cm else values[index] * 100), x + 134, y + 45, 22, SKY, 1)
 	if index > 0:
 		button(id + "/-1", "", x, y, 64, 68, false, "back")
 	if index < values.size() - 1:
@@ -829,8 +829,15 @@ func placement():
 		draw_arc(target, 26, k * PI / 2. + .24, (k + 1) * PI / 2. - .24, 16, color, 3., true)
 	var y = h - my - 96
 	if distant:
-		far_control("distance", "DISTANCE", ar.DISTANCES, ar.distance_index, mx, y - 86)
-		far_control("height", "BOT HEIGHT", ar.HEIGHTS, ar.height_index, w - mx - 268, y - 86)
+		ar_control("distance", "DISTANCE", ar.DISTANCES, ar.distance_index, mx, y - 86)
+		ar_control("height", "BOT HEIGHT", ar.HEIGHTS, ar.height_index, w - mx - 268, y - 86)
+	else:
+		# One real scale for both bots, the camera and the surface check.
+		var left = mx
+		surface(left, y - 86, 220, 68, Color("162b40"), DARK)
+		txt("FIGHT AREA", left + 110, y - 68, 14, DIM, 1)
+		title(ar.length_label(ar.diameter_cm()) + " WIDE", left + 110, y - 41, 20, WHITE, 1)
+		ar_control("height", "BOT HEIGHT", ar.LOCAL_CM, ar.local_index, w - mx - 268, y - 86, true)
 	for i in ar.LABELS.size():
 		button(
 			"size/" + str(i),
@@ -841,7 +848,7 @@ func placement():
 			65,
 			false,
 			"",
-			ar.size_index == i
+			distant if i == ar.FAR else !distant and ar.LOCAL_CM[ar.local_index] == ar.PRESETS[i]
 		)
 	if ready:
 		var label = "CONFIRM & FIGHT" if ar.needs_confirmation() else "PLACE & FIGHT"

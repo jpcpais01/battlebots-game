@@ -20,7 +20,7 @@ global uniform bool economy;
 global uniform vec3 room_light;
 global uniform vec4 room_key;
 global uniform mat4 room_fill;
-global uniform mat4 room_field;
+#include "res://ar_field.gdshaderinc"
 global uniform mat4 fighter_a;
 global uniform mat4 fighter_b;
 global uniform vec3 enamel_a;
@@ -29,12 +29,6 @@ varying vec4 nearby;
 varying float visibility;
 varying float sunlit;
 const vec3 KEY=vec3(-.396,.867,.301);
-
-// Four bilinear weights per axis. The field stays on the floor when
-// the spectator moves. Extend each patch up along the estimated light.
-vec4 weights(float p){
-	return max(vec4(0.),1.-abs(clamp(p*.5+1.5,0.,3.)-vec4(0.,1.,2.,3.)));
-}
 
 // Project the head, torso and gloves along the same key as the deck
 // shadows. Penumbra grows with separation. A zero radius disables a hand.
@@ -68,8 +62,10 @@ void vertex(){
 	sunlit=1.;
 	if(room_key.w>0.){
 		source=normalize(mix(KEY,room_key.xyz,room_key.w));
-		vec2 foot=wp.xz-source.xz*(wp.y/max(.36,source.y));
-		sunlit=mix(1.,dot(weights(foot.y),room_field*weights(foot.x)),room_key.w);
+		if(!economy){
+			vec2 foot=wp.xz-source.xz*(wp.y/max(.36,source.y));
+			sunlit=ground_light(foot);
+		}
 	}
 	visibility=1.;
 	if(fighter_a[0].w>0.) visibility-=.91*shade(wp,fighter_a,source);
@@ -227,8 +223,15 @@ void fragment(){
 	vec3 c;
 	if(economy){
 		vec3 base=pigment*pigment;
-		c=base*(vec3(.064,.101,.161)+vec3(1.,.88,.75)*key*1.21+vec3(.14,.29,.45)*soft+.18*facing*(1.-ar));
-		c+=spec*(.043+.36*fresnel+base*bare*.55)+vec3(.25,.4,.57)*fresnel;
+		if(ar>0.){
+			vec3 fill=room_fill[0].xyz;
+			float k=room_fill[0].w;
+			c=base*fill*(.28+.09*n.y+1.6*k*key)*(.54+.46*sunlit);
+			c+=fill*(.032+fresnel*.29+spec*.08)*sunlit;
+		}else{
+			c=base*(vec3(.064,.101,.161)+vec3(1.,.88,.75)*key*1.21+vec3(.14,.29,.45)*soft+.18*facing*(1.-ar));
+			c+=spec*(.043+.36*fresnel+base*bare*.55)+vec3(.25,.4,.57)*fresnel;
+		}
 	}else{
 		float sky=clamp(n.y*.5+.5,0.,1.);
 		vec3 illumination=vec3(0.);
