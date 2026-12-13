@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bhv5gblvolc2x"
-path="res://.godot/imported/limestone.png-2cda57728628d7a2a89067627df9989d.ctex"
+uid="uid://bbdqthalahtdv"
+path="res://.godot/imported/ridges.png-39bcfa48e45aba243bca764950da69d8.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://limestone.png"
-dest_files=["res://.godot/imported/limestone.png-2cda57728628d7a2a89067627df9989d.ctex"]
+source_file="res://ridges.png"
+dest_files=["res://.godot/imported/ridges.png-39bcfa48e45aba243bca764950da69d8.ctex"]
 
 [params]
 

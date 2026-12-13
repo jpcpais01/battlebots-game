@@ -35,9 +35,17 @@ func check_cove(beach):
 		if node is MeshInstance3D and node.mesh == preload("res://headlands.res"):
 			assert(node.mesh.get_surface_count() == 1)
 			assert(node.mesh.get_aabb().size.z > 20.)
-			assert(node.material_override.get_shader_parameter("rock") == preload("res://limestone.png"))
+			assert(node.material_override.get_shader_parameter("slopes") == preload("res://ridges.png"))
 			cliffs = true
 	assert(cliffs)
+	var chart = beach.coast.get_shader_parameter("reef_map").get_image()
+	assert(chart.get_size() == Vector2i(1024,128))
+	# Both peaks should be high above sea level with open water between.
+	for angle in [-.61,.48]:
+		var bearing = roundi((angle+1.4)*1024./3.2)
+		assert(chart.get_pixel(bearing,0).g > .37)
+		assert(chart.get_pixel(bearing,43).r > .34)
+	assert(chart.get_pixel(448,40).g < .03)
 	assert(beach.coast.get_shader_parameter("sky_map") == beach.mirror.get_shader_parameter("sky_map"))
 	assert(beach.shades.get_child(0).material_override == beach.mirror)
 	assert(beach.furnishings.get_shader_parameter("fibres") == preload("res://fibres.png"))

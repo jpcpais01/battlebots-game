@@ -1,5 +1,12 @@
 # Playtest record
 
+## 0.13.2 — Across the lagoon
+
+- The old cliff faces shared a high-contrast vertical grain and crowded the horizon. Replaced them with five opaque, sloping volcanic landforms, a separate saddle and three palm-covered sandbars. The main peak now falls between the fronds and the first trunk at both tested aspect ratios. The offline lighting map uses height gradients and sun occlusion. The island mesh also supplies a polar water lookup for approximate reflections and shallow water. Filtering the shelf colour before sampling removes the bright streak at the end of each reef.
+- Godot 4.7.2 with disposable saves passed the new crest and sandbar checks, backdrop save, profile, call, cancel, phone pickup, view choice, skip, four kits and two wrapped Eco hybrids at 30/60/120 Hz. Inspected 1280×720 and 1280×570 views including the phone and robot close-ups. The 54 touch targets and patch notes for 42 releases passed.
+- Compared packaged assets from 0.13.1 and 0.13.2 through desktop Mesa llvmpipe GLES at 1280×570. Home and Eco stayed at 105 calls. Rendered primitives went from 88,109 to 92,045 on Home and from 71,831 to 75,767 in Eco. Physical phone performance and installation remain untested.
+- Verified ARM64 games.battlebots.pit 0.13.2 (42), BattleAR, 16 KB alignment, v2/v3/v4, certificate continuity with 0.13.1, both audio banks, ridge texture, island mesh, water lookup and ZIP integrity. APK SHA-256 08d126d5641d3ac3c119675e3db50b6140f47b0c36f540fa6539d7ad9a6ab940.
+
 ## 0.13.1 — Limestone Cove
 
 - Replaced repeated triangular ridgelines with five depth-mapped limestone formations, layered forest canopy and sandbars. A C++ offline bake integrates light through cloud volumes. The phone samples a drifting sky strip. Swells, angular ripples, reef shadows and broken foam share the same water surface. The reflected landscape and aviator lenses use shader approximations.

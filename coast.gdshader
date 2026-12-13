@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, fog_disabled;
+uniform sampler2D reef_map : filter_linear,repeat_disable;
 uniform sampler2D tide : filter_linear_mipmap,repeat_enable;
 uniform sampler2D sky_map : filter_linear,repeat_enable;
 uniform sampler2D ripples : filter_linear_mipmap,repeat_enable;
@@ -100,12 +101,21 @@ void fragment(){
 			sea*=.91+.18*stone.r+.16*slope.y;
 			sea+=vec3(.35,.34,.28)*pow(wave.z*curl.z,.77)*(1.-reef);
 			vec3 bounce=mix(vec3(.938,.989,1.),vec3(.126,.52,.86),smoothstep(.0,.36,sky.y));
-			// Reflect the local headlands along their bearings.
-			float bearing=atan(sky.x,-sky.z);
-			float island=max(1.-abs(bearing+.655)*3.42,1.-abs(bearing-.41)*2.95);
-			island=max(island,1.-abs(bearing-1.04)*4.81);
-			float shade=smoothstep(.0,.064,.24*island+.039*slope.y-max(0.,sky.y))*smoothstep(.012,.057,-dir.y);
-			bounce=mix(bounce,vec3(.026,.174,.198),shade);
+			// The same azimuth strip drives both the mountain reflections and
+			// shallow sand shelf. Project the reflection from the wave surface.
+			float azimuth=atan(p.x,-p.y);
+			float range_m=length(p);
+			vec2 chart_uv=vec2((azimuth+1.4+.044*slope.x)/3.2,(range_m+.38*slope.y)/64.);
+			vec4 profile=texture(reef_map,chart_uv);
+			float crest=profile.b*90.;
+			float to_peak=max(.0,crest-range_m);
+			float hit=sky.y*to_peak/crest;
+			float shade=smoothstep(.0,.034,profile.g*.22-max(0.,hit))*
+				smoothstep(.0,3.,to_peak)*(1.-smoothstep(41.,71.,crest));
+			bounce=mix(bounce,vec3(.035,.255,.233)+.21*max(.0,sky.y),shade);
+			float beach=profile.r*profile.a;
+			sea=mix(sea,vec3(.08,.76,.705),beach*.74);
+			sea+=vec3(.31,.41,.38)*beach*beach*smoothstep(.41,.73,wave.z+.2*stone.g);
 			vec2 hull=p-vessel;
 			float trail=hull.y+.13;
 			float sail=(1.-smoothstep(.24,.56,abs(hull.x+1.6*slope.x)+trail*.07))*smoothstep(-.4,.15,trail)*(1.-smoothstep(.1,6.,trail));

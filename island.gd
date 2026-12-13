@@ -41,6 +41,7 @@ func build():
 	sky.material_override.shader = preload("res://coast.gdshader")
 	sky.material_override.set_shader_parameter("tide", GRAIN)
 	coast = sky.material_override
+	coast.set_shader_parameter("reef_map", preload("res://reef.res"))
 	coast.set_shader_parameter("ripples", preload("res://ripples.png"))
 	coast.set_shader_parameter("sky_map", preload("res://trade_winds.png"))
 	coast.set_shader_parameter("fronds", preload("res://fronds.png"))
@@ -231,7 +232,7 @@ func shore():
 	land.mesh = preload("res://headlands.res")
 	var cliff = ShaderMaterial.new()
 	cliff.shader = preload("res://headlands.gdshader")
-	cliff.set_shader_parameter("rock", preload("res://limestone.png"))
+	cliff.set_shader_parameter("slopes", preload("res://ridges.png"))
 	land.material_override = cliff
 	land.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(land)
