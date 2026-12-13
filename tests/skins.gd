@@ -47,7 +47,7 @@ func projected_x(point):
 func check_city(gallery):
 	var angle = game.rotation_target
 	var clock = gallery.clock
-	var scale = game.scale_3d
+	var detailed = game.full_detail
 	var train = gallery.train.position
 	var launch = gallery.ferry.position
 	assert(gallery.canvas.get_shader_parameter("reflection").get_size() == Vector2(1536,448))
@@ -64,7 +64,7 @@ func check_city(gallery):
 	assert(absf(projected_x(Vector3.UP * 1.38) - center) < .001)
 	assert(gallery.train.position.distance_to(train) > .5)
 	for level in [1, 0]:
-		game.scale_3d = .77 if level else 1.
+		game.full_detail = level == 0
 		gallery.update(game, 0.)
 		assert(gallery.districts.size() == 3)
 		assert(gallery.ferry.visible == (level == 0))
@@ -77,7 +77,7 @@ func check_city(gallery):
 			assert(mesh.get_aabb().size.z > 5.)
 			assert(gallery.DISTRICTS[1][i].surface_get_array_index_len(0) < gallery.DISTRICTS[0][i].surface_get_array_index_len(0))
 	game.rotation_target = angle
-	game.scale_3d = scale
+	game.full_detail = detailed
 	gallery.clock = clock
 	gallery.turn = 0.
 	gallery.follow = 0.

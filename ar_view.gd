@@ -107,7 +107,8 @@ func guidance():
 	return MESSAGE.get(state, "Finding a surface…")
 
 
-func open(full = true):
+func open(mode = illumination.Mode.FULL):
+	illumination.mode = mode
 	if !Engine.has_singleton("BattleAR"):
 		state = -1
 		return
@@ -115,8 +116,7 @@ func open(full = true):
 	external = ExternalTexture.new()
 	external.size = Vector2(get_window().size)
 	make_screen(external)
-	illumination.probe_enabled = full
-	bridge.begin(full)
+	bridge.begin(mode != illumination.Mode.SOFT)
 
 
 func make_screen(feed: Texture2D):

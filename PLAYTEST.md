@@ -1,5 +1,12 @@
 # Playtest record
 
+## 0.19.0 — Explicit graphics settings
+
+- Audited changes driven by performance. The old Resolution switch controlled the entire visual preset. The game did not vary resolution with FPS. In AR, slow frames could silently simplify shadows, reduce sample frequency or pause sampling. Android could also retire floor reads after three slow acquisitions.
+- Split 3D scale, scene detail (including effects and skyline), edge smoothing and AR lighting. Full and Eco are fixed. Only Adaptive AR lighting can respond to frame rate or camera read time. Slow reads now have a temporary cooldown and a steady 30 Hz display can recover projection after a stall. Pause reports the current settings and AR shadow state. Missing light data can still cause soft contacts.
+- Godot 4.7.2 and disposable profiles. Captured the settings panel, fixed and custom graphics pages and pause screen at 1280 × 720 using Mesa llvmpipe. Verified migration of a 0.18.0 Eco profile, independent controls, custom save and reload, AR retry, low detail at native resolution and full effects at reduced resolution. The long interface run exceeded 140 s at 1280 × 720. Repeated with a longer timeout at 640 × 360 and passed 63 touch targets through rematch. Patch notes passed at 960 × 432 for all 51 entries.
+- Simulated lighting passed on desktop GLES and headless. Tested 60 ms frames with 7 ms camera reads, fixed Full shadows on Low detail, Adaptive cooldown, shadow reduction and recovery at 30 Hz, Soft without probes, FAR rotation and loss of estimates. Passed AR view through replay and evacuation, skins, career and Android surface and room-light tests. Verified the AR bridge, package ID, version code 51, 16 KB alignment and v2/v3 signature with the same certificate as 0.18.0. No physical phone test or device performance measurement.
+
 ## 0.18.0 — AR light and scale
 
 - Tracked placement can set a reference bot height of 8 cm to 8 m. The presets start at 12, 24 and 80 cm. The phone pose, frustum, outline and ARCore coverage test share the same rounded diameter in centimetres. A size change cancels a pending tap. A confirmed fight retains its scale through tracking loss, sidesteps and replay. FAR retains its independent controls.

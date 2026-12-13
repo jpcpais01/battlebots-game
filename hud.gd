@@ -442,20 +442,61 @@ func world():
 	button("cup", "RESUME CUP" if wins else "ENTER CUP", x, top + 469, dx, 71, true, "play")
 
 
+const AR_LIGHTS = ["Full", "Soft", "Adaptive"]
+
+
+func graphics_row(y, label, hint, action, options, selected):
+	var x = mid - 443
+	title(label, x, y + 23, 21, WHITE)
+	txt(hint, x, y + 54, 17, DIM)
+	var dx = 420. / options.size()
+	for i in options.size():
+		var left = x + 466 + dx * i
+		button(action + "/" + str(i), options[i], left + 4, y + 9, dx - 8, 59, false, "", selected == i)
+
+
+func graphics():
+	modal("GRAPHICS", 962, 632)
+	var y = h * .5 - 206
+	var preset = game.graphics_preset()
+	var adaptive = game.ar_light == game.LightMode.ADAPTIVE
+	overline(preset + "  /  " + ("ADAPTIVE AR" if adaptive else "FIXED"), mid + 190, y - 56)
+	graphics_row(y, "Preset", "Set all four options together.", "preset",
+		["Full", "Eco"], ["Full", "Eco"].find(preset))
+	rect(mid - 444, y + 85, 888, 1, LINE)
+	graphics_row(y + 94, "3D resolution", "Fixed scale. Menus stay sharp.", "resolution",
+		["Native  100%", "77%"], int(game.scale_3d < 1.))
+	graphics_row(y + 175, "Scene detail", "Models, crowds, reflections and effects.", "detail",
+		["High", "Low"], int(!game.full_detail))
+	graphics_row(y + 256, "Edge smoothing", "Smooths jagged edges on 3D objects.", "smoothing",
+		["2× MSAA", "Off"], int(!game.smoothing))
+	rect(mid - 444, y + 342, 888, 1, LINE)
+	graphics_row(y + 352, "AR lighting", [
+		"Directional shadows and floor sampling.",
+		"Ambient light and soft contact shadows.",
+		"Simpler shadows and fewer samples under load."
+	][game.ar_light], "ar_light", AR_LIGHTS, game.ar_light)
+	surface(mid - 445, y + 441, 890, 54, Color("133047"), Color("0d2032"))
+	var note = "Only AR lighting responds to performance. Pause a fight to check its status." if adaptive else "Frame rate never changes these settings."
+	if game.ar_light == game.LightMode.FULL:
+		note += " Directional shadows need a light estimate."
+	txt(note, mid, y + 468, 17, SKY, 1)
+
+
 func settings():
 	modal("SETTINGS", 740, 608)
 	var x = mid - 332
 	var y = h * .5 - 183
 	for i in 4:
 		var cy = y + i * 89
-		var id = ["sound", "quality", "unlock", "commentary"][i]
-		var active = [!game.quiet, game.scale_3d == 1., game.unlock, game.commentary][i]
+		var id = ["sound", "graphics", "unlock", "commentary"][i]
+		var active = [!game.quiet, true, game.unlock, game.commentary][i]
 		icon(["sound", "quality", "garage", "commentary"][i], x + 22, cy + 35, 31, SKY if active else DIM)
-		title(["SOUND", "RESOLUTION", "UNLOCK ALL PARTS", "COMMENTARY"][i], x + 65, cy + 20, 20)
+		title(["SOUND", "GRAPHICS", "UNLOCK ALL PARTS", "COMMENTARY"][i], x + 65, cy + 20, 20)
 		txt(
 			[
 				"Interface and fight sounds",
-				"Native detail or lower power use",
+				"%d%%  •  %s detail  •  %s AR" % [roundi(game.scale_3d * 100), "High" if game.full_detail else "Low", AR_LIGHTS[game.ar_light]],
 				"Unowned parts reset when disabled",
 				"Ringside voices pause during voice coaching"
 			][i],
@@ -465,10 +506,14 @@ func settings():
 			DIM
 		)
 		var sx = x + 475
+		if i == 1:
+			button(id, game.graphics_preset(), sx, cy + 4, 187, 61, false, "next")
+			rect(x, cy + 80, 661, 1, LINE)
+			continue
 		region(id, sx, cy, 187, 69)
 		surface(sx, cy + 4, 187, 61, Color("1e3949") if active else Color("1a2939"), Color("101c2a"))
 		txt(
-			("NATIVE" if active else "ECO") if i == 1 else ("ON" if active else "OFF"),
+			"ON" if active else "OFF",
 			sx + 18,
 			cy + 34,
 			18,
@@ -718,6 +763,12 @@ func pause_screen():
 	rect(0, 0, w, h, Color("030a15db"))
 	var cy = h * .5
 	title("PAUSED", mid, cy - 241, 46, WHITE, 1, 540, .88, true)
+	var summary = "%d%%  •  %s detail  •  %s" % [roundi(game.scale_3d * 100),
+		"High" if game.full_detail else "Low", "2× MSAA" if game.smoothing else "MSAA off"]
+	txt(summary, mid, cy - 194, 17, DIM, 1)
+	if game.ar:
+		var light = game.ar.illumination
+		title("AR " + AR_LIGHTS[light.mode] + "  /  " + light.status(), mid, cy - 160, 17, SKY, 1, 475)
 	for i in 2:
 		damage_report(i, cy)
 	overline("COACHING", mid - 77, cy - 119)
@@ -1236,6 +1287,8 @@ func _draw():
 			world()
 		"settings":
 			settings()
+		"graphics":
+			graphics()
 		"voice":
 			voice_settings()
 		"fight":

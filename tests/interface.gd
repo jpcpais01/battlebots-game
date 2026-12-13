@@ -96,7 +96,8 @@ func test():
 			assert(panels > 0)
 	assert(game.page == "home" and game.paint == 3 and game.parts[4] == 1)
 	assert(game.skins.remaining() == 19 and game.skins.equipped == 0)
-	for id in ["settings", "commentary", "sound", "quality", "unlock", "voice", "back", "back", "world"]:
+	for id in ["settings", "commentary", "sound", "graphics", "preset/1", "resolution/0",
+			"detail/0", "smoothing/0", "ar_light/2", "ar_light/1", "preset/0", "preset/1", "back", "unlock", "voice", "back", "back", "world"]:
 		await tap(id)
 	assert(game.page == "world" and game.unlock and !game.commentary)
 	for i in 35:

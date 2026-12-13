@@ -85,6 +85,7 @@ func _init(camera, audio, stage, pair, inks, match_seed, detailed := true):
 		poses.append({})
 		loss.append([false, false, false, false, false, false])
 	set_light(Vector4.ZERO, Vector3.ZERO)
+	impacts.eco = !fine
 	add_child(impacts)
 	add_child(referee)
 

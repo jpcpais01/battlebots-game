@@ -258,13 +258,13 @@ func make_pod():
 
 
 func update(game, dt):
-	var level = int(game.scale_3d < 1.)
+	var level = int(!game.full_detail)
 	if level != quality:
 		quality = level
 		for i in districts.size():
 			districts[i].mesh = DISTRICTS[level][i]
 	clock += dt
-	canvas.set_shader_parameter("time", 0. if game.scale_3d < 1. else clock)
+	canvas.set_shader_parameter("time", 0. if !game.full_detail else clock)
 	var book = game.skins
 	var t = book.SHOW - book.reveal if book.reveal > 0. else -1.
 	var opening = t >= 0.
@@ -315,7 +315,7 @@ func update(game, dt):
 	)
 	material.set_shader_parameter("pulse", pulse)
 	bloom.modulate = Color(hue, .064 + pulse * .32)
-	traffic(game.scale_3d < 1.)
+	traffic(!game.full_detail)
 	var offset = (1. - smoothstep(0., .61, t)) if sealed else 0.
 	var fit = lerpf(game.garage_fit, 1.16, 1. - lift)
 	var pan = 1.34 * offset

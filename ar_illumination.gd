@@ -23,9 +23,28 @@ var countdown = 0.
 var coords = PackedFloat32Array()
 var frame_time = .016
 var reduced = false
-var probe_enabled = true
+enum Mode { FULL, SOFT, ADAPTIVE }
+var mode = Mode.FULL
+var probe_cooldown = 0.
 var field_active = false
 var stable_time = 0.
+
+
+func directional():
+	return key_power * .62 > .015
+
+
+func status():
+	if mode == Mode.SOFT:
+		return "Soft contacts"
+	var shadows = "Soft contacts"
+	if directional():
+		shadows = "Simplified shadows" if reduced else "Directional shadows"
+	if reduced or probe_cooldown > 0.:
+		return shadows + "  /  floor sampling paused"
+	if mode == Mode.ADAPTIVE and frame_time > .032:
+		return shadows + "  /  slower sampling"
+	return shadows
 
 
 func clear():
@@ -136,16 +155,23 @@ func sample_ground(cam, bridge):
 		var uv = Vector2(-1, -1) if cam.is_position_behind(p) else cam.unproject_position(p) / pixels
 		coords[2*i] = uv.x * 2. - 1.
 		coords[2*i+1] = 1. - uv.y * 2.
-	observe_floor(bridge.floorLight(coords))
+	# Only time the camera read. Projection and decoding run in the game thread.
+	var start = Time.get_ticks_usec() if mode == Mode.ADAPTIVE else 0
+	var samples = bridge.floorLight(coords)
+	if mode == Mode.ADAPTIVE and Time.get_ticks_usec() - start > 5000:
+		probe_cooldown = 2.
+	observe_floor(samples)
 
 
 func update(cam, data, rotation, dt, bridge):
-	var valid = data.size() == 50 and data[31] > .5
+	var valid = mode != Mode.SOFT and data.size() == 50 and data[31] > .5
 	# Only measure after confirmation. Never restart ARCore or change the
 	# camera to reduce cost. Hysteresis avoids pulsing at a refresh boundary.
-	if bridge:
+	if mode == Mode.ADAPTIVE and bridge:
+		probe_cooldown = maxf(0., probe_cooldown - dt)
 		frame_time = lerpf(frame_time, dt, 1. - exp(-dt * 2.))
-		var change = frame_time < .027 if reduced else frame_time > .044
+		# Allow a steady 30 Hz phone to recover after a temporary stall.
+		var change = frame_time < .036 if reduced else frame_time > .044
 		stable_time = stable_time + dt if change else 0.
 		if stable_time > (4. if reduced else 1.5):
 			reduced = !reduced
@@ -173,8 +199,11 @@ func update(cam, data, rotation, dt, bridge):
 		values[j + 1] = Vector4(col.x, col.y, col.z, direct[j])
 	RenderingServer.global_shader_parameter_set(&"room_fill", values)
 	countdown -= dt
-	if probe_enabled and !reduced and bridge and countdown <= 0.:
-		countdown = .45 if frame_time > .032 or !valid else .2
+	if mode != Mode.SOFT and !reduced and bridge and countdown <= 0. and probe_cooldown <= 0.:
+		var adaptive = mode == Mode.ADAPTIVE
+		var interval = .45 if adaptive and frame_time > .032 else .2
+		# Carry fractional frames so the sample rate stays fixed at 30 and 60 Hz.
+		countdown = interval + maxf(-dt, countdown)
 		sample_ground(cam, bridge)
 	if !field_active:
 		return

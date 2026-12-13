@@ -9,6 +9,7 @@ var cam = Camera3D.new()
 var bots = []
 var data = PackedFloat32Array()
 var calls = 0
+var slow_read = false
 var shade = false
 var display = false
 var path = OS.get_environment("AR_SHOTS")
@@ -21,6 +22,8 @@ func _initialize():
 func floorLight(ndc):
 	assert(ndc.size() == 128)
 	calls += 1
+	if slow_read:
+		OS.delay_msec(7)
 	var field = PackedFloat32Array()
 	for i in 64:
 		field.append(.15 if shade and i % 8 < 4 else .82)
@@ -143,6 +146,19 @@ func run():
 		frame(1./30., rotation)
 	assert(deck.slope.x < -.7 and deck.slope.z > 0. and room.direct.z > room.direct.x)
 	await capture("cool")
+	# Full keeps the same target sampling rate and projects even with low scene detail.
+	var before = calls
+	slow_read = true
+	for i in 100:
+		frame(.06)
+	assert(!room.reduced and first.visible and calls - before >= 29)
+	deck.redraw(cam, bots, false, true, null, room)
+	assert(first.visible and first.used == 16)
+	room.mode = Light.Mode.ADAPTIVE
+	room.countdown = 0.
+	frame(.016)
+	assert(room.probe_cooldown > 0. and room.status().contains("paused"))
+	slow_read = false
 	for i in 100:
 		frame(.06)
 	var stopped = calls
@@ -151,9 +167,13 @@ func run():
 	for i in 60:
 		frame(.016)
 	assert(calls == stopped)
-	for i in 300:
-		frame(.016)
+	for i in 160:
+		frame(1./30.)
 	assert(!room.reduced and room.weight == 1. and calls > stopped)
+	assert(first.visible and room.frame_time > .032)
+	# A preempted test runner can also trigger a real read cooldown.
+	room.probe_cooldown = 0.
+	assert(room.status().contains("slower sampling"))
 	data[31] = 0.
 	for i in 130:
 		frame(1./60.)
@@ -166,8 +186,12 @@ func run():
 		frame(1./60.)
 	assert(room.key_power < .16 and deck.spread > .16 and deck.slope.x < 0.)
 	await capture("diffuse")
-	deck.redraw(cam, bots, false, true, null, room)
-	assert(!first.visible)
+	room = Light.new()
+	room.mode = Light.Mode.SOFT
+	before = calls
+	for i in 100:
+		frame(.06)
+	assert(!first.visible and calls == before and !room.reduced and room.weight == 0.)
 	room.clear()
 	deck.redraw(cam, bots)
 	assert(deck.slope == Ground.KEY and !first.visible)

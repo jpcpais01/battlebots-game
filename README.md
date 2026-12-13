@@ -6,13 +6,28 @@ The Android build targets ARM64 phones running Android 7.0 or later with OpenGL 
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. This is a playable development build. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
 
+## 0.19.0 update — Graphics controls
+
+Go to **Settings → Graphics**. Full and Eco are fixed presets. Pick individual options to make a custom combination. The game saves changes immediately, including when you leave the menu with Android Back. Existing Native and Eco saves keep their corresponding preset.
+
+| Option | Full preset | Eco preset |
+| --- | --- | --- |
+| 3D resolution | Native (100%) | 77% per axis |
+| Scene detail | High | Low |
+| Edge smoothing | 2× MSAA | Off |
+| AR lighting | Full | Soft |
+
+Resolution stays fixed even during heavy fights. Menus and the HUD keep their resolution. Scene detail controls geometry, crowds, reflections, surface treatment, scenery and effects together. You can keep native resolution with Low detail, or use Full AR lighting independently.
+
+**Adaptive** is an explicit third choice for AR lighting only. It samples less often under load, can pause floor reads for two seconds after a slow camera read, and simplifies shadows during sustained slow frames. It restores detail after recovery. **Full** keeps requesting floor samples five times a second while tracking a placed fight. **Soft** uses ambient tint and contact shadows. ARCore still needs a reliable light estimate to cast a directional shadow. Pause to check the active settings and AR shadow state. Slow-motion replays and brief impact pauses are part of the broadcast.
+
 ## 0.18.0 update — Light and scale in AR
 
 Choose **Mini**, **Table** or **Floor** to preview a tracked fight. Tap the arrows next to **Bot Height** to go from 8 cm to 8 m before placement. The height is approximate for a standard build. Both bots and the space they move through scale together. The width on the left shows how much room to allow. The surface check runs again at the new size. Once you place the fight, you can walk around it. **FAR** still lets you set distance independently for a view from a fixed spot.
 
 Full graphics uses ARCore’s estimate of the dominant light and the surrounding sky or room. A single projected shadow follows each fighter, including raised boots, missing parts, falls and replay. A soft source spreads the edges. The game samples an 8 × 8 grid of brightness on the tracked floor and uses that shade on the armor and cast shadows. No location permission is needed. The game does not reconstruct the room. Patterned floors, dark materials, walls, edges and objects between the camera and the ground can fool it.
 
-If direction data is unavailable, the arena lights stay off and the bots keep soft contact shadows. Eco uses ambient tint and contact shadows. During sustained slow frames the full mode keeps the measured light direction with simpler shadows and pauses floor sampling.
+If direction data is unavailable, the arena lights stay off and the bots keep soft contact shadows. Eco uses ambient tint and contact shadows. From 0.19.0, only Adaptive can simplify shadows and pause sampling under load.
 
 ## 0.17.0 update — Finishers
 
@@ -174,7 +189,7 @@ With full graphics enabled, try a light-colored tabletop partly shaded by a wind
 
 Shade is estimated from brightness differences across the anchored floor. Patterns, reflections and dark materials can look like shadows. The game cannot reconstruct individual branches, mirrors or the exact lighting at a distance. ARCore measures the environment around the phone, which may differ from the scene beyond a window.
 
-If light data drops out or frames stay slow, the game eases back to simpler lighting while tracking continues. **Eco** uses the original ambient tint and skips the extra floor sampling. Normal View keeps the arena lighting.
+If light data drops out, the game eases back to simpler lighting while tracking continues. **Eco** uses the original ambient tint and skips the extra floor sampling. Normal View keeps the arena lighting.
 
 ## 0.6.4 update — Long-distance AR
 
@@ -244,7 +259,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.18.0 package uses Android version code 50 and the same signing certificate as 0.17.0 (code 49), 0.16.0 (code 48), 0.15.1 (code 47), 0.15.0 (code 46), 0.14.1 (code 45), 0.14.0 (code 44), 0.13.3 (code 43), 0.13.2 (code 42), 0.13.1 (code 41), 0.13.0 (code 40), 0.12.1 (code 39), 0.12.0 (code 38), 0.11.1 (code 37), 0.11.0 (code 36), 0.10.0 (code 35), 0.9.0 (code 34), 0.8.1 (code 33), 0.8.0 (code 32), 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 0.19.0 package uses Android version code 51 and the same signing certificate as 0.18.0 (code 50), 0.17.0 (code 49), 0.16.0 (code 48), 0.15.1 (code 47), 0.15.0 (code 46), 0.14.1 (code 45), 0.14.0 (code 44), 0.13.3 (code 43), 0.13.2 (code 42), 0.13.1 (code 41), 0.13.0 (code 40), 0.12.1 (code 39), 0.12.0 (code 38), 0.11.1 (code 37), 0.11.0 (code 36), 0.10.0 (code 35), 0.9.0 (code 34), 0.8.1 (code 33), 0.8.0 (code 32), 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -393,13 +408,15 @@ XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/holiday
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/career.gd
 ```
 
-Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/interface.gd` with a graphical renderer. It checks display glyphs, touch bounds, modal input and 51 touch targets through a full fight. Repeat with a new disposable save at each resolution.
+Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/interface.gd` with a graphical renderer. It checks display glyphs, touch bounds, modal input and touch targets through a full fight. Repeat with a new disposable save at each resolution.
 
 Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/skin_render.gd` with GLES to compare armor pixels across all 20 swatches and verify a wrap in a frozen battle frame. Set `SKINSHOTS` to an existing folder to keep the images.
 
 For each Android update, prepend a player-facing entry to `RELEASES` in `patch_notes.gd`. The first entry supplies the home-screen version. Run `XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --resolution 1280x720 --fixed-fps 30 -s tests/patch_notes.gd` with a graphical renderer. It checks version consistency, scrolling and closing the popup.
 
 Run `tools/ar/test_search.sh` after Gradle resolves ARCore, with the same ANDROID_HOME and Gradle cache. It uses the SDK's pose transforms with simulated hits and anchors. It checks placement offsets, partial outlines, supported and rejected surface orientations, timing, duplicate frames, stale taps table priority over a lower floor, and projected targets at 3, 4, 5, 8 and 10 m across all local sizes.
+
+Run `tests/graphics.gd` with GLES and a disposable profile for old Eco saves, custom settings, independent controls and AR retry. Set `GRAPHICS_SHOTS` to an existing directory to capture the menus.
 
 Run `tests/ar_light.gd` with GLES at 1280×720 to compare lit and shaded armor pixels, orbit stability, light reversal, estimate dropout, performance fallback and restoration. The Godot AR test uses simulated poses. To check the GLES background orientation, run it without `--headless` at `--resolution 1280x720` with `AR_SHOTS` pointing to an existing temporary directory. On Android check permission denial and retry, initial ARCore installation, plane boundaries, tracking while circling the anchor, focus loss and camera release, replay, Eco, thermal behavior and update installation over the previous version.
 

@@ -13,8 +13,6 @@ final class RoomLight {
     private long last, lastFloor;
     private Frame current;
     private boolean hdr, readFloor;
-    private int slowReads;
-    private long retryAt;
 
     void start(boolean environmental, boolean fullQuality) {
         hdr = environmental;
@@ -24,13 +22,12 @@ final class RoomLight {
 
     void reset() {
         current = null;
-        last = lastFloor = retryAt = 0;
-        slowReads = 0;
+        last = lastFloor = 0;
     }
 
     void observe(Frame frame, Pose inverse, boolean locked, float[] out) {
         long now = frame.getTimestamp();
-        current = locked && ready(now) ? frame : null;
+        current = locked && readFloor ? frame : null;
         // Hold the most recent measurement between camera images.
         if (locked && last != 0 && now >= last && now - last < 100_000_000L) return;
         last = now;
@@ -71,21 +68,6 @@ final class RoomLight {
         if (out[38] + out[39] + out[40] > .00001f) out[31] = 1;
     }
 
-    // Allow a cold camera buffer to recover. Repeated slow acquisitions
-    // retire the optional probes until resume, without touching tracking.
-    boolean ready(long now) {
-        return readFloor && slowReads < 3 && now >= retryAt;
-    }
-
-    void cost(long now, long nanos) {
-        if (nanos > 5_000_000L) {
-            retryAt = now + 2_000_000_000L;
-            slowReads++;
-        } else {
-            slowReads = Math.max(0, slowReads - 1);
-        }
-    }
-
     // Only on demand, after Godot projects the anchor floor with this frame's
     // calibrated camera. No RGB conversion, bitmap, GPU readback or retained image.
     float[] floor(float[] ndc) {
@@ -93,7 +75,6 @@ final class RoomLight {
         Frame frame = current;
         current = null;
         if (frame == null || ndc.length != pixels.length) return level;
-        long start = System.nanoTime();
         try {
             if (lastFloor == frame.getTimestamp()) return level;
             lastFloor = frame.getTimestamp();
@@ -113,8 +94,6 @@ final class RoomLight {
             // Skip this observation instead of waiting for an image.
         } catch (RuntimeException | LinkageError ignored) {
             readFloor = false;
-        } finally {
-            cost(lastFloor, System.nanoTime() - start);
         }
         return level;
     }

@@ -208,7 +208,6 @@ func vent(e, t, dt, sound, cam):
 
 func render(journal, t, cam, sound):
 	view = cam.global_basis
-	eco = get_viewport().scaling_3d_scale < 1.
 	hot = 0
 	cool = 0
 	var dt = t - prev

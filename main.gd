@@ -56,7 +56,11 @@ var garage_fit = 1.
 var notice = ""
 var bubble = 0.
 var rng_seed = 0
+const LightMode = preload("res://ar_illumination.gd").Mode
 var scale_3d = 1.
+var full_detail = true
+var smoothing = true
+var ar_light = LightMode.FULL
 var quiet = false
 const AR = preload("res://ar_view.gd")
 var ar
@@ -84,6 +88,15 @@ func _ready():
 		for key in cfg.get_section_keys("pilot"):
 			if key in fields:
 				set(key, cfg.get_value("pilot", key))
+		# Older saves stored the entire preset as a single resolution scale.
+		scale_3d = .77 if scale_3d == .77 else 1.
+		var native = scale_3d == 1.
+		if !cfg.has_section_key("pilot", "full_detail") or typeof(full_detail) != TYPE_BOOL:
+			full_detail = native
+		if !cfg.has_section_key("pilot", "smoothing") or typeof(smoothing) != TYPE_BOOL:
+			smoothing = native
+		if !cfg.has_section_key("pilot", "ar_light") or typeof(ar_light) != TYPE_INT or !LightMode.values().has(ar_light):
+			ar_light = LightMode.FULL if native else LightMode.SOFT
 		skins.restore(cfg)
 		if typeof(finisher) != TYPE_INT or finisher < 0 or finisher >= Finisher.NAMES.size():
 			finisher = 0
@@ -95,7 +108,7 @@ func _ready():
 	add_child(lighting)
 	garage = Hall.new().hangar()
 	add_child(garage)
-	arena = Hall.new().arena(scale_3d >= 1.)
+	arena = Hall.new().arena(full_detail)
 	add_child(arena)
 	globe = Globe.new()
 	add_child(globe)
@@ -124,7 +137,10 @@ const fields = [
 	"cups",
 	"cup",
 	"quiet",
-	"scale_3d"
+	"scale_3d",
+	"full_detail",
+	"smoothing",
+	"ar_light"
 ]
 
 
@@ -136,10 +152,48 @@ func save():
 	return cfg.save(SAVE)
 
 
+func graphics_preset():
+	if full_detail and scale_3d == 1. and smoothing and ar_light == LightMode.FULL:
+		return "Full"
+	if !full_detail and scale_3d == .77 and !smoothing and ar_light == LightMode.SOFT:
+		return "Eco"
+	return "Custom"
+
+
+func set_graphics(option, index):
+	var old_detail = full_detail
+	match option:
+		"quality", "preset":
+			full_detail = graphics_preset() != "Full" if option == "quality" else index == 0
+			scale_3d = 1. if full_detail else .77
+			smoothing = full_detail
+			ar_light = LightMode.FULL if full_detail else LightMode.SOFT
+		"resolution":
+			scale_3d = 1. if index == 0 else .77
+		"detail":
+			full_detail = index == 0
+		"smoothing":
+			smoothing = index == 0
+		"ar_light":
+			if !LightMode.values().has(index):
+				return
+			ar_light = index
+	configure_quality()
+	if old_detail != full_detail:
+		var old_arena = arena
+		arena = Hall.new().arena(full_detail)
+		arena.visible = old_arena.visible
+		add_child(arena)
+		old_arena.queue_free()
+		rebuild()
+	if save() != OK:
+		tell("Could not save graphics settings")
+
+
 func configure_quality():
-	RenderingServer.global_shader_parameter_set(&"economy", scale_3d < 1.)
+	RenderingServer.global_shader_parameter_set(&"economy", !full_detail)
 	get_viewport().scaling_3d_scale = scale_3d
-	get_viewport().msaa_3d = Viewport.MSAA_2X if scale_3d >= 1. else Viewport.MSAA_DISABLED
+	get_viewport().msaa_3d = Viewport.MSAA_2X if smoothing else Viewport.MSAA_DISABLED
 
 
 func rebuild():
@@ -156,7 +210,7 @@ func rebuild():
 		kit[slot] = preview
 	elif factory:
 		kit.fill(preview)
-	hero.build(kit, paint, scale_3d >= 1.)
+	hero.build(kit, paint, full_detail)
 	hero.apply_skin(skins.selected if page == "skins" else skins.equipped)
 	var frame = kit[1]
 	var crown = Spec.neck[frame] + [.196, .255, .182, .352][kit[0]]
@@ -207,7 +261,7 @@ func go(next):
 	bubble = 0.
 	paused = false
 	var holiday = page == "home" and beach
-	garage.visible = !holiday and page in ["home", "garage", "shop", "settings", "voice"]
+	garage.visible = !holiday and page in ["home", "garage", "shop", "settings", "graphics", "voice"]
 	arena.visible = page in ["fight", "result"]
 	lighting.visible = garage.visible or arena.visible or page == "skins"
 	if !arena.visible:
@@ -284,7 +338,7 @@ func start(kind, in_room = false):
 		["28b2e8", "e56d21", "df2950", "1dbd92", "714eef"][cup] if kind == "cup" else "41729d"
 	)
 	rng_seed = randi()
-	bout = Broadcast.new(cam, audio, arena, [parts, opponent], [paint, ink], rng_seed, scale_3d >= 1.)
+	bout = Broadcast.new(cam, audio, arena, [parts, opponent], [paint, ink], rng_seed, full_detail)
 	bout.sim.finishers[0] = finisher
 	bout.bots[0].apply_skin(skins.equipped)
 	add_child(bout)
@@ -298,7 +352,7 @@ func start(kind, in_room = false):
 		bout.visible = false
 		lighting.visible = false
 		audio.pause_match(true)
-		ar.open(scale_3d >= 1.)
+		ar.open(ar_light)
 	bout.update(0.)
 	if !in_room:
 		walkout()
@@ -410,7 +464,7 @@ func back():
 				voice.stop()
 			elif voice.enabled:
 				voice.begin(-1)
-		"voice":
+		"voice", "graphics":
 			go("settings")
 		"shop":
 			go(shop_from)
@@ -510,7 +564,7 @@ func action(id):
 		"notes":
 			if page == "home" and !choosing:
 				hud.open_notes()
-		"home", "world", "garage", "settings", "voice":
+		"home", "world", "garage", "settings", "graphics", "voice":
 			go(id)
 		"skins":
 			if page == "home":
@@ -577,7 +631,7 @@ func action(id):
 				ar.queue_free()
 				ar = AR.new()
 				add_child(ar)
-				ar.open(scale_3d >= 1.)
+				ar.open(ar_light)
 		"venue", "pin":
 			cup = idx
 			save()
@@ -652,18 +706,9 @@ func action(id):
 			AudioServer.set_bus_mute(0, quiet)
 			audio.play("select", -14.)
 			save()
-		"quality":
-			scale_3d = 1. if scale_3d < 1. else .77
-			configure_quality()
-			# Settings are changed outside combat. Replace the batched
-			# audience here so Eco keeps the original venue budget.
-			var old_arena = arena
-			arena = Hall.new().arena(scale_3d >= 1.)
-			arena.visible = old_arena.visible
-			add_child(arena)
-			old_arena.queue_free()
-			rebuild()
-			save()
+		"quality", "preset", "resolution", "detail", "smoothing", "ar_light":
+			if page != "fight" and page != "result":
+				set_graphics(id.get_slice("/", 0), idx)
 		"unlock":
 			unlock = !unlock
 			if !unlock:
@@ -755,10 +800,10 @@ func _process(dt):
 		if bout.completed:
 			finish()
 	if garage.visible or page == "skins":
-		lighting.redraw(cam, [hero], true, scale_3d < 1.)
+		lighting.redraw(cam, [hero], true, !full_detail)
 	elif ar and bout.visible:
-		lighting.redraw(cam, bout.bots, false, scale_3d < 1., null, ar.illumination, bout.stretch, bout.wear.debris)
+		lighting.redraw(cam, bout.bots, false, !full_detail, null, ar.illumination, bout.stretch, bout.wear.debris)
 	elif arena.visible and bout and !paused:
-		lighting.redraw(cam, bout.bots, false, scale_3d < 1., bout.referee, null, bout.stretch, bout.wear.debris)
+		lighting.redraw(cam, bout.bots, false, !full_detail, bout.referee, null, bout.stretch, bout.wear.debris)
 	if redraw:
 		hud.queue_redraw()

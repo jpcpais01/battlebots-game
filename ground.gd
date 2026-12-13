@@ -217,7 +217,7 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 		slope = -Vector3(ray.x, 0., ray.z) / maxf(.36, ray.y)
 		density = .62 * room.key_power
 		spread = room.penumbra
-		projected = !eco and !room.reduced and density > .015
+		projected = !room.reduced and room.directional()
 	garage = showroom
 	eye = cam.global_position
 	used = 0
@@ -236,7 +236,7 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 		var chest = bot.chest.global_position + bot.chest.global_basis.y * .34
 		var color = Color(bot.paint)
 		var scale1 = bot.scale.x
-		var body = NO_BLOCKERS if eco else shade(bot, skull, chest, scale1)
+		var body = shade(bot, skull, chest, scale1) if projected or !eco else NO_BLOCKERS
 		# The chest blocker also supplies a soft reflection on nearby
 		# metal. Exposed structure no longer returns lacquer color.
 		var ink = Vector3.ZERO
