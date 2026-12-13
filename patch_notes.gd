@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.23.2", "Incoming tide", "Small waves roll into the cove, break into foam and leave a sheen on the sand. The sailboat rides the swell, and the ripples break up its reflection and the sunlight."],
 	["0.23.1", "Closer to the cliffs", "The beach mountains have sharper rock faces and sunlit treetops. Look across the water during the call to battle to see the forest in the foothills."],
 	["0.23.0", "Weight behind the swing", "Watch the hips turn before the shoulders, the knee lead a roundhouse and the guard catch a returning glove. Hooks sweep around the guard and uppercuts rise from below. Momentum now carries across combinations, with a different recovery when a strike is checked."],
 	["0.22.2", "Across the bay", "Look past the sailboat for new volcanic cliffs and wooded foothills. The beach now has arching coconut palms, coral hibiscus and clusters of white frangipani. Eco keeps the same garden with simpler foliage."],

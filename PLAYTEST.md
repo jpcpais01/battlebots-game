@@ -1,5 +1,12 @@
 # Playtest record
 
+## 0.23.2 — Incoming tide
+
+- Compared the home view, phone pickup and a six-second moving shoreline close-up. The old water had long horizontal streaks and a narrow foam band. Wind ripples now break up the reflected sun and sails. The advancing swell steepens, spills into patches of foam and leaves a wet film. Reduced glare after the first render. Boat and swell use the same clock. Reflections use a projected sail, island map and sky colours, with no second camera.
+- Godot 4.7.2 on Mesa llvmpipe with disposable profiles. Passed surf mipmaps, density, reflection map, boat timing, Full and Eco backdrop, profile, call, cancel, phone pickup, view choice and skip with four kits and two hybrids at 30/60/120 Hz. Passed touch, scroll, modal isolation and Back for 59 releases at 960 × 432.
+- Isolated coast at 960 × 450 with two software render threads. Alternated 0.23.1 / new / new / 0.23.1 twice, counting 26 frames per block after five warmups. One draw each. Full median frame times went from 125 to 65 ms and 96 to 101 ms across runs. Eco went from 77 to 97 ms and 114 to 124 ms. Mean process CPU time per frame across both runs went from 218 to 182 ms Full and 195 to 217 ms Eco. High variance, with a possible cost in Eco. Eco skips the second swell, distant layer, cloud lookup and separate seabed sample. Measure on a phone before drawing GPU or battery conclusions.
+- Fresh game assets on the verified 0.23.1 Android host. APK grew by 0.76 MB. Verified package, ARM64, version code 59, AR bridge and host bytes, asset contents, alignment, matching certificate and v2/v3 signatures. No phone or live AR test.
+
 ## 0.23.1 — Closer to the cliffs
 
 - Compared the beach home screen and call sequence at 2304 × 1080 on Mesa llvmpipe. Fitting every texture column between shoreline and skyline made the forests blur and the rock stretch near notches. The new 2048 × 1536 atlas maps by elevation. It includes overlapping tree crowns, eroded rock and shadows baked along the light direction. Adjusted the exposed ledges after the first render showed grid-like bands.

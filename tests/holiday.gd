@@ -41,6 +41,34 @@ func check_grove(beach, full):
 	assert(eco.surface_get_array_index_len(0) < .6 * fine.surface_get_array_index_len(0))
 
 
+func check_surf(beach):
+	var tile = beach.coast.get_shader_parameter("surf")
+	assert(tile == preload("res://surf.png"))
+	var clouds = beach.coast.get_shader_parameter("sky_bounce")
+	assert(clouds == preload("res://sky_bounce.png") and clouds.get_size() == Vector2(384,64))
+	var data = tile.get_image()
+	assert(data.get_size() == Vector2i(512, 512) and data.has_mipmaps())
+	# The alpha channel is a density field, including clear pockets.
+	var lo = 1.
+	var hi = 0.
+	for x in range(0,512,7):
+		for y in range(0,512,7):
+			var foam = data.get_pixel(x,y).a
+			lo = minf(lo,foam)
+			hi = maxf(hi,foam)
+	assert(lo < .1 and hi > .9)
+	# Absolute time should give identical motion on either side of a cut.
+	beach.drift(1.34)
+	var pose = beach.boat.transform
+	beach.drift(2.37)
+	assert(absf(beach.boat.position.y-pose.origin.y) > .01)
+	beach.drift(1.34)
+	assert(beach.boat.transform.is_equal_approx(pose))
+	assert(is_equal_approx(beach.coast.get_shader_parameter("sea_time"),1.34))
+	assert(beach.coast.get_shader_parameter("vessel") == Vector2(pose.origin.x,pose.origin.z))
+	beach.drift(beach.clock)
+
+
 func check_cove(beach):
 	var cliffs = false
 	for node in beach.get_children():
@@ -82,6 +110,7 @@ func test():
 	open()
 	var beach = game.island
 	check_cove(beach)
+	check_surf(beach)
 	check_grove(beach, true)
 	assert(game.beach and beach.visible and !game.garage.visible)
 	assert(game.audio.beds[0].stream.loop_mode == AudioStreamWAV.LOOP_FORWARD)
@@ -129,6 +158,8 @@ func test():
 		game.rebuild()
 		assert(game.hero.skin_id == 12 and game.hero.fine == (i < 4))
 		check_grove(beach, i < 4)
+		if i == 4:
+			check_surf(beach)
 		assert(beach.shades.is_visible_in_tree() and beach.drink.is_visible_in_tree())
 		game._process(.05)
 		game.action("play")
@@ -163,7 +194,7 @@ func test():
 	game.go("home")
 	assert(game.hero.get_parent() == beach.seat and beach.visible)
 	print(
-		"PASS Full and Eco grove meshes, backdrop save, profile, call, cancel, phone pickup, view choice, skip, four kits and two wrapped Eco hybrids at 30/60/120 Hz"
+		"PASS surf texture, boat timing, Full and Eco grove meshes, backdrop save, profile, call, cancel, phone pickup, view choice, skip, four kits and two wrapped Eco hybrids at 30/60/120 Hz"
 	)
 	game.queue_free()
 	await process_frame

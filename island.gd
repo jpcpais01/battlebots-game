@@ -39,6 +39,8 @@ func build():
 	sky.material_override.set_shader_parameter("tide", GRAIN)
 	coast = sky.material_override
 	coast.set_shader_parameter("reef_map", preload("res://reef.res"))
+	coast.set_shader_parameter("sky_bounce", preload("res://sky_bounce.png"))
+	coast.set_shader_parameter("surf", preload("res://surf.png"))
 	coast.set_shader_parameter("ripples", preload("res://ripples.png"))
 	coast.set_shader_parameter("sky_map", preload("res://trade_winds.png"))
 	coast.set_shader_parameter("fronds", preload("res://fronds.png"))
@@ -233,8 +235,13 @@ func shore():
 
 
 func drift(t):
-	boat.position = Vector3(-5. + 2. * sin(t * .084), .024 * sin(t * 2.), -11.)
+	# Keep the boat and its projected reflection on the same clock as
+	# the waves, including a return from another screen.
+	coast.set_shader_parameter("sea_time", t)
+	var x = -5. + 2. * sin(t * .084)
+	var phase = 1.65 * (11. + .18 * x - 3.1 + .36 * sin(x * 1.1)) + t * 1.84 - 2.45
+	boat.position = Vector3(x, .042 * cos(phase) + .014 * sin(t * 2.7), -11.)
 	coast.set_shader_parameter("vessel", Vector2(boat.position.x, boat.position.z))
-	boat.rotation.z = .048 * sin(t * 1.85)
+	boat.rotation.z = -.039 * sin(phase) + .012 * sin(t * 2.7)
 	gulls.position = Vector3(sin(t * .12) * 7., 2.46 + .34 * sin(t * .71), -13.)
 	gulls.rotation.z = .14 * sin(t * .8)
