@@ -3,6 +3,11 @@ extends SceneTree
 const FILE = "res://tests/ridges.bin"
 const COLS = 192
 const ROWS = 8
+# Match tools/bake_ridges.py. UV height is the unskewed elevation
+# of this vertex, so adjacent strips agree on the height of a ledge.
+const ATLAS = Vector2(2048., 1536.)
+const TILE_Y = [0., 512., 1024., 1280.]
+const HEADROOM = 1.12
 var st = SurfaceTool.new()
 var count = 0
 var heights = FileAccess.get_file_as_bytes(FILE).to_float32_array()
@@ -78,7 +83,6 @@ func island(tile, bearing, radius, width, elevation, stride = 1, skew = 0.):
 	var axis = Basis(Vector3.UP, -bearing)
 	var pitch = COLS/stride+1
 	for j in range(0, ROWS+1, stride):
-		var v = j/float(ROWS)
 		var previous = Vector3.ZERO
 		for i in range(0, COLS+1, stride):
 			var k = ((tile*(ROWS+1)+j)*(COLS+1)+i)*2
@@ -86,7 +90,9 @@ func island(tile, bearing, radius, width, elevation, stride = 1, skew = 0.):
 			var h = heights[k]
 			var p = Vector3((u-.5)*width, h*elevation, -radius+width*heights[k+1])
 			p.y *= 1.+skew*(u-.5)
-			var uv = Vector2((u*1023.+.5)/1024., (tile*256.+v*251.+2.5)/1024.)
+			var height = 512. if tile < 2 else 256.
+			var texel = Vector2(u*(ATLAS.x-1.), TILE_Y[tile]+(1.-h/HEADROOM)*(height-1.))
+			var uv = (texel+Vector2(.5,.5))/ATLAS
 			if stride > 1:
 				p.y *= .78+.21*sin(u*9.+bearing)
 			point(axis*p, Color.WHITE, uv)

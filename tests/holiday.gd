@@ -48,6 +48,21 @@ func check_cove(beach):
 			assert(node.mesh.get_surface_count() == 1)
 			assert(node.mesh.get_aabb().size.z > 20.)
 			assert(node.material_override.get_shader_parameter("slopes") == preload("res://ridges.png"))
+			var slopes = preload("res://ridges.png")
+			assert(slopes.get_size() == Vector2(2048, 1536) and slopes.get_image().has_mipmaps())
+			# The four full-sized ridges must map the same elevation to
+			# the same texel, even beside a steep notch in the skyline.
+			var arrays = node.mesh.surface_get_arrays(0)
+			var heights = [6.99, 6.65, 2.52, 2.72]
+			var starts = [0., 512., 1024., 1280.]
+			for tile in 4:
+				for j in 9:
+					for i in range(0,193,8):
+						var k = (tile*9+j)*193+i
+						var h = arrays[Mesh.ARRAY_VERTEX][k].y / heights[tile]
+						var row = arrays[Mesh.ARRAY_TEX_UV][k].y * 1536.
+						var span = 511. if tile < 2 else 255.
+						assert(absf(row - (starts[tile]+.5+span*(1.-h/1.12))) < .01)
 			cliffs = true
 	assert(cliffs)
 	var chart = beach.coast.get_shader_parameter("reef_map").get_image()

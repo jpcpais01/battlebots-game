@@ -11,14 +11,14 @@ void fragment(){
 	vec3 air=mix(vec3(.32,.68,.77),vec3(.69,.85,.94),smoothstep(27.,77.,range_m));
 	vec3 lit=COLOR.rgb;
 	if(UV.y>0.){
-		lit=texture(slopes,UV,-.7).rgb;
+		lit=texture(slopes,UV,-.36).rgb;
 		mist+=.09*(1.-smoothstep(.0,1.7,world.y));
 		lit=mix(vec3(.87,.815,.65),lit,smoothstep(.02,.13,world.y));
 	} else if (UV.y<-.01) {
 		// Distant shrubs reuse canopy variation from the foothill atlas.
 		vec2 shrubs=fract(world.xy*vec2(.127,.71)+world.z*.124);
-		vec3 detail=texture(slopes,vec2(.24+.44*shrubs.x,.829+.121*shrubs.y)).rgb;
-		lit=lit*(.69+.99*detail.g)+vec3(.11,.12,.02)*(-UV.y);
+		vec3 detail=texture(slopes,vec2(.48+.39*shrubs.x,.946+.043*shrubs.y)).rgb;
+		lit=lit*(.43+1.53*detail.g)+vec3(.11,.12,.02)*(-UV.y);
 	}
 	ALBEDO=mix(lit,air,clamp(mist,0.,1.));
 }

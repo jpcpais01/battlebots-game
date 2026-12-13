@@ -1,5 +1,12 @@
 # Playtest record
 
+## 0.23.1 — Closer to the cliffs
+
+- Compared the beach home screen and call sequence at 2304 × 1080 on Mesa llvmpipe. Fitting every texture column between shoreline and skyline made the forests blur and the rock stretch near notches. The new 2048 × 1536 atlas maps by elevation. It includes overlapping tree crowns, eroded rock and shadows baked along the light direction. Adjusted the exposed ledges after the first render showed grid-like bands.
+- Compared the previous and current mesh arrays. All 19,077 vertices and 22,800 triangles match, including the silhouettes and coastline. The terrain still uses one opaque surface and one texture sample per slope fragment. The atlas has three times the pixels and increases the APK by about 1.6 MB.
+- Godot 4.7.2, disposable profiles. Passed the new atlas, mipmap and elevation mapping checks, the reef and foliage checks, Full and Eco backdrop save, profile, call, cancel, phone pickup, mode choice and skip on four kits and two hybrids at 30/60/120 Hz. The 58-release patch history passed its 960 × 432 touch, scroll and Back checks.
+- Reused the verified 0.23.0 Android host with updated version fields and fresh Godot assets. Verified code 58, package, ARM64, host and AR bridge contents, exported assets, alignment, matching certificate and v2/v3 signatures. No phone or live AR test.
+
 ## 0.23.0 — Weight behind the swing
 
 - The guard used to lose its velocity between actions, and the armor could flip as a limb swept sideways. Added persistent torso and arm drives, transported elbow and knee bend planes and recorded the eight link orientations for replay. Jabs, crosses, hooks, uppercuts and both round kicks now have separate arcs and releases. This is still a procedural rig with contact constraints.
