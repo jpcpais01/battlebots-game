@@ -1,5 +1,11 @@
 # Playtest record
 
+## 0.11.1 — Sunset over Pearl Bay
+
+- Refined the existing Skin Shop panorama with a sloping glass spire, a curved silver facade, two terraced towers, warmer cloud layers and broken sunlight on the channel. The bridge, taxi animation, gameplay and Eco behavior remain unchanged. Kept the same 2400×1050 texture dimensions and shader.
+- Compared matched Porcelain previews at 1280×720 in Godot 4.7.2 on Mesa llvmpipe GLES. The shop held at 169 draws and 42,918 primitives before and after. Checked the capsule and shop at 1280×570 in full and Eco modes. The skin, draw, saved collection, airfield and 37-entry patch notes tests passed with disposable profiles. No physical phone performance or installation test.
+- Verified ARM64 games.battlebots.pit 0.11.1 (37), BattleAR, 16 KB alignment, v2/v3/v4, certificate continuity with 0.11.0, both audio banks and ZIP integrity. The shop rendered from the extracted APK assets matched the project capture pixel for pixel. APK SHA-256 41127b443d6eac4bf92ce1a0baf40eaa290261ca35fb636c81a38dfbb2e8eef5.
+
 ## 0.11.0 — Inside fighting
 
 - Added situational shoulder drives, head rams, short elbows and lead-hand feints alongside the eight powered specials. Distance, relative velocity, mass, balance, guard, damage and corner pressure change the odds. A probing step can draw a delayed block without recording a strike. The next decision is open.
