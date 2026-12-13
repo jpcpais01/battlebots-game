@@ -13,7 +13,7 @@ const PHONE = TABLE + Vector3(0, .789, 0)
 const SUN = preload("res://sunlit.gdshader")
 const GRAIN = preload("res://tide.png")
 var matte = ShaderMaterial.new()
-var leaf = ShaderMaterial.new()
+var grove = MeshInstance3D.new()
 var mirror = ShaderMaterial.new()
 var seat = Node3D.new()
 var rng = RandomNumberGenerator.new()
@@ -25,12 +25,9 @@ var gulls
 
 func build():
 	rng.seed = 11119
-	for mat in [matte, leaf]:
-		mat.shader = SUN
-		mat.set_shader_parameter("grain", GRAIN)
-	leaf.set_shader_parameter("leaves", true)
+	matte.shader = SUN
+	matte.set_shader_parameter("grain", GRAIN)
 	matte.set_shader_parameter("fibres", preload("res://fibres.png"))
-	leaf.set_shader_parameter("fibres", preload("res://fibres.png"))
 	mirror.shader = preload("res://sunglass.gdshader")
 	mirror.set_shader_parameter("palms", preload("res://fronds.png"))
 	mirror.set_shader_parameter("sky_map", preload("res://trade_winds.png"))
@@ -155,50 +152,6 @@ func furniture():
 	f.finish(seat, material)
 
 
-func palm(f, base, height, lean, count):
-	var top = base
-	for i in 21:
-		var t = (i + 1) / 21.
-		var end = base + Vector3(lean * t * (2. - t), height * t, .14 * sin(t * PI))
-		var radius = height * (.022 + .025 * (1. - t) ** 4)
-		f.rod(top, end, radius, ["885b43", "92694f", "7f5741"][i % 3], 12, false, radius * 1.075)
-		top = end
-	for i in count:
-		var angle = 2.4 * i
-		var dir = Z.rotated(Y, angle)
-		var side = dir.cross(Y)
-		var length1 = height * rng.randf_range(.41, .69)
-		var rise = .13 + .068 * i
-		var color = ["27623b", "4d932e", "34884b", "609b27", "93b43b"][i % 5]
-		var last = top
-		for j in 37:
-			var u = (j + 1) / 37.
-			var tip = top + length1 * (dir * u + Y * ((rise + .36) * u - .91 * u * u))
-			f.paint("849239")
-			var vein = side * length1 * (.007 - u * .005)
-			f.quad(last-vein, tip-vein, tip+vein, last+vein)
-			var width = (.015 + .14 * sin(PI * u)) * length1
-			for s in [-1, 1]:
-				var offset = (
-					width
-					* (side * s + dir * rng.randf_range(.25, .78) - Y * rng.randf_range(.43, 1.05))
-				)
-				f.paint(color)
-				var fold = offset * .61 + Y * (.032 * length1)
-				var end = last.lerp(tip, .66) + offset
-				var stem = last.lerp(tip,.86)
-				var narrow = last.lerp(tip,.18)
-				f.quad(last, stem, stem + fold, narrow + fold)
-				f.paint(Color(color).darkened(.14))
-				f.tri(narrow + fold, stem + fold, end)
-			last = tip
-	for i in 4:
-		var stem = top + Z.rotated(Y, i * 1.57) * .114
-		f.trans = Transform3D(Basis.IDENTITY,stem)
-		f.shell([[-.109,.026,.027,0],[-.058,.083,.086,0],[.02,.087,.089,0],[.076,.042,.044,0]], "80532a", 9)
-		f.trans = Transform3D.IDENTITY
-
-
 func sloop():
 	var f = Forge.new()
 	f.shell([[-.05,.42,.056,0],[.08,.607,.152,0],[.143,.67,.16,0]], "f5efe3", 24)
@@ -254,48 +207,12 @@ func shore():
 			size * .57
 		)
 	f.finish(self, matte)
-	f = Forge.new()
-	palm(f, Vector3(2.29, -.1, -.44), 2.5, -.45, 13)
-	palm(f, Vector3(-3.33, -.1, -1.76), 2.7, .33, 12)
-	palm(f, Vector3(4.05, -.08, -.96), 2.75, .78, 11)
-	for j in 16:
-		var p = Vector3(
-			(1. if j % 2 else -1.) * rng.randf_range(1.93, 2.87), 0, rng.randf_range(-.8, 1.45)
-		)
-		for k in 9:
-			var d = Z.rotated(Y, k * 2.4)
-			var v = d * rng.randf_range(.19, .62) + Y * rng.randf_range(.21, .76)
-			var side = d.cross(Y) * rng.randf_range(.042,.077)
-			var tone = Color(["146346", "51822a", "a2ba34", "0e583a"][k % 4])
-			var bend = rng.randf_range(.064, .14)
-			var last = p
-			var half_width = Vector3.ZERO
-			for i in range(1,7):
-				var u = i/6.
-				var spine = p + v*u + Y*bend*sin(u*PI)
-				var spread = side * sin(u*PI)
-				for s in [-1,1]:
-					f.paint(tone.lightened(.065*u) if s == 1 else tone.darkened(.19))
-					var rim = spine + spread*s - Y*spread.length()*.38
-					f.quad(last,spine,rim,last+half_width*s-Y*half_width.length()*.38)
-				last = spine
-				half_width = spread
-		for k in 4:
-			var flower = p + Y * rng.randf_range(.32, .54) + X * rng.randf_range(-.24, .24)
-			f.rod(p, flower, .006, "597326", 4)
-			# Hibiscus petals turn out from the throat and overlap at the rim.
-			for i in 5:
-				var axis = X.rotated(Z,i*TAU/5.+j)
-				var side = axis.cross(Z)
-				var center = flower+axis*.041+Z*.012
-				var a = center-side*.026
-				var b = center+side*.026
-				f.paint(["d72e1c","ec4b24","ffdeb2","bd1022"][j%4])
-				f.tri(flower,a,b)
-				f.paint(["ff6132","ff8830","fff7ce","fb3254"][j%4])
-				f.quad(a,b,center+axis*.023+side*.018+Z*.017,center+axis*.026-side*.012+Z*.009)
-			f.rod(flower, flower + Z * .052, .006, "ffe857", 5)
-	f.finish(self, leaf)
+	# All palms, low foliage and blossoms share an opaque surface.
+	grove.material_override = ShaderMaterial.new()
+	grove.material_override.shader = preload("res://grove.gdshader")
+	grove.material_override.set_shader_parameter("fibres",preload("res://fibres.png"))
+	grove.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(grove)
 	sloop()
 	f = Forge.new()
 	for i in 6:

@@ -7,16 +7,18 @@ void vertex(){
 }
 void fragment(){
 	float range_m=length(world-CAMERA_POSITION_WORLD);
-	float mist=.044+.675*smoothstep(24.,76.,range_m);
-	vec3 air=mix(vec3(.29,.674,.813),vec3(.69,.847,.947),smoothstep(27.,81.,range_m));
+	float mist=.024+.79*smoothstep(27.,78.,range_m);
+	vec3 air=mix(vec3(.32,.68,.77),vec3(.69,.85,.94),smoothstep(27.,77.,range_m));
 	vec3 lit=COLOR.rgb;
 	if(UV.y>0.){
-		lit=texture(slopes,UV,-.63).rgb;
-		// Darken the open canopy where the longer east face catches the sun.
-		lit*=mix(vec3(1.),vec3(.86,.78,.785),smoothstep(.0,12.,world.x));
-		lit=mix(lit,vec3(.18,.44,.55),.28*smoothstep(48.,64.,range_m));
-		mist+=.15*exp(-world.y*.82);
-		lit=mix(vec3(.918,.836,.68),lit,smoothstep(.02,.118,world.y));
+		lit=texture(slopes,UV,-.7).rgb;
+		mist+=.09*(1.-smoothstep(.0,1.7,world.y));
+		lit=mix(vec3(.87,.815,.65),lit,smoothstep(.02,.13,world.y));
+	} else if (UV.y<-.01) {
+		// Distant shrubs reuse canopy variation from the foothill atlas.
+		vec2 shrubs=fract(world.xy*vec2(.127,.71)+world.z*.124);
+		vec3 detail=texture(slopes,vec2(.24+.44*shrubs.x,.829+.121*shrubs.y)).rgb;
+		lit=lit*(.69+.99*detail.g)+vec3(.11,.12,.02)*(-UV.y);
 	}
-	ALBEDO=mix(lit,air,mist);
+	ALBEDO=mix(lit,air,clamp(mist,0.,1.));
 }

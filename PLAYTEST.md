@@ -1,5 +1,12 @@
 # Playtest record
 
+## 0.22.2 — Across the bay
+
+- Compared the home view, garden and pickup shots at 1280 × 600. The former peaks had a uniform crumpled surface. Separate volcanic walls and wooded foothills now overlap across the bay. Baking light at consistent world heights removed streaks below the skyline. Arching fronds, coconut clusters, hibiscus and frangipani share one mesh with wind and shaded leaves.
+- Mesa llvmpipe reported 105 draw calls for the home view before and after in both modes. Full rose from 92,045 to 118,853 triangles and Eco from 75,767 to 83,105. Eco uses 22,338 foliage triangles against 41,808 in Full. These are desktop scene counts. Phone performance is unmeasured.
+- Godot 4.7.2 with disposable profiles passed the two foliage meshes, saved backdrop, profile, call, cancel, phone pickup, mode choice and skip checks across four kits and two wrapped Eco hybrids at 30/60/120 Hz. The 56-entry patch history passed its 960 × 432 touch, scroll and Back checks.
+- Reused the verified 0.22.1 Android host with updated version fields and a fresh Godot release export. Checked the game assets, unchanged AR bridge, ARM64 package, code 56, alignment, matching certificate and v2/v3 signatures. No phone or live AR test.
+
 ## 0.22.1 — Eyes on the fight
 
 - Inspected welcome, patrol and count expressions in the visor preview and checked the opening and fight cameras in a 1152 × 540 Cape Town match. Pip now has rounded rectangular eyes, a low amber beacon, shorter winglets and smaller gestures. The smile is reserved for greetings and the escort.

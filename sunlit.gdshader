@@ -4,7 +4,6 @@ uniform sampler2D grain : filter_linear_mipmap,repeat_enable;
 uniform bool furniture=false;
 uniform float raised;
 uniform float upright;
-uniform bool leaves=false;
 uniform bool flock=false;
 uniform sampler2D fibres : filter_linear_mipmap,repeat_enable;
 varying vec3 wp;
@@ -17,11 +16,6 @@ void vertex(){
 		float beat=sin(TIME*4.4+VERTEX.z*4.);
 		VERTEX.y+=wing*(.49*beat-.24);
 	}
-	if(leaves){
-		float wind=sin(VERTEX.x*1.9+VERTEX.z*.4+TIME*1.62);
-		VERTEX.xz+=vec2(.072,.048)*wind*smoothstep(.4,2.8,VERTEX.y);
-		VERTEX.y+=.041*sin(TIME*2.15+VERTEX.z*2.7+VERTEX.x)*smoothstep(.3,1.7,VERTEX.y);
-	}
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 	normal_world=MODEL_NORMAL_MATRIX*NORMAL;
 }
@@ -33,27 +27,10 @@ void fragment(){
 	vec2 p=local.xy+local.z*vec2(.4,.9);
 	vec3 noise=texture(grain,p*1.18).rgb;
 	float diffuse=max(0.,dot(n,sun));
-	float scatter=leaves?.3*abs(dot(n,sun)):0.;
 	float spec=pow(max(0.,dot(reflect(-v,n),sun)),24.);
-	vec3 col=COLOR.rgb*(vec3(.56,.65,.79)+vec3(.63,.53,.42)*diffuse+scatter+.22*n.y);
+	vec3 col=COLOR.rgb*(vec3(.56,.65,.79)+vec3(.63,.53,.42)*diffuse+.22*n.y);
 	col*=.91+noise.r*.18+.14*(noise.g-.5)+.1*(noise.b-.5);
 	col+=.24*spec;
-	if(leaves){
-		float lit=clamp(.24+.63*dot(n,sun)+.32*n.y,0.,1.);
-		float scatter_light=max(0.,dot(-v,sun));
-		float occlusion=smoothstep(.04,.64,wp.y);
-		vec3 leaf_tint=mix(vec3(.24,.45,.54),vec3(1.47,1.34,.83),lit);
-		leaf_tint+=vec3(.46,.29,.06)*scatter_light*scatter_light;
-		vec3 rib=texture(grain,vec2(wp.x+wp.z,wp.y)*vec2(.5,4.)).rgb;
-		col=COLOR.rgb*leaf_tint*(.51+.49*occlusion)*(.69+.44*noise.r+.26*rib.g);
-		col+=vec3(.95,.94,.71)*spec*.29;
-		if(COLOR.r>COLOR.g && wp.y>.74){
-			vec3 bark=texture(fibres,vec2(wp.x+wp.z,wp.y)*vec2(1.7,.58)).rgb;
-			float bands=sin(wp.y*127.+noise.r*5.)*.064;
-			col=COLOR.rgb*(.49+diffuse*.71+bands+.58*(bark.r-.5)+.28*(bark.g-.5));
-			col+=vec3(.17,.18,.13)*pow(abs(dot(n,v)),2.)*.38;
-		}
-	}
 	if(furniture){
 		vec2 q=local.xz;
 		// Woven canvas, teak slats and foil along the hardback edges.

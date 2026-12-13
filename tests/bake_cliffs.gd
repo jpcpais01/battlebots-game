@@ -1,8 +1,8 @@
 extends SceneTree
 # Bake the slopes, beaches and palms into one indexed, opaque draw.
 const FILE = "res://tests/ridges.bin"
-const COLS = 128
-const ROWS = 24
+const COLS = 192
+const ROWS = 8
 var st = SurfaceTool.new()
 var count = 0
 var heights = FileAccess.get_file_as_bytes(FILE).to_float32_array()
@@ -78,7 +78,7 @@ func island(tile, bearing, radius, width, elevation, stride = 1, skew = 0.):
 	var axis = Basis(Vector3.UP, -bearing)
 	var pitch = COLS/stride+1
 	for j in range(0, ROWS+1, stride):
-		var v = j*.935/22. if j <= 22 else (.974 if j==23 else 1.)
+		var v = j/float(ROWS)
 		var previous = Vector3.ZERO
 		for i in range(0, COLS+1, stride):
 			var k = ((tile*(ROWS+1)+j)*(COLS+1)+i)*2
@@ -86,7 +86,7 @@ func island(tile, bearing, radius, width, elevation, stride = 1, skew = 0.):
 			var h = heights[k]
 			var p = Vector3((u-.5)*width, h*elevation, -radius+width*heights[k+1])
 			p.y *= 1.+skew*(u-.5)
-			var uv = Vector2((u*1023.+.5)/1024., (tile*512.+v*511.+.5)/1024.)
+			var uv = Vector2((u*1023.+.5)/1024., (tile*256.+v*251.+2.5)/1024.)
 			if stride > 1:
 				p.y *= .78+.21*sin(u*9.+bearing)
 			point(axis*p, Color.WHITE, uv)
@@ -105,85 +105,80 @@ func palm(axis, base, size):
 	for j in 3:
 		var t = (j+1)/3.
 		var top = base.lerp(tip,t)+Vector3.RIGHT*size*lean*.26*sin(PI*t)
-		var r = size*.028
+		var r = size*.019
 		for p in [last-Vector3.RIGHT*r, last+Vector3.RIGHT*r, top+Vector3.RIGHT*r, top-Vector3.RIGHT*r]:
 			point(axis*p,trunk)
 		pair(count-4,count-3,count-2,count-1)
 		last = top
-	for j in 8:
-		var a = j*2.4
+	for j in 9:
+		var a = j*2.4 + lean
 		var d = Vector3(sin(a),0,cos(a))
-		var span = size*rng.randf_range(.31,.52)
+		var span = size*rng.randf_range(.38,.62)
 		var rise = rng.randf_range(.1,.45)
-		var crown = tip+(d*.47+Vector3.UP*rise)*span
-		var col = Color("123934").lerp(Color("437532"), rng.randf()*.84)
-		var edge = Vector3.UP*span*.092
-		var end = tip+(d+Vector3.UP*(rise-.36))*span
-		for p in [tip, crown+edge, end, crown-edge]:
-			point(axis*p,col)
-		st.add_index(count-4)
-		st.add_index(count-3)
-		st.add_index(count-1)
-		st.add_index(count-3)
-		st.add_index(count-2)
-		st.add_index(count-1)
-		if j%2==0:
-			var leaflet = crown.lerp(end,.48)-edge*1.41
-			point(axis*leaflet,col.darkened(.13))
-			st.add_index(count-1)
-			st.add_index(count-2)
-			st.add_index(count-3)
+		var col = Color("174333").lerp(Color("618b31"),rng.randf()*.86)
+		var prev = tip
+		for k in range(1,4):
+			var t = k/3.
+			var end = tip+(d*t+Vector3.UP*((rise+ .42)*t-.89*t*t))*span
+			var edge = Vector3.UP*span*(.079-.018*k)
+			for p in [prev-edge,prev+edge,end+edge,end-edge]:
+				point(axis*p,col if p.y < prev.y else col.lightened(.053))
+			pair(count-4,count-3,count-2,count-1)
+			prev = end
 
 
 func cay(bearing, radius, width, scale):
 	var axis = Basis(Vector3.UP, -bearing)
 	var row = []
 	var previous = Vector3.ZERO
-	for i in 65:
-		var u = i/64.
-		var mass = pow(sin(PI*u) if i<64 else 0.,.61)
+	for i in 193:
+		var u = i/192.
+		var mass = pow(sin(PI*u) if i<192 else 0.,.61)
 		var center = Vector3(width*(u-.5),0.,-radius+width*(.094*sin(u*7.7)+.031*cos(u*3.1)))
-		var top = center+Vector3.UP*mass*scale*.136
-		var canopy = scale*mass*(.157+.153*rng.randf()+.076*sin(u*16.)+.037*cos(u*34.))
+		var top = center+Vector3.UP*mass*scale*(.109+.025*sin(u*28.)+.01*rng.randf())
+		var canopy = scale*mass*(.205+.113*rng.randf()+.049*sin(u*16.)+.045*cos(u*34.)+.038*sin(u*105.))
 		var treeline = top+Vector3.UP*canopy
 		var front = center+Vector3.BACK*mass*(.72+sin(u*18.)*.33)
 		var last = count
-		var green = Color("123e29").lerp(Color("6f9028"), rng.randf())
+		var green = Color("1c5237").lerp(Color("588a36"), rng.randf())
 		if i:
 			trace(previous,axis*front)
 		previous = axis*front
 		point(axis*front,Color("c7efde"))
-		point(axis*front.lerp(top,.28),Color("fff3db"))
-		point(axis*top,Color("edcc8f"))
-		point(axis*top,Color("163c32"))
-		point(axis*treeline,green)
-		point(axis*(treeline+Vector3.UP*(.023+.048*sin(i*1.4)*cos(i*2.7))*mass),green.lightened(.13))
+		point(axis*front.lerp(top,.28),Color("fae3c2"))
+		point(axis*top,Color("c7ab7c"))
+		point(axis*top,Color("203d30"))
+		point(axis*treeline,green,Vector2(.5,-.5))
+		point(axis*(treeline+Vector3.UP*(.023+.048*sin(i*1.4)*cos(i*2.7))*mass),green.lerp(Color("98ae4b"),.36),Vector2(.5,-.75))
 		if i:
 			for j in [0,1,3,4]:
 				pair(last+j-6,last+j-5,last+j+1,last+j)
 		row.append(top)
 	# Clumps of palms with breaks between them, small crowns at the edges.
-	for center in [13,26,34,52]:
-		for i in 5:
-			var t = center+rng.randi_range(-5,5)
-			palm(axis,row[t],rng.randf_range(.44,.94)*scale)
+	for center in [16,49,67,92,113]:
+		for i in 4:
+			var t = roundi(1.5*center)+rng.randi_range(-10,10)
+			palm(axis,row[t],rng.randf_range(.48,1.17)*scale)
 
 
 func _initialize():
-	if heights.size() != 4*(COLS+1)*(ROWS+1):
+	if heights.size() != 8*(COLS+1)*(ROWS+1):
 		push_error("Run tools/bake_ridges.py before baking the headlands")
 		quit(1)
 		return
 	chart.fill(Color(1.,0.,1.))
 	rng.seed = 28569
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	island(0,-.608,35.,21.1,5.34)
-	island(1,.405,38.,23.9,5.24)
-	island(1,-.432,66.,32.,5.98,4,-1.51)
-	island(0,.813,64.,44.,6.38,4,1.3)
-	island(1,1.48,58.,26.,4.51,4,-1.6)
-	cay(-.685,21.,9.2,.82)
-	cay(.487,23.,10.1,.82)
+	# Keep the distant volcanic plugs behind independent, wooded spurs.
+	island(0,-.614,39.,25.7,6.99)
+	island(1,.404,42.,27.3,6.65)
+	island(2,-.567,30.5,17.4,2.52)
+	island(3,.413,32.5,20.8,2.72)
+	island(1,-.432,66.,32.,6.38,2,-1.51)
+	island(0,.813,64.,44.,6.38,2,1.3)
+	island(3,1.48,58.,26.,4.51,2,-1.6)
+	cay(-.705,21.,8.55,.73)
+	cay(.51,23.,9.4,.74)
 	cay(1.09,26.,6.8,.62)
 	var mesh = st.commit()
 	if mesh.get_surface_count() != 1 or mesh.surface_get_array_len(0) != count:

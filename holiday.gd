@@ -203,6 +203,7 @@ func handset():
 
 func enter(hero):
 	actor = hero
+	grove.mesh = preload("res://grove.res") if hero.fine else preload("res://grove_eco.res")
 	# Keep the arena lookup on the shared material, even if the player
 	# changes skins, rebuilds the preview or leaves during the cutscene.
 	indoor_finish = hero.finish_material

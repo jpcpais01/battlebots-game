@@ -1,4 +1,4 @@
-"""Generate two volcanic watersheds and their sunlight map, entirely offline.
+"""Bake two volcanic massifs and their two nearer forested spurs.
 Run from the root, followed by godot --headless -s tests/bake_cliffs.gd.
 """
 from pathlib import Path
@@ -8,16 +8,22 @@ from scipy import ndimage as ndi
 from scipy.interpolate import PchipInterpolator
 
 ROOT = Path(__file__).resolve().parents[1]
-W, H = 1024, 512
-SAMPLES = (129, 25)
-# The caldera rim and its saddle, expressed as fractions of the island span.
+W, H = 1024, 256
+SAMPLES = (193, 9)
+# Each crest is independent of the shore below. Broad, eroded summits
+# break into narrow scarps, a saddle and a second, lower shoulder.
 CRESTS = [
-    [(0,0),(.07,.08),(.12,.2),(.2,.315),(.29,.64),(.32,.68),(.365,.495),
-     (.41,.62),(.462,.918),(.49,1),(.511,.963),(.53,.73),(.556,.72),(.587,.813),
-     (.63,.52),(.71,.34),(.765,.24),(.81,.248),(.87,.111),(.94,.064),(1,0)],
-    [(0,0),(.07,.061),(.19,.185),(.27,.406),(.36,.49),(.43,.441),
-     (.53,.69),(.57,.782),(.61,.721),(.651,.994),(.67,.927),(.73,.61),(.76,.625),
-     (.81,.392),(.9,.141),(.975,.021),(1,0)]]
+    [(0,0),(.09,.15),(.18,.32),(.242,.51),(.284,.548),(.312,.495),
+     (.373,.66),(.39,.675),(.426,.914),(.446,.934),(.46,.996),(.499,1.),
+     (.51,.965),(.538,.95),(.556,.786),(.604,.716),(.638,.792),(.666,.757),
+     (.685,.64),(.709,.608),(.76,.363),(.825,.28),(.866,.255),(.96,.04),(1,0)],
+    [(0,0),(.1,.078),(.189,.29),(.233,.33),(.283,.516),(.34,.59),(.39,.55),
+     (.437,.633),(.514,.952),(.54,.986),(.557,.951),(.59,.92),(.624,.677),
+     (.663,.591),(.723,.655),(.78,.426),(.865,.33),(.96,.07),(1,0)],
+    [(0,0),(.134,.45),(.205,.84),(.269,1.),(.378,.715),(.517,.53),
+     (.597,.322),(.703,.41),(.84,.186),(1,0)],
+    [(0,0),(.104,.185),(.213,.246),(.325,.536),(.361,.54),(.474,.376),
+     (.55,.41),(.665,.735),(.745,.934),(.8,.96),(.91,.376),(1,0)]]
 
 
 def ramp(lo, hi, x):
@@ -33,102 +39,112 @@ def terrain(which):
     rng = np.random.default_rng(71981+which)
     row,col = np.indices((H,W),dtype='f')
     u,v = col/(W-1),row/(H-1)
+    spur = which >= 2
+    sun = 1 if which % 2 == 0 else -1
 
-    def field(dx,dy,coordinate=col):
+    def field(dx,dy,x=col,y=row):
         grid = rng.standard_normal((int(H/dy)+6,int(W/dx)+7)).astype('f')
-        return ndi.map_coordinates(grid, [row/dy+2, coordinate/dx+3], mode='reflect')
+        return ndi.map_coordinates(grid, [y/dy+2,x/dx+3], mode='reflect')
 
-    # Spurlines fan out from the summit. Deflect the drainage lines at
-    # several scales to form branches instead of a repeating rib pattern.
-    q = col+(512-col)*v*.29+field(99,186)*19*v+field(48,81)*5+field(14,32)*1.9
-    crest = PchipInterpolator(*zip(*CRESTS[which]))(np.clip(q/W,0,1)).astype('f')
-    gullies = field(54,245,q)*.68+field(25,145,q)*.36+field(11,63,q)*.16
-    rough = field(13,57,q)*.56+field(6,23,q)*.28+field(3,10,q)*.15
-    rock = field(2,7,q)*.51+field(6,4,q)*.28+field(19,3)*.29
-    # The outer rows go down to sea level along a winding coastal apron.
-    shore = np.sin(u*np.pi).clip(0,1)**.7
-    z = (.25+.75*shore)*(v-.39) + field(99,500)*.054
-    z += field(44,280)*.023
-    z = ndi.gaussian_filter(z, (5,8))*.51
-    valley = ramp(.005,.46,v)*ramp(1.,.51,v)
-    land = crest*(1-v)**1.89
-    land *= 1+.028*rough+.027*rock
-    land += valley*shore*(.086*gullies+.032*rough)
-    land += (.019*field(54,48)+.0065*field(12,21))*np.sin(np.pi*v)
-    land *= ramp(0,.14,u)*ramp(1,.86,u)
-    land = np.maximum(land,.054*shore*(1-v))
-    apron = (.023+.007*field(32,136)+.004*field(9,43))*shore
-    land = (.5*(land+apron+np.sqrt(.0011+(land-apron)**2)))*ramp(1,.84,v)
-    land += .011*shore*ramp(.992,.974,v)
-    land *= ramp(0,.037,u)*ramp(1,.963,u)
-    land[-1,:] = 0
+    # Broad, asymmetric outlines. Sample silhouette variation along x
+    # only so a notch in the skyline doesn't turn into a bump below it.
+    ridge = PchipInterpolator(*zip(*CRESTS[which]))(u[0]).astype('f')
+    broken = .023*field(21,80)[0]+.012*field(8,40)[0]+.007*field(2,30)[0]
+    ridge = np.maximum(0,ridge+broken*ramp(.02,.4,ridge))
+    # Compute light in regularly spaced world sections. Differentiating
+    # after fitting the mesh to the skyline would emboss every notch
+    # vertically down the cliff and stretch the tree crowns.
+    land = (1.-v)*1.12
+    ratio = .104 if spur else .267
+    y = W*ratio*land
+    base = np.sin(np.pi*u).clip(0,1)**.65
+    # Work in vertical sections at real elevations, so the cliff seams
+    # run down the basalt and the vegetation has a consistent crown size.
+    x = col+(512-col)*(1-land)*.39+18*field(116,83,col,y)+5*field(28,37,col,y)+sun*y*.21
+    rib = field(45,99,x,y)*.79+field(21,51,x,y)*.33+field(9,35,x,y)*.14
+    clefts = field(4,32,x,y)*.61+field(2,17,x,y)*.36
+    cap = .53+.093*field(73,98,x,y)+.026*rib
+    shelf = ramp(cap+.09,cap-.12,land)
+    drop = np.maximum(0.,1.-land)
+    flank = drop**1.39 if spur else .18*drop+.82*drop**2.1
+    z = (.20*flank + .019*rib + .002*clefts + .016*shelf)*base
+    z += field(109,182,x,y)*.03 + field(38,28,x,y)*.008
+    # Round off the shoulders while keeping the steep outcrops.
+    z = ndi.gaussian_filter(z, (1.3,1.1))
+    z -= .145
 
-    # Differentiate in world space, including the curvature of the shoreline.
-    # A short path over the height field finds peaks between each cell and sun.
-    height = land*W*.224
     def normal(scale):
-        g = ndi.gaussian_filter(height,scale)
+        g = ndi.gaussian_filter(z*W,scale)
         gy,gx = np.gradient(g)
-        zy,zx = np.gradient(z*W)
-        dz = gy/np.maximum(.17,zy)
-        dx = gx-dz*zx
-        up = 1/np.sqrt(1+dx*dx+dz*dz)
-        return -dx*up,up,-dz*up
+        dy = gy/(y[1,0]-y[0,0])
+        dx = gx
+        nz = 1/np.sqrt(1+dx*dx+dy*dy)
+        return -dx*nz,-dy*nz,nz
 
-    sun = 1 if not which else -1
-    nx,ny,nz = normal(4.5)
-    fx,fy,fz = normal(1.3)
-    direct = (.82*sun*nx+.551*ny-.15*nz)*.58+(.82*sun*fx+.551*fy-.15*fz)*.42
+    nx,ny,nz = normal(6.)
+    fx,fy,fz = normal(2.35)
+    slope = .74*ny+.26*fy
+    light = (.87*sun*(.68*nx+.32*fx)+.51*slope-.12*nz)
+    # Test the sun ray against successively more distant spurs.
     shadow = np.zeros_like(v)
-    for k in (6,11,19,32,55,92,144,211,301,407):
-        dz = np.roll(z,k*-sun,axis=1)-z
-        obstacle = ndi.map_coordinates(height,[row-(dz*W+.19*k), col+k*sun],
-                                        order=1, mode='constant')
-        shadow = np.maximum(shadow,(obstacle-height)/k)
-    sunlit = ramp(-.16,.97,direct)*ramp(1.15,.42,shadow)
-    occlusion = ramp(11,-8,ndi.gaussian_filter(height,19)-height)
-    ambient = (.44+.48*occlusion+.08*ny)
-    # Smaller canopy clumps below the exposed rim. Shadow colours lean
-    # towards the ocean. Sun-facing slopes take a warm, dry yellow-green.
-    leaves = field(3,3)*.59+field(1.2,1.3)*.36+field(10,9)*.36
-    variation = .48*field(34,31)+leaves*.32+.36*field(86,78)
-    forest = mix(np.array([21,57,51]),np.array([94,129,54]),ramp(-1.6,1.29,variation))
-    cliff = mix(np.array([45,43,51]),np.array([156,134,115]),ramp(-1.5,1.5,rock+rough))
-    # Walls facing the lagoon expose long shelves of basalt at
-    # altitude. Woody vegetation gathers inside sheltered folds.
-    fracture = field(9,83,q)*.06+field(2,26,q)*.03 + rough*.046
-    exposure = ramp(.84,.49,ny+fracture+.053*rock)*ramp(.15,.55,land)
-    exposure = np.maximum(exposure,.54*ramp(.69,.98,land))
-    surface = mix(forest,cliff,exposure)
-    ambient_color = np.array([.48,.69,.88])*ambient[...,None]+np.array([.026,.082,.177])
-    key = sunlit[...,None]*np.array([1.54,1.06,.51])
-    light = surface*(ambient_color+key)+np.array([9.,20.,30.])
-    # Canopy occlusion and light on individual crowns.
-    canopy = field(4.5,6.1)*.52+field(2,3)*.27+leaves*.29
-    crown_light = np.roll(canopy,-sun*2,axis=1)-canopy
-    light *= (1+.168*leaves+.081*rock+.15*canopy-.148*crown_light)[...,None]
-    light *= (1+.21*sunlit)[...,None]
-    light += ramp(.26,.9,land)[...,None]*np.array([14,12,16])
-    # Narrow band of beach and pale wet sand at the water's edge.
-    light = mix(light,np.array([235.,212.,155.]),ramp(.972,.985,v+.004*leaves))
-    # A little sky light in recessed valleys to lift the darkest cuts.
-    light = mix(light,np.array([90.,144.,173.]),.11*ramp(.35,.03,land))
+    for k in (6,13,22,34,56,94,153,243):
+        col2 = col+sun*k
+        top = np.interp(col2,np.arange(W),ridge)*W*ratio
+        row2 = np.where(y+.57*k > top, -1., row-.57*k/(y[0,0]-y[1,0]))
+        wall = ndi.map_coordinates(z,[row2,col2],order=1,mode='constant',cval=-1)
+        shadow = np.maximum(shadow,(wall-z)*W/k)
+    direct = ramp(-.13,.97,light)*ramp(.68,.065,shadow)
+    occlusion = ramp(12,-10,ndi.gaussian_filter(z*W,17)-z*W)
 
-    # The same parameters drive UV and position on the device. Retain
-    # extra samples near the crest and at the break in the beach slope.
+    # Weathered lava, bands of scree and broken vegetated ledges.
+    fissure = field(2,15,x,y)*.42+clefts*.55+.26*field(7,4,x,y)
+    strata = field(17,2,x,y+rib*5.+.13*x)
+    stone = mix(np.array([48,54,65]),np.array([192,162,129]),
+                ramp(-1.65,1.7,fissure+.36*strata+.23*rib))
+    trees = field(4,3,col,y)*.53+field(1.6,1.65,col,y)*.39+field(8,8,col,y)*.35
+    exposure = ramp(.87,.41,slope+.13*trees+.1*fissure)*ramp(.26,.64,land+.05*rib)
+    if spur:
+        exposure *= .083
+    else:
+        exposure *= 1.-.83*ramp(.91,1.,land)
+    canopy = .52*field(22,16,col,y)+.31*field(78,36,col,y)+.37*trees
+    forest = mix(np.array([20,63,53]),np.array([88,126,60]),ramp(-1.4,1.55,canopy))
+    # Sun catches the top of each clump, leaving cool pockets beneath.
+    edge = trees - ndi.shift(trees,(2,-sun*2),order=1)
+    forest *= np.clip(1.+.21*trees+.15*edge,.44,1.69)[...,None]
+    surface = mix(forest,stone,exposure)
+    ambient = (.58+.42*occlusion)[...,None]*np.array([.50,.65,.76])
+    key = direct[...,None]*np.array([1.01,.79,.53])
+    light = surface*(ambient+key)+np.array([7.,18.,26.])
+    # Humidity settles in the gap between the foothills and the summit.
+    fog = .10+.43*ramp(.68,.04,land) if not spur else .055+.15*ramp(.59,.02,land)
+    light = mix(light,np.array([122,179,203]),fog)
+    if not spur:
+        # Fragments of cloud hang where the slopes meet the warm air
+        # over the lagoon. Wisps follow the saddle, clear of the peak.
+        cloud = field(86,19,col,y) + .64*field(36,9,col,y)+.29*field(7,4,col,y)
+        distance = (land-.415-.064*np.sin(10.*u))/.123
+        veil = ramp(-.36,1.8,cloud-distance**2)
+        light = mix(light,np.array([211.,231.,242.]),veil*.45)
+
+    land = ridge*(1.-v)
+    coordinates = [(1.-land/1.12)*(H-1),col]
+    def drape(data):
+        return ndi.map_coordinates(data,coordinates,order=1,mode='nearest')
+    light = np.stack([drape(c) for c in light.transpose(2,0,1)],axis=-1)
+    z = drape(z)
     cols,rows=SAMPLES
-    coords=np.meshgrid(np.linspace(0,W-1,cols),np.r_[np.linspace(0,.935,rows-2),.974,1.]*(H-1))
+    coords=np.meshgrid(np.linspace(0,W-1,cols),np.linspace(0,H-1,rows))
     def sample(data):
-        return ndi.map_coordinates(ndi.gaussian_filter(data,(2.3,1.85)),coords[::-1],order=1)
+        return ndi.map_coordinates(data,coords[::-1],order=1)
     h = sample(land)
-    h[0] = np.maximum(h[0],sample(ndi.maximum_filter(land,(3,6)))[0])
-    h[-1] = 0
     h[:,[0,-1]]=0
     data = np.stack((h,sample(z)),axis=-1).astype('<f4')
+    assert np.isfinite(data).all() and np.isfinite(light).all()
     return np.uint8(np.clip(light,0,255)),data
 
 
 if __name__ == '__main__':
-    tiles = [terrain(i) for i in range(2)]
+    tiles = [terrain(i) for i in range(len(CRESTS))]
     Image.fromarray(np.vstack([t[0] for t in tiles])).save(ROOT/'ridges.png')
     np.stack([t[1] for t in tiles]).tofile(ROOT/'tests/ridges.bin')

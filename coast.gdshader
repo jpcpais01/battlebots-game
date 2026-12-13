@@ -60,6 +60,8 @@ void fragment(){
 			vec2 shadow_uv=.5+p*.139+vec2(.006,.003)*sin(1.57*t+p.y*2.);
 			float dapple=texture(fronds,clamp(shadow_uv,.001,.999)).r;
 			float undergrowth=smoothstep(1.34,2.1,abs(p.x)+.54*(stone.r-.5))*(1.-smoothstep(.36,1.65,abs(p.y)));
+			float roots=1.-smoothstep(.0,.57,abs(abs(p.x)-2.01)+.18*(stone.r-.5));
+			shade+=.49*roots*(1.-smoothstep(.74,1.85,abs(p.y)));
 			sand*=mix(vec3(1.),vec3(.38,.51,.69),clamp(.78*dapple+shade*.88+undergrowth,0.,1.21));
 			if(!economy){
 				vec3 detail=texture(tide,p*.81).rgb;
@@ -112,7 +114,7 @@ void fragment(){
 			float hit=sky.y*to_peak/crest;
 			float shade=smoothstep(.0,.034,profile.g*.22-max(0.,hit))*
 				smoothstep(.0,3.,to_peak)*(1.-smoothstep(41.,71.,crest));
-			bounce=mix(bounce,vec3(.035,.255,.233)+.21*max(.0,sky.y),shade);
+			bounce=mix(bounce,vec3(.046,.318,.307)+.21*max(.0,sky.y),shade);
 			float beach=profile.r*profile.a;
 			sea=mix(sea,vec3(.08,.76,.705),beach*.74);
 			sea+=vec3(.31,.41,.38)*beach*beach*smoothstep(.41,.73,wave.z+.2*stone.g);
