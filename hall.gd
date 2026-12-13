@@ -6,6 +6,7 @@ var sponsor = []
 var surface
 var mat
 var people
+var haze_mat
 var terraces = []
 var seed_rng = RandomNumberGenerator.new()
 static var haze
@@ -259,11 +260,63 @@ func halo(mesh, center, size, color, code):
 		mesh.vertices += 1
 
 
+# Distance from centre, seat height and number of seats per face.
+const SEATS = [
+	Vector3(5.83, .535, 12), Vector3(6.39, .923, 13), Vector3(6.96, 1.33, 14),
+	Vector3(8.06, 2.59, 16), Vector3(8.65, 2.91, 17), Vector3(9.24, 3.23, 18),
+	Vector3(10.49, 4.39, 19), Vector3(11.13, 4.82, 20)
+]
+
+
+func balconies(barrier, beam, angle, side, detailed):
+	var warm = side % 2 == 1
+	var accent = "bf5b32" if warm else "3887ab"
+	for level in 2:
+		var y = 2.46 + level * 1.79
+		var z = 2.78 + level * 2.3
+		var half_width = (4.85 + z) * .414214
+		var width = 2. * half_width
+		barrier.box(Vector3(0, y, z + .119), Vector3(width + .1, .34, .234), "0b141f")
+		barrier.box(Vector3(0, y - .188, z + .3), Vector3(width, .084, .73), "040914")
+		barrier.box(Vector3(0, y - .164, z - .054), Vector3(width, .016, .068), accent)
+		barrier.box(Vector3(0, y + .168, z - .038), Vector3(width, .032, .082), "3d5267")
+		halo(beam, Vector3(0, y - .169, z - .099), Vector2(width, .48), accent, 9.)
+		for end in [-1, 1]:
+			var x = (half_width - .081) * end
+			barrier.box(Vector3(x, y + .445, z + .083), Vector3(.125, 1.27, .166), "172637")
+			barrier.box(Vector3(x, y + .47, z - .017), Vector3(.036, .569, .041), "556e80")
+			var length = half_width - 1.66
+			var center = end * (1.344 + length * .5)
+			barrier.box(Vector3(center, y, z - .016), Vector3(length, .16, .035), "152333")
+			for q in 5:
+				var loc = Vector3(end * (1.44 + (length - .2) * q * .25), y, z - .04)
+				barrier.box(loc, Vector3(.065, .141, .019), accent, 0, Vector3(0, 0, end * .414))
+		var led = Label3D.new()
+		led.font = preload("res://pitlane.ttf")
+		led.pixel_size = .0041
+		led.position = barrier.trans * Vector3(0, y - .04, z - .031)
+		led.rotation.y = angle + PI
+		led.font_size = 42
+		led.outline_size = 0
+		fence[-1].add_child(led)
+		sponsor.append(led)
+	if detailed:
+		# Dark risers and amber step nosings keep gaps between fans in shadow.
+		for seat in SEATS:
+			var z = seat.x - 4.85
+			var width = seat.x * .82843
+			barrier.box(Vector3(0, seat.y - .37, z), Vector3(width, .486, .54), "070e1a")
+			for end in [-1, 1]:
+				barrier.box(Vector3((width * .5 - .202) * end, seat.y - .17, z - .281),
+					Vector3(.212, .024, .031), "8d6840")
+
+
 func arena(detailed := true):
 	deck(true)
 	var links = ShaderMaterial.new()
 	links.shader = preload("res://cage.gdshader")
-	var haze_mat = ShaderMaterial.new()
+	links.set_shader_parameter("venue", true)
+	haze_mat = ShaderMaterial.new()
 	haze_mat.shader = preload("res://beam.gdshader")
 	var f = Forge.new(-1, detailed)
 	for i in 8:
@@ -283,8 +336,8 @@ func arena(detailed := true):
 					var pin = Vector3(-2 + side * .067, h, -.151)
 					b.rod(pin, pin - Vector3.BACK * .014, .022, "93a3b6", 6)
 		for x in [-1.76, -1.47, -1.18, -.89, -.6, -.31, 0, .31, .6, .89, 1.18, 1.47, 1.76]:
-			b.box(Vector3(x, 1.96, 0), Vector3(.042, .122, .128), "344053", .009)
-			b.rod(Vector3(x, .09, 0), Vector3(x, .21, 0), .015, "27384a", 6)
+			b.box(Vector3(x, 1.96, 0), Vector3(.042, .122, .128), "344053")
+			b.box(Vector3(x, .15, 0), Vector3(.028, .12, .029), "27384a")
 		b.box(Vector3(0, 2.017, -.024), Vector3(3.91, .013, .046), "71b6d5", 0, Vector3.ZERO, 1, true)
 		b.box(Vector3(0, .39, .066), Vector3(3.92, .025, .049), "37425a")
 		for x in [-1.49, 1.49]:
@@ -301,8 +354,8 @@ func arena(detailed := true):
 				)
 		b.box(
 			Vector3(-2, 1.04, -.11),
-			Vector3(.136, 1.76, .042),
-			"e04820" if i % 2 else "2285a3",
+			Vector3(.098, 1.76, .042),
+			"ad3920" if i % 2 else "116888",
 			0,
 			Vector3.ZERO,
 			1,
@@ -311,13 +364,19 @@ func arena(detailed := true):
 		for j in 5:
 			b.box(
 				Vector3(-2, .7 + j * .17, -.135),
-				Vector3(.099, .045, .02),
+				Vector3(.079, .032, .02),
 				"b7d7e8",
 				0,
 				Vector3(0, 0, .4),
 				1,
 				true
 			)
+		if detailed:
+			for side in [-1, 1]:
+				var x = -2. + .071 * side
+				b.box(Vector3(x, 1., -.121), Vector3(.02, 1.87, .026), "475564")
+				for y in [.622, 1.456]:
+					b.box(Vector3(x, y, -.14), Vector3(.017, .059, .019), "adc9e2", 0., Vector3.ZERO, 1., true)
 		b.fine = detailed
 		b.box(Vector3(0, 1.96, 0), Vector3(4., .106, .108), "141a25", .024)
 		fence.append(b.finish(self, links))
@@ -342,7 +401,7 @@ func arena(detailed := true):
 		for x in [-1.43, 1.43]:
 			var loc = Vector3(x, 4.54, 2.11)
 			var bottom = Vector3(x * .6, .07, -.76)
-			beam.paint("87caff", true)
+			beam.paint("ffbb84" if i % 2 else "9cd3ff", true)
 			for idx in [0, 1, 2, 2, 1, 3]:
 				var vertex = [
 					loc - Vector3.RIGHT * .136,
@@ -350,27 +409,34 @@ func arena(detailed := true):
 					bottom - Vector3.RIGHT * 1.18,
 					bottom + Vector3.RIGHT * 1.18
 				][idx]
-				beam.st.set_uv(Vector2(idx % 2, idx / 2))
-				beam.st.set_normal(Vector3.UP)
+				beam.st.set_uv(Vector2(idx % 2, idx >> 1))
+				beam.st.set_normal(beam.trans.basis.x)
 				beam.st.add_vertex(beam.trans * vertex)
-			barrier.box(loc, Vector3(.391, .214, .421), "223449", .053)
+			barrier.box(loc, Vector3(.391, .214, .421), "223449", .018)
+			barrier.box(loc + Vector3(0, .151, 0), Vector3(.143, .269, .213), "3e5061")
 			barrier.box(
-				loc + Vector3(0, -.11, -.108), Vector3(.314, .125, .274), "a1e5ff", 0, Vector3.ZERO, 1, true
+				loc + Vector3(0, -.11, -.108), Vector3(.245, .103, .274), "ffebcc" if i % 2 else "b6e2ff", 0, Vector3.ZERO, 1, true
 			)
-			mist(fence[-1], b.trans * loc, "60c3ffa1", 2.4, 1.49)
+			halo(beam, loc + Vector3(0, -.12, -.265), Vector2(2.4, 1.49),
+				"ffbb84" if i % 2 else "78bdff", 7.)
 		# The lamp blooms and reflected strips share the filtered link batch.
 		var tint = "ff5a26" if i % 2 else "1fa2ff"
 		halo(beam, Vector3(0, .165, -.081), Vector2(3.96, .29), tint, 9.)
 		halo(beam, Vector3(0, 1.998, -.071), Vector2(3.97, .235), "60b4f1", 9.)
 		halo(beam, Vector3(-2, 1.04, -.163), Vector2(.51, 1.77), tint, 11.)
 		for x in [-1.52, 1.52]:
-			halo(beam, Vector3(x, 2.76, 1.71), Vector2(2.39, 1.54), "78bdff", 7.)
+			# Paired lamp bars on steel outriggers fixed to the balcony.
+			barrier.box(Vector3(x, 2.76, 1.96), Vector3(.59, .156, .207), "101727")
+			barrier.box(Vector3(x, 2.84, 1.955), Vector3(.606, .021, .24), "405465")
+			for end in [-.204, .204]:
+				barrier.box(Vector3(x + end, 2.61, 2.387), Vector3(.045, .045, .934),
+					"2c3f56", 0., Vector3(.35, 0., 0.))
+			halo(beam, Vector3(x, 2.76, 1.71), Vector2(2.32, 1.44), "ffb47c" if i % 2 else "78bdff", 7.)
 			for cell in range(5):
 				var lamp = Vector3(x + (cell - 2) * .103, 2.76, 1.86)
-				barrier.box(lamp, Vector3(.069, .049, .169), "caf0ff", 0, Vector3.ZERO, 1, true)
+				barrier.box(lamp, Vector3(.069, .049, .169), "ffdfb6" if i % 2 else "caf0ff", 0, Vector3.ZERO, 1, true)
 				if detailed:
 					barrier.box(lamp + Vector3(0, .026, .043), Vector3(.094, .087, .154), "273950")
-		beam.finish(fence[-1], haze_mat)
 		f.trans = b.trans
 		barrier.box(Vector3(0, .081, 0), Vector3(4.01, .16, .13), "101622", 0, Vector3.ZERO, 1, true)
 		barrier.box(
@@ -383,57 +449,17 @@ func arena(detailed := true):
 			true
 		)
 		f.box(Vector3(0, .003, -.37), Vector3(3.71, .003, .045), "aac1cc", 0, Vector3.ZERO, 1, true)
-		barrier.box(Vector3(0, 3.55, 5), Vector3(8.25, .13, .11), "174366", 0, Vector3.ZERO, 1, true)
-		barrier.box(Vector3(0, 3.58, 4.92), Vector3(8.25, .045, .11), "5ac0ed", 0, Vector3.ZERO, 1, true)
-		for j in 5:
-			barrier.box(
-				Vector3((j - 2) * .34, 4.21, 3.4),
-				Vector3(.273, .142, .25),
-				"dafaff",
-				0,
-				Vector3.ZERO,
-				1,
-				true
-			)
-		for y in [2.26, 3.83]:
-			barrier.box(Vector3(0, y, 5.37), Vector3(8.67, .29, .15), "0a111d", 0, Vector3.ZERO, 1, true)
-			for s in [-1, 1]:
-				barrier.box(
-					Vector3(0, y + s * .139, 5.29),
-					Vector3(8.6, .02, .036),
-					"2e7799",
-					0,
-					Vector3.ZERO,
-					1,
-					true
-				)
-			for q in 22:
-				var x1 = (q - 10.5) * .381
-				if abs(x1) > 1.67:
-					barrier.box(
-						Vector3(x1, y, 5.262),
-						Vector3(.133, .168, .026),
-						"d95431" if i % 2 else "52b7dc",
-						0,
-						Vector3(0, 0, -.413),
-						1,
-						true
-					)
-			var led = Label3D.new()
-			led.font = preload("res://pitlane.ttf")
-			led.pixel_size = .0038
-			led.position = b.trans * Vector3(0, y - .077, 5.26)
-			led.rotation.y = a + PI
-			led.font_size = 42
-			led.outline_size = 0
-			fence[-1].add_child(led)
-			sponsor.append(led)
+		balconies(barrier, beam, a, i, detailed)
+		beam.finish(fence[-1], haze_mat)
 		barrier.fine = false
 		for y in [4.53, 4.83]:
 			barrier.rod(Vector3(-2.99, y, 2.11), Vector3(2.99, y, 2.11), .043, "30435a", 6, true)
-		for q in 24:
-			var x1 = (q - 12) * .243
-			barrier.rod(Vector3(x1, 4.53, 2.11), Vector3(x1 + .18, 4.83, 2.11), .026, "385674", 5, true)
+		for q in 20:
+			var x = (q - 9.5) * .298
+			barrier.box(Vector3(x, 4.68, 2.11), Vector3(.033, .433, .037),
+				"294057", 0., Vector3(0., 0., PI * .25 if q % 2 == 0 else -PI * .25))
+		for x in [-2.49, 2.49]:
+			barrier.box(Vector3(x, 5.94, 2.11), Vector3(.033, 2.29, .033), "233241")
 		barrier.finish(fence[-1], mat)
 		var sign = Label3D.new()
 		sign.font = preload("res://pitlane.ttf")
@@ -445,7 +471,6 @@ func arena(detailed := true):
 		fence[-1].add_child(sign)
 		sign.position -= dir * .082
 		banners.append(sign)
-		mist(fence[-1], dir * 7.61 + Vector3.UP * 3.15, "4ea9ff9b", 3.9, 2.4)
 		for j in 2:
 			f.box(
 				Vector3((j - .5) * 1.78, .005, -.59),
@@ -461,19 +486,27 @@ func arena(detailed := true):
 	var sections = []
 	for i in 16:
 		sections.append(Forge.new())
-	for row in ([0, 1, 2, 4, 6, 8, 10] if detailed else [0, 2, 4, 6, 8]):
-		for i in 109 + row * 4:
-			var a = (i + seed_rng.randf() * .46) * TAU / (109 + row * 4)
-			var p = Vector3(
-				sin(a) * (6 + row * .65), .53 + row * .358 + seed_rng.randf() * .19, cos(a) * (6 + row * .65)
-			)
-			var crowd = sections[int(a * 16. / TAU)]
-			var phase = seed_rng.randf() * TAU
-			var lean = seed_rng.randf_range(-.128, .128)
-			var size = seed_rng.randf_range(.73, .94)
-			var facing = Basis.from_euler(Vector3(0, a + lean, lean)).scaled(Vector3.ONE * size)
-			crowd.trans = Transform3D(facing, p + Vector3(sin(a), 0, cos(a)) * seed_rng.randf_range(-.11, .11))
-			supporter(crowd, seed_rng.randi_range(0, 63), phase, detailed and row < 3, seed_rng.randf() < .124)
+	# Lay out seats in the same octagonal sections as the two balconies.
+	# Each bank starts behind its fascia, with clear aisles at the ends.
+	for row in (range(SEATS.size()) if detailed else [0, 1, 3, 5, 6]):
+		var seat = SEATS[row]
+		var count = int(seat.z)
+		var pitch = (seat.x * .82843 - .68) / count
+		for side in 8:
+			var angle = TAU * side / 8.
+			var turn = Basis(Vector3.UP, angle)
+			for i in count:
+				var x = (i - .5 * (count - 1) + seed_rng.randf_range(-.21, .21)) * pitch
+				var p = turn * Vector3(x, seat.y + seed_rng.randf_range(-.025, .103),
+					seat.x + seed_rng.randf_range(-.059, .059))
+				var crowd = sections[posmod(side * 2 - int(x < 0.), 16)]
+				var phase = seed_rng.randf() * TAU
+				var lean = seed_rng.randf_range(-.128, .128)
+				var size = seed_rng.randf_range(.73, .94)
+				var yaw = angle + x / seat.x + seed_rng.randf_range(-.17, .17)
+				var facing = Basis.from_euler(Vector3(0, yaw, lean)).scaled(Vector3.ONE * size)
+				crowd.trans = Transform3D(facing, p)
+				supporter(crowd, seed_rng.randi_range(0, 63), phase, detailed and row < 3, seed_rng.randf() < .124)
 	people = ShaderMaterial.new()
 	people.shader = preload("res://crowd.gdshader")
 	people.set_shader_parameter("figures", preload("res://supporters.png"))
@@ -504,3 +537,8 @@ func sight(cam, cheer, clock = 0.):
 		terraces[i].visible = cam.global_basis.z.dot(Vector3(sin(a), 0, cos(a))) < .43
 	people.set_shader_parameter("cheer", cheer)
 	people.set_shader_parameter("clock", clock)
+	# Match the end of each beam to the light pool on the mat, including
+	# freeze frames and replay. Evaluate the sweep only once per frame.
+	var sway = .36 * sin(clock * .63)
+	surface.set_shader_parameter("sway", sway)
+	haze_mat.set_shader_parameter("sway", sway)
