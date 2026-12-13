@@ -32,7 +32,7 @@ static func prepare(sim, id, owner = 0):
 
 const Finisher = Bout.Finisher
 # At the final bell these seeds roll a qualifying hit on the actual swept opener.
-const SEEDS = [63, 13, 63, 7, 13, 63]
+const SEEDS = [197, 13, 63, 7, 13, 63]
 var game
 
 

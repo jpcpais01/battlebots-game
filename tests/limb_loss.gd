@@ -103,7 +103,7 @@ func gait(kit, side):
 func live_loss():
 	# A real low kick through a worn joint. The bot must still be able
 	# to defend, recover its footing and attack with the surviving arm.
-	var sim = Bout.new([[0, 2, 0, 3, 2, 0], KITS[1]], 0)
+	var sim = Bout.new([[0, 2, 0, 3, 2, 0], KITS[1]], 1)
 	for i in 2:
 		var actor = sim.fighters[i]
 		actor.pos.x = (i - .5) * 1.85

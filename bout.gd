@@ -2,6 +2,7 @@ extends RefCounted
 const Spec = preload("res://spec.gd")
 const Integrity = preload("res://integrity.gd")
 const Knockdown = preload("res://knockdown.gd")
+const Articulation = preload("res://articulation.gd")
 const Rig = preload("res://rig.gd")
 const Y = Vector3.UP
 # Load, drive, recover, energy cost, desired engagement range, effective
@@ -105,6 +106,7 @@ func _init(pair, game_seed):
 			"guard_rate": 0.,
 			"stroke": Vector3.ZERO,
 			"motor": {},
+			"body": Articulation.new(),
 			"limp": 0.,
 			"preload_time": 0.,
 			"hop_wait": 0.,
@@ -203,6 +205,7 @@ func _init(pair, game_seed):
 		fighters.append(a)
 		Rig.plant(a, 0.)
 		a.pose = sample(a)
+		a.body.orient(a.pose, 0.)
 		a.vol = Rig.shapes(a)
 		a.prev = a.vol
 		a.mass_offset = Rig.mass_offset(a, a.vol)
@@ -236,6 +239,8 @@ func transition(a, name1, length):
 		a.lateral = steps.randf_range(.07, .97)
 	a.flow = false
 	a.link_at = INF
+	if name1 == "Down":
+		a.body.reset()
 	if name1 in ["Stagger", "Down"]:
 		a.chain = 0
 		a.counter = 0.
@@ -761,6 +766,13 @@ func sample(a, dt = 0.):
 		p.pivot = a.blend_pivot * (1. - smoothstep(0., a.blend_time, a.clock))
 	if finishing and a.state == "Stagger":
 		p.open_guard = smoothstep(0., .24, finishing.elapsed)
+	# Only advance the drives in the fixed physics tick. Resolving a
+	# swept contact reuses this tick's torso and hinge plane. Dry pose
+	# queries remain independent of the live solver.
+	if a.down == 0. and (dt > 0. or a.stop_time > 0.):
+		p.body = a.body
+		a.body.dt = dt
+		a.body.response = clampf(sqrt(135. / a.mass) * (.89 + .11 * a.balance), .82, 1.12)
 	var pose = Rig.solve(a.kit, p, clock)
 	if !a.blend_from.is_empty():
 		var age = a.clock - a.blend_start
@@ -1269,7 +1281,7 @@ func stop_strike(a, b, hit, dt, clash = false, block = false):
 		var surface = a.vol[0][k] + hit[2] * a.vol[1][k]
 		var correction = (hit[1] - surface).limit_length(.069 * a.height)
 		if correction.length_squared() > .000016:
-			a.transfer += Basis(Y, -a.yaw) * correction / a.height
+			a.body.center.value += Basis(Y, -a.yaw) * correction / a.height
 			a.pose = sample(a)
 			a.vol = Rig.shapes(a)
 		return
@@ -1772,6 +1784,16 @@ func impact(i, hit, dt, clash = false):
 
 
 func tick(dt):
+	advance(dt)
+	for a in fighters:
+		# Orient only after contact and paired constraints are final.
+		# A settled fall can reuse its rest dictionary across many ticks.
+		if a.down > 0.:
+			a.pose = a.pose.duplicate()
+		a.body.orient(a.pose, dt)
+
+
+func advance(dt):
 	events.clear()
 	clock += dt
 	if result == -1:

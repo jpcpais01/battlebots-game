@@ -1,5 +1,13 @@
 # Playtest record
 
+## 0.23.0 — Weight behind the swing
+
+- The guard used to lose its velocity between actions, and the armor could flip as a limb swept sideways. Added persistent torso and arm drives, transported elbow and knee bend planes and recorded the eight link orientations for replay. Jabs, crosses, hooks, uppercuts and both round kicks now have separate arcs and releases. This is still a procedural rig with contact constraints.
+- Compared silent 30 fps renders of seeds 712 and 714 using a tracking side camera. In the first exchange the hook now clears the arm and scores a head knockdown. In the second the attacking knee leads the boot and folds back before landing. Framing was widened for the new render. The changed contacts lead to different exchanges after the first hit.
+- Compared 720 ticks each across seeds 711–722 on four sets and two hybrids. While upright and free, changes in world velocity greater than 5 units/s in one tick dropped from 1,183/122,208 to 775/122,432 samples. Elbows went from 522 to 221, fists 317 to 213, knees 208 to 220 and boots 136 to 121. This includes real impacts. Knee reversals still merit attention. No support drift over 1 mm in 30,258 samples, no unsupported kicks in 3,091 samples, no transition jumps over .15 in 259 transitions and no deep overlaps or gaps in 198 upper-body contacts.
+- Godot 4.7.2, disposable profiles. Passed 24 full bouts with 108 punch links, contact, inertia, defense, inside work, follow-through, articulation, footwork, strikes, grappling, limb loss, Solar Flare, six finishers, standing count, knockdown, 20 fall drills and replay checks. Changed only the seeds for the Redline bell and live leg-loss fixtures because the old hits no longer qualified. Patch history passed touch and Back checks at 960 × 432 with 57 entries.
+- Headless desktop simulation, four 600-tick openings, two runs per build under shared load. Median tick cost increased from 491–492 µs to 534–536 µs. This excludes rendering. Reused the verified 0.22.2 Android host with fresh Godot assets and updated manifest. Checked host, AR bridge, assets, ARM64, package, code 57, alignment, v2/v3 and certificate continuity. No phone or live AR test.
+
 ## 0.22.2 — Across the bay
 
 - Compared the home view, garden and pickup shots at 1280 × 600. The former peaks had a uniform crumpled surface. Separate volcanic walls and wooded foothills now overlap across the bay. Baking light at consistent world heights removed streaks below the skyline. Arching fronds, coconut clusters, hibiscus and frangipani share one mesh with wind and shaded leaves.

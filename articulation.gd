@@ -1,0 +1,116 @@
+extends RefCounted
+
+# State belongs to the fighter, never to an animation. Drives are in the
+# translating, turning chassis frame. Root acceleration and impact impulses
+# enter via Rig.balance and Bout.recoil_step. The stance solver still has
+# final authority over the position of each loaded boot.
+class Drive:
+	var value := Vector3.ZERO
+	var velocity := Vector3.ZERO
+	var last := Vector3.ZERO
+	var primed := false
+
+	func advance(goal: Vector3, dt: float, rate: float, speed: float, acceleration: float) -> Vector3:
+		if !primed:
+			value = goal
+			last = goal
+			primed = true
+		if dt <= 0.:
+			return value
+		# Critically damped tracking with a bounded feed-forward term.
+		# A discontinuity in a command can't instantaneously stop a link.
+		var feed := ((goal - last) / dt).limit_length(speed)
+		var force := (goal - value) * rate * rate + (feed * .63 - velocity) * (1.72 * rate)
+		last = goal
+		velocity += force.limit_length(acceleration) * dt
+		velocity = velocity.limit_length(speed)
+		value += velocity * dt
+		return value
+
+	func constrain(actual: Vector3):
+		var error := value - actual
+		if error.length_squared() > .0000001:
+			var normal := error.normalized()
+			velocity -= normal * maxf(0., velocity.dot(normal))
+			value = actual
+
+
+var center := Drive.new()
+var belt := Drive.new()
+var spine := Drive.new()
+var guard := [Drive.new(), Drive.new()]
+var bends := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+var axes := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+var dt := 0.
+var response := 1.
+
+
+func reset():
+	center.primed = false
+	belt.primed = false
+	spine.primed = false
+	for arm in guard:
+		arm.primed = false
+		arm.velocity = Vector3.ZERO
+	center.velocity = Vector3.ZERO
+	belt.velocity = Vector3.ZERO
+	spine.velocity = Vector3.ZERO
+	axes.fill(Vector3.ZERO)
+
+
+# Transport the bend plane along the moving chain. Projecting an authored
+# elbow/knee hint from scratch can reverse the hinge when the limb passes
+# through the hint or approaches full extension.
+func hinge(index: int, ray: Vector3, hint: Vector3) -> Vector3:
+	var axis := ray.normalized()
+	if axis == Vector3.ZERO:
+		return hint
+	var aim := hint.slide(axis)
+	var old: Vector3 = axes[index]
+	var pole := aim.normalized()
+	if old != Vector3.ZERO and axis != Vector3.ZERO:
+		var carry: Vector3 = Quaternion(old, axis) * bends[index]
+		var confidence := smoothstep(.015, .27, aim.length_squared())
+		var angle := carry.signed_angle_to(pole, axis)
+		var limit := dt * (10. if index >= 2 else 13.)
+		var step := angle * confidence * (1. - exp(-23. * dt))
+		pole = carry.rotated(axis, clampf(step, -limit, limit))
+	if dt > 0. and pole != Vector3.ZERO:
+		axes[index] = axis
+		bends[index] = pole
+	return pole
+
+
+# Keep a material frame on the eight rigid limb segments. The old
+# projection of the fighter's X axis becomes singular on a lateral
+# sweep. Transport the shaft's X axis with its swing and relax twist
+# back toward neutral only when that projection is well conditioned.
+const LINKS = [0, 1, 4, 5, 8, 9, 12, 13]
+var shafts := PackedVector3Array()
+var tangents := PackedVector3Array()
+
+
+func orient(pose: Dictionary, step: float):
+	if shafts.is_empty():
+		shafts.resize(8)
+		tangents.resize(8)
+	for i in 8:
+		var k: int = LINKS[i]
+		var y: Vector3 = (pose[k] - pose[k + 1]).normalized()
+		if y == Vector3.ZERO:
+			pose[16 + i] = Vector3.RIGHT
+			continue
+		var facing := Vector3.RIGHT.slide(y)
+		var x := facing.normalized()
+		if shafts[i] != Vector3.ZERO and y != Vector3.ZERO:
+			x = Quaternion(shafts[i], y) * tangents[i]
+			var confidence := smoothstep(.05, .72, facing.length_squared())
+			if confidence > 0.:
+				var turn := x.signed_angle_to(facing, y)
+				x = x.rotated(y, clampf(turn * 9., -5., 5.) * step * confidence)
+			x = x.slide(y).normalized()
+		if x == Vector3.ZERO:
+			x = Vector3.UP.slide(y).normalized()
+		shafts[i] = y
+		tangents[i] = x
+		pose[16 + i] = x

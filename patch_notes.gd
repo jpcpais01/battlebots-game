@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.23.0", "Weight behind the swing", "Watch the hips turn before the shoulders, the knee lead a roundhouse and the guard catch a returning glove. Hooks sweep around the guard and uppercuts rise from below. Momentum now carries across combinations, with a different recovery when a strike is checked."],
 	["0.22.2", "Across the bay", "Look past the sailboat for new volcanic cliffs and wooded foothills. The beach now has arching coconut palms, coral hibiscus and clusters of white frangipani. Eco keeps the same garden with simpler foliage."],
 	["0.22.1", "Eyes on the fight", "Pip has a new visor and a low amber beacon. Watch for a quick smile before the bell, a focused look during the fight and a friendly send-off at the end."],
 	["0.22.0", "Ringside", "A planted boot holds its ground until the knee buckles. Hard hits carry the hips back through the fall, and the mat takes the impact. Watch the opening camera sweep over a wider octagon with three tiers of fans, new lights and sponsor boards. AR keeps the same room size."],

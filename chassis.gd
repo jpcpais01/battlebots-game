@@ -98,9 +98,9 @@ func replace_finish(material):
 	finish_material = material
 
 
-func link(obj, begin, end):
+func link(obj, begin, end, axis = Vector3.RIGHT):
 	var y = (begin - end).normalized()
-	var x = Vector3.RIGHT.slide(y).normalized()
+	var x = axis.slide(y).normalized()
 	if x.length_squared() < .2:
 		x = Vector3.UP.slide(y).normalized()
 	obj.transform = Transform3D(
@@ -146,12 +146,13 @@ func pose(state, time):
 	for j in 2:
 		var k = j * 8
 		var m = limbs[j]
-		link(m[0], a[k], a[k + 1])
-		link(m[1], a[k + 1], a[k + 2])
+		var roll = 16 + 4 * j
+		link(m[0], a[k], a[k + 1], a.get(roll + 0, Vector3.RIGHT))
+		link(m[1], a[k + 1], a[k + 2], a.get(roll + 1, Vector3.RIGHT))
 		m[2].position = a[k + 2]
 		m[2].rotation = a[k + 3]
-		link(m[3], a[k + 4], a[k + 5])
-		link(m[4], a[k + 5], a[k + 6])
+		link(m[3], a[k + 4], a[k + 5], a.get(roll + 2, Vector3.RIGHT))
+		link(m[4], a[k + 5], a[k + 6], a.get(roll + 3, Vector3.RIGHT))
 		m[5].position = a[k + 6]
 		m[5].rotation = a[k + 7]
 		var ram = a.ram if a.side == 2 * j - 1 else 0.
