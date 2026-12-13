@@ -29,89 +29,121 @@ func setup():
 	return self
 
 
+# A swept brow with two convex, separately rimmed aviator lenses.
+# Fan normals follow the lens curvature through the flip onto the forehead.
+func lens_vertex(lens, pivot, p):
+	var curve = .058 - 1.57 * p.length_squared()
+	lens.st.set_normal(pivot.basis * Vector3(p.x*3.14,p.y*3.14,1.).normalized())
+	lens.st.add_vertex(pivot * (p + Z*curve))
+	lens.vertices += 1
+
+
 func glasses():
 	var frame = Forge.new()
 	var lens = Forge.new()
+	const STEPS = 44
+	const GOLD = "edb563"
 	for s in [-1, 1]:
-		var pivot = Transform3D(Basis(Y, .18 * s), X * .107 * s)
+		var pivot = Transform3D(Basis(Y, .167 * s), X * .11 * s)
 		frame.trans = pivot
-		lens.trans = pivot
-		var outline = [
-			-.096,
-			.065,
-			.096,
-			.065,
-			.093,
-			-.012,
-			.073,
-			-.064,
-			.023,
-			-.082,
-			-.039,
-			-.078,
-			-.084,
-			-.051
-		]
-		frame.plate(outline, 0, .032, "12101d", .012)
-		for i in outline.size():
-			outline[i] *= .85
-		lens.plate(outline, .031, .009, "102442", .006)
-		frame.box(Vector3(s * .091, .043, .005), Vector3(.026, .013, .028), "ffd485", .004)
-		frame.box(
-			Vector3(s * .105, .042, -.13), Vector3(.029, .032, .285), "111320", .008, Y * -.16 * s
-		)
+		var outline = []
+		for i in STEPS:
+			var a = TAU*i/STEPS
+			var x = signf(cos(a))*pow(absf(cos(a)),.79)
+			var y = signf(sin(a))*pow(absf(sin(a)),.79)
+			var p = Vector3(s*.096*x*(.94+.156*y),.071*y-.009-.008*x*(1.-y),0)
+			outline.append(p)
+		for i in STEPS:
+			var a = outline[i-1]
+			var b = outline[i]
+			var start = a + Z*(.058-1.57*a.length_squared())
+			var end = b + Z*(.058-1.57*b.length_squared())
+			frame.rod(start-Z*.007,end-Z*.007,.009,"141622",6)
+			frame.rod(start+Z*.001,end+Z*.001,.0035,GOLD,6)
+			for p in [Vector3.ZERO,a,b]:
+				lens_vertex(lens,pivot,p)
+		frame.box(Vector3(s*.101,.039,.022),Vector3(.034,.028,.031),GOLD,.006)
+		frame.box(Vector3(s*.111,.041,-.131),Vector3(.024,.031,.331),"121827",.009,Y*-.16*s)
+		frame.box(Vector3(s*.106,.04,.04),Vector3(.015,.006,.003),"fff2d6",.001)
+		frame.rod(Vector3(s*.103,.051,.035),Vector3(-s*.104,.074,.042),.009,"100f1a",8)
+		frame.rod(Vector3(s*.103,.058,.04),Vector3(-s*.104,.081,.047),.0035,GOLD,6)
 	frame.trans = Transform3D.IDENTITY
-	frame.box(Vector3(0, .044, 0), Vector3(.435, .034, .052), "11101a", .009)
-	frame.box(Vector3(0, .066, .013), Vector3(.431, .007, .012), "ffc357", .003)
+	frame.rod(Vector3(-.028,.002,.048),Vector3(.028,.002,.048),.007,GOLD,10)
+	frame.box(Vector3(0,.073,.06),Vector3(.044,.018,.02),"121724",.005)
 	shades = frame.finish(seat, matte)
 	lens.finish(shades, mirror)
 
 
 func coconut():
 	var f = Forge.new()
-	f.shell(
-		[
-			[-.159, .062, .062, 0],
-			[-.124, .129, .129, 0],
-			[-.035, .166, .166, 0],
-			[.07, .15, .15, 0],
-			[.122, .113, .113, 0]
-		],
-		"85431e",
-		22
-	)
+	# The husk has three soft ridges, a flatter foot and a rough cut rim.
+	var profile = [[-.156,.067],[-.142,.1],[-.115,.13],[-.076,.155],
+			[-.026,.167],[.027,.165],[.081,.15],[.114,.131],[.127,.116]]
+	var last = []
+	for row in profile:
+		var band = []
+		for i in 36:
+			var a = TAU*i/36.
+			var size = row[1]*(1.+.026*cos(3.*a)+.012*sin(11.*a+row[0]*2.))
+			var p = Z.rotated(Y,a)*size+Y*(row[0]+.003*sin(a*7.+row[0]))
+			band.append(p)
+		f.paint(Color(.52,.26,.12,.45))
+		for i in 36:
+			if last:
+				f.quad(last[i-1],last[i],band[i],band[i-1])
+			else:
+				f.tri(-Y*.156,band[i],band[i-1])
+		last = band
+	# Chipped ivory flesh around a recessed pool of juice.
 	for i in 36:
-		var v = Z.rotated(Y, TAU * i / 36.)
-		var tone = ["5d331c", "a96127", "ca8644"][i % 3]
-		f.rod(v * .166 - Y * .035, v * .149 + Y * .069, .003, tone, 4)
-		f.rod(v * .166 - Y * .035, v * .126 - Y * .12, .003, tone, 4)
-	f.rod(Y * .12, Y * .134, .115, "fff3cc", 24, false, .105)
-	f.rod(Y * .133, Y * .136, .081, "efb84c", 24)
-	var a = Y * .131
+		var a = Z.rotated(Y,TAU*(i-1)/36.)*.076+Y*.136
+		var b = Z.rotated(Y,TAU*i/36.)*.076+Y*.136
+		f.paint("fff2d0")
+		f.quad(last[i-1],last[i],b,a)
+		f.paint("e1b979")
+		f.quad(a,b,b-Y*.015,a-Y*.015)
+	f.rod(Y*.119,Y*.123,.077,"dd9832",32)
+	var a = Y * .121
 	var b = Y * .278 - X * .019
 	var c = Y * .34 - Z * .164 + X * .028
 	f.rod(a, b, .012, "faf2da")
 	f.rod(b, c, .012, "faf2da")
 	for i in 6:
-		f.rod(a.lerp(b, i / 6.), a.lerp(b, (i + .4) / 6.), .0126, "f04a4e")
-	# Folded cocktail parasol and lime.
+		f.rod(a.lerp(b, i / 6.), a.lerp(b, (i + .4) / 6.), .0126, "e33735")
+	for i in 5:
+		f.rod(b.lerp(c,i/5.),b.lerp(c,(i+.33)/5.),.0126,"e33735")
+	# Scalloped paper parasol with curved panels and bamboo ribs.
 	var tip = Vector3(-.171, .327, .06)
 	f.rod(Vector3(-.068, .13, .021), tip, .004, "fff1c8")
-	for i in 10:
-		f.paint("ff603e" if i % 2 else "ffd056")
-		var v = Vector3(.127, 0, 0).rotated(Y, TAU * i / 10.)
-		f.tri(tip, tip + v - Y * .063, tip + v.rotated(Y, TAU / 10) - Y * .063)
-	f.rod(Vector3(.066, .14, .08), Vector3(.073, .14, .102), .064, "8acc26", 16)
-	f.rod(Vector3(.073, .14, .102), Vector3(.074, .14, .105), .054, "dcf979", 16)
-	# Thin pith between the wedges and the cotton edge of the parasol.
-	var lime = Vector3(.075,.14,.106)
-	for i in 8:
-		f.rod(lime, lime + X.rotated(Z,i*TAU/8.)*.051, .0017, "fffcce", 4)
-	for i in 10:
-		var edge = Vector3(.127, 0, 0).rotated(Y, TAU*i/10.)
-		var rim = tip - Y*.063
-		f.rod(rim+edge, rim+edge.rotated(Y,TAU/10.), .003, "fff6c1", 4)
-	f.rod(tip,tip+Y*.018,.008,"ffeaae",6)
+	var canopy = Basis(Z,.32)*Basis(X,.19)
+	var prev = Vector3.ZERO
+	var inner = Vector3.ZERO
+	for i in 41:
+		var r = X.rotated(Y,TAU*i/40.)
+		var fold = sin(PI*(i%4)/4.)
+		var next = tip + canopy*(r*(.131-.006*fold)-Y*(.083-.015*fold))
+		var mid = tip + canopy*(r*.072-Y*(.029-.009*fold))
+		if i:
+			f.paint("f44125" if ((i-1)/4)%2 else "ffa82c")
+			f.tri(tip,inner,mid)
+			f.quad(inner,mid,next,prev)
+			f.rod(prev,next,.002,"fff0b4",4)
+		if i%4==0:
+			f.rod(tip,mid,.0018,"ffe49c",4)
+			f.rod(mid,next,.0018,"ffe49c",4)
+		prev = next
+		inner = mid
+	f.rod(tip,tip+canopy*Y*.016,.007,"ffeaae",8)
+	var lime = Vector3(.075,.149,.106)
+	f.rod(lime-Z*.029,lime,.064,"6eaf09",28)
+	f.rod(lime,lime+Z*.002,.058,"f7f6ac",28)
+	lime += Z*.003
+	for i in 9:
+		f.paint(["d3eb59","afcf32","c7e144"][i%3])
+		for j in 4:
+			var v = X.rotated(Z,TAU*(i+.034+.23*j)/9.)
+			var w = v.rotated(Z,TAU*.23/9.)
+			f.quad(lime+v*.007,lime+w*.007,lime+w*.053,lime+v*.053)
 	drink = f.finish(seat, matte)
 
 

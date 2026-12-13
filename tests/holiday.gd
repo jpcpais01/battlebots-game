@@ -29,9 +29,24 @@ func snap(label):
 	root.get_texture().get_image().save_png(folder.path_join(label + ".png"))
 
 
+func check_cove(beach):
+	var cliffs = false
+	for node in beach.get_children():
+		if node is MeshInstance3D and node.mesh == preload("res://headlands.res"):
+			assert(node.mesh.get_surface_count() == 1)
+			assert(node.mesh.get_aabb().size.z > 20.)
+			assert(node.material_override.get_shader_parameter("rock") == preload("res://limestone.png"))
+			cliffs = true
+	assert(cliffs)
+	assert(beach.coast.get_shader_parameter("sky_map") == beach.mirror.get_shader_parameter("sky_map"))
+	assert(beach.shades.get_child(0).material_override == beach.mirror)
+	assert(beach.furnishings.get_shader_parameter("fibres") == preload("res://fibres.png"))
+
+
 func test():
 	open()
 	var beach = game.island
+	check_cove(beach)
 	assert(game.beach and beach.visible and !game.garage.visible)
 	assert(game.audio.beds[0].stream.loop_mode == AudioStreamWAV.LOOP_FORWARD)
 	assert(game.hero.get_parent() == beach.seat and game.hero.scale.is_equal_approx(Vector3.ONE))
@@ -77,6 +92,7 @@ func test():
 			game.action("quality")
 		game.rebuild()
 		assert(game.hero.skin_id == 12 and game.hero.fine == (i < 4))
+		assert(beach.shades.is_visible_in_tree() and beach.drink.is_visible_in_tree())
 		game._process(.05)
 		game.action("play")
 		var fps = [30, 60, 120][i % 3]
@@ -88,6 +104,7 @@ func test():
 				assert(absf((tick + 1.) / fps - beach.END) <= 1.01 / fps)
 				break
 			assert(!game.bout and game.cam.transform.is_finite())
+			assert(beach.shades.transform.is_finite() and beach.drink.position.is_finite())
 			assert(beach.phone.position.distance_to(last) < 3.5 / fps)
 			last = beach.phone.position
 			if game.call_time < beach.PICKUP:

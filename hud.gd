@@ -45,7 +45,7 @@ func home():
 	if game.profile:
 		bot_profile()
 		return
-	fade(0, 0, w, 128, Color("031627b5"), Color("03162700"), true)
+	fade(0, 0, w, 82 if game.beach else 128, Color("031627b5"), Color("03162700"), true)
 	fade(0, h, w, -184, Color("041120cc"), Color("04112000"), true)
 	fade(0, 0, 454, h, Color("031226ad"), Color("03122600"))
 	brand()

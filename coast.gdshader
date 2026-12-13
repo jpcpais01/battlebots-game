@@ -20,24 +20,32 @@ void fragment(){
 	vec3 rgb;
 	// Finite horizon. Keep sky and sea in the same angular coordinates as
 	// the camera cuts from the wide shot to the call.
-	vec3 sun=normalize(vec3(-.311,.158,-1.));
+	vec3 sun=normalize(vec3(-.197,.111,-1.));
 	if(dir.y>-.001){
 		float h=max(0.,dir.y);
 		float az=atan(dir.x,-dir.z);
-		vec3 cloud=texture(sky_map,vec2(.5+az/PI+.006*sin(t*.057),clamp(.997-h*1.94,.001,.997))).rgb;
+		vec2 uv=vec2((az+1.12)/3.+.013*sin(t*.036),clamp(1.-h*2.28,.001,.998));
+		vec3 cloud=texture(sky_map,uv).rgb;
 		float glow=max(0.,dot(dir,sun));
-		float disk=pow(glow,192.);
-		rgb=mix(vec3(.81,.939,.99),vec3(.106,.538,.867),smoothstep(-.037,.205,h));
-		rgb=mix(rgb,vec3(.035,.26,.634),smoothstep(.19,.62,h));
-		rgb+=vec3(.26,.108,.028)*pow(glow,23.)+.19*smoothstep(.43,.92,cloud.b);
-		vec3 cotton=mix(vec3(.58,.737,.874),vec3(1.,.992,.945),smoothstep(.04,.77,cloud.g/max(.08,cloud.r)));
-		rgb=mix(rgb,cotton,cloud.r*.97);
-		rgb+=vec3(.49,.29,.14)*disk+vec3(.6,.58,.47)*smoothstep(.99984,.99993,glow);
+		float edge=pow(glow,128.);
+		rgb=mix(vec3(.918,.973,.997),vec3(.077,.568,.902),smoothstep(-.037,.169,h));
+		rgb=mix(rgb,vec3(.014,.194,.54),smoothstep(.129,.48,h));
+		float wisps=smoothstep(.55,1.,cloud.b)*smoothstep(.05,.4,h);
+		rgb=mix(rgb,vec3(.96,.979,1.),.29*wisps);
+		rgb+=vec3(.32,.147,.05)*pow(glow,27.);
+		float density=cloud.g/max(.04,cloud.r);
+		vec3 cotton=mix(vec3(.335,.504,.71),vec3(.99,.991,.985),smoothstep(.04,.91,density));
+		cotton+=vec3(.073,.028,.0)*smoothstep(.6,.9,density);
+		cotton=mix(cotton,vec3(.885,.942,.97),.52*(1.-smoothstep(.012,.115,h)));
+		rgb=mix(rgb,cotton,cloud.r);
+		rgb=mix(rgb,vec3(1.,.871,.664),.68*edge);
+		rgb+=vec3(.43,.198,.039)*pow(glow,498.)+vec3(.86,.78,.62)*smoothstep(.99984,.99992,glow);
 	}else{
 		vec2 p=CAMERA_POSITION_WORLD.xz-dir.xz*CAMERA_POSITION_WORLD.y/dir.y;
 		float edge=-p.y+p.x*.18-3.1+.36*sin(p.x*1.1);
 		vec3 stone=texture(tide,p*.21).rgb;
-		float line=edge+.37*sin(t*1.57+p.x*.53)+.43*(stone.r-.5);
+		float wash=sin(t*1.28+p.x*.49+.45*sin(p.x*1.73));
+		float line=edge+.47*wash+.57*(stone.r-.5)+.19*(stone.g-.5);
 		vec3 sand=vec3(1.,.872,.706)*(.87+.16*stone.r+.16*(stone.g-.5)+.22*(stone.b-.5));
 		sand*=1.-.25*smoothstep(-1.1,-.28,edge);
 		if(line<.42){
@@ -60,42 +68,66 @@ void fragment(){
 		}
 		if(line>-.25){
 			// Two wave trains, surface slope and refracted light share a texture.
-			vec2 uv=p*vec2(.080,.101);
+			vec2 uv=p*vec2(.104,.145);
+			// Wind ripples on top of two long, oblique swells.
+			float swell=sin(1.71*p.y+.63*p.x-1.42*t+1.32*stone.r);
+			float cross_sea=sin(2.84*p.y-.51*p.x-2.37*t);
 			vec3 wave=texture(ripples,uv+vec2(.009,-.038)*t).rgb;
 			vec3 curl=texture(ripples,uv*vec2(1.69,1.52)+vec2(-.018,.047)*t).rgb;
 			vec2 slope=(wave.xy+curl.yx*.64-.82);
 			if(!economy) slope+=.16*(texture(tide,uv*vec2(.33,.86)-vec2(.0,.03*t)).rg-.5);
-			vec3 water_n=normalize(vec3(slope.x*.22,1.,slope.y*.31));
+			// World-space swells become subpixel at the horizon. Crossfade
+			// to an angular ripple field before their specular starts aliasing.
+			float distance_fade=smoothstep(.03,.134,-dir.y);
+			slope+=distance_fade*vec2(.05*cross_sea,.085*swell+.041*cross_sea);
+			if(distance_fade<1.){
+				vec2 far_uv=vec2(atan(dir.x,-dir.z)*.84,dir.y*4.79);
+				vec2 small=texture(ripples,far_uv+vec2(.017,-.052)*t).rg-.5;
+				slope=mix(small*.78,slope,distance_fade);
+			}
+			vec3 water_n=normalize(vec3(slope.x*.25,1.,slope.y*.29));
 			vec3 sky=reflect(dir,water_n);
-			float deep=smoothstep(.25,7.,edge+stone.r*1.4);
-			float reef=smoothstep(4.,24.,edge+4.*stone.r);
-			vec3 sea=mix(vec3(.44,.9,.788),vec3(.016,.68,.67),deep);
-			sea=mix(sea,vec3(.024,.274,.51),reef);
-			sea*=.74+.4*stone.r+.24*slope.y;
-			sea+=vec3(.31,.28,.18)*wave.z*curl.z*(1.-reef);
-			vec3 bounce=mix(vec3(.9,.978,1.),vec3(.12,.55,.88),smoothstep(.02,.53,sky.y));
-			// Distorted silhouettes below the two headlands and the drifting sloop.
-			float island=smoothstep(.31,.5,abs(sky.x))*(1.-smoothstep(.03,.20,sky.y));
-			bounce=mix(bounce,vec3(.11,.31,.32),island);
+			// A chart of the seabed moves only with view refraction. Its dark
+			// pockets break up the colour between the sand shelf and reef.
+			vec2 bed=(p+slope*.29)*vec2(.034,.061);
+			vec3 coral=economy?stone:texture(tide,bed).rgb;
+			float deep=smoothstep(.3,8.,edge-2.5*coral.r);
+			float reef=smoothstep(8.,30.,edge+13.*coral.r+2.*stone.g);
+			float shelf=smoothstep(.45,.86,coral.r+.29*stone.g)*smoothstep(1.,6.,edge);
+			vec3 sea=mix(vec3(.44,.867,.76),vec3(.005,.687,.697),deep);
+			sea=mix(sea,vec3(.009,.289,.541),reef);
+			sea*=vec3(1.)-shelf*vec3(.58,.37,.22);
+			sea*=.91+.18*stone.r+.16*slope.y;
+			sea+=vec3(.35,.34,.28)*pow(wave.z*curl.z,.77)*(1.-reef);
+			vec3 bounce=mix(vec3(.938,.989,1.),vec3(.126,.52,.86),smoothstep(.0,.36,sky.y));
+			// Reflect the local headlands along their bearings.
+			float bearing=atan(sky.x,-sky.z);
+			float island=max(1.-abs(bearing+.655)*3.42,1.-abs(bearing-.41)*2.95);
+			island=max(island,1.-abs(bearing-1.04)*4.81);
+			float shade=smoothstep(.0,.064,.24*island+.039*slope.y-max(0.,sky.y))*smoothstep(.012,.057,-dir.y);
+			bounce=mix(bounce,vec3(.026,.174,.198),shade);
 			vec2 hull=p-vessel;
 			float trail=hull.y+.13;
 			float sail=(1.-smoothstep(.24,.56,abs(hull.x+1.6*slope.x)+trail*.07))*smoothstep(-.4,.15,trail)*(1.-smoothstep(.1,6.,trail));
-			sea=mix(sea,bounce,.055+.30*pow(max(0.,1.-abs(dir.y)),5.));
+			sea=mix(sea,bounce,.039+.41*pow(max(0.,1.-abs(dir.y)),5.));
 			sea=mix(sea,vec3(1.,.74,.51),.58*sail);
 			sea*=.77+.23*smoothstep(.05,.46,length(hull*vec2(.45,1.)));
 			float flash=max(0.,dot(sky,sun));
-			sea+=vec3(1.,.91,.67)*(.14*pow(flash,42.)+1.11*pow(flash,823.));
+			sea+=vec3(1.,.91,.67)*(.087*pow(flash,83.)+1.12*pow(flash,1920.)*smoothstep(.009,.041,-dir.y));
 			if(!economy){
 				vec2 facet=textureLod(ripples,uv*3.71+vec2(.047*t,.023*t),min(3.,.14*length(p))).rg-.5;
 				sea+=vec3(.63,.91,.98)*smoothstep(.29,.50,facet.y+slope.y*.51)*(.37+.51*deep)*(1.-reef);
 			}
-			sea=mix(sea,vec3(.52,.79,.96),smoothstep(85.,730.,length(p))*.64);
-			float curl_line=line+wave.y*.17+stone.g*.15;
-			float foam=1.-smoothstep(.03,.22,abs(curl_line-.17));
-			foam+=smoothstep(.48,.83,wave.z+.2*curl.z)*exp(-abs(line)*1.32);
-			foam+=.51*(1.-smoothstep(.012,.22,abs(edge-1.6+.62*sin(t*1.57+p.x*.71)+slope.y*.21)))*smoothstep(.28,.65,stone.g);
-			sand=mix(sand,sea,smoothstep(-.07,.42,line));
-			sand=mix(sand,vec3(1.,1.,.984),min(foam*(.49+.76*stone.g),1.));
+			sea=mix(sea,vec3(.57,.823,.971),(1.-smoothstep(.0,.035,-dir.y))*.68);
+			// Retiring swash leaves a thin film with a broken, aerated lip.
+			float lip=line+.21*(wave.y-.5)+.08*(stone.g-.5);
+			float air=smoothstep(.34,.86,wave.b+.37*curl.b+stone.g*.21);
+			float foam=1.-smoothstep(.0,.154,abs(lip-.03));
+			foam+=air*(1.-smoothstep(.07,.82,lip))*.87;
+			float breaker=edge-1.54+.82*sin(t*1.28+p.x*.56)+.39*slope.y+.56*(stone.r-.5);
+			foam+=smoothstep(.18,.65,stone.g+.25*curl.z)*(1.-smoothstep(.04,.335,abs(breaker)))*(.3+.81*air);
+			sand=mix(sand,sea,smoothstep(-.04,.36,line));
+			sand=mix(sand,vec3(.98,1.,1.),min(foam*(.59+.65*stone.g),1.));
 		}
 		rgb=sand;
 	}

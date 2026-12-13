@@ -1,5 +1,13 @@
 # Playtest record
 
+## 0.13.1 — Limestone Cove
+
+- Replaced repeated triangular ridgelines with five depth-mapped limestone formations, layered forest canopy and sandbars. A C++ offline bake integrates light through cloud volumes. The phone samples a drifting sky strip. Swells, angular ripples, reef shadows and broken foam share the same water surface. The reflected landscape and aviator lenses use shader approximations.
+- Added curved gold-rimmed sunglasses, a fibrous coconut with a recessed cut lip, lime segments, striped straw and pleated parasol. Cut individual teak boards, added brass feet, page ribbons and cover details, and refined flowers, palm fronds and gull motion. Shortened the beach header fade so it leaves the sun visible.
+- Godot 4.7.2 disposable profiles passed the backdrop save, hangar switch, profile, call, pickup, cancel, skip, view choice, transition into a match and back, four kits and two wrapped Eco hybrids at 30/60/120 Hz. Verified the new relief mesh and textures, visible props and finite transforms. Passed 54 touch targets and 41 release entries at 1280×570. Inspected Home, Eco, phone and face close-ups, and recorded a 1280×720 sequence.
+- Rendered the packaged assets of 0.13.0 and 0.13.1 on desktop GLES with Mesa llvmpipe at 1280×570. Both modes stayed at 105 calls. Home primitives went from 88,415 to 88,109. Eco went from 72,137 to 71,831. Counts exclude the cost of fragment shading. Physical phone performance and installation remain untested.
+- Verified ARM64 games.battlebots.pit 0.13.1 (41), BattleAR, 16 KB alignment, v2/v3/v4, certificate continuity with 0.13.0, both audio banks, the headlands mesh, three new textures and ZIP integrity. APK SHA-256 54dadee875351e52f7f152bdb0fcef1c4e7f762c370abd1dbeb7dcbd71024160.
+
 ## 0.13.0 — Pearl Bay in daylight
 
 - The old shop skyline and bridge shared one flat image. Rebuilt the waterfront in three indexed meshes, including a glass helix, paired sails, terraced gardens, an observation deck, an arched crossing and a moving train. The sky and river use the camera direction and river height. Glazing and water reflections are shader approximations. The camera follows drags, coasts back and arcs in during a capsule reveal.
