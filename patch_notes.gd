@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.14.1", "Off balance", "A hook can tip a bot onto one shoulder. A sweep can take the legs out first, leaving the torso upright for a beat. Watch the loose glove swing through and listen for the armor hitting the mat in slow motion."],
 	["0.14.0", "Solar Flare", "Try the free Forge X fist in Garage under Fists. Your bot can brace and send a burst of fire across the gap. A guard catches the heat, a sidestep can avoid it, and smoke hangs over the point of contact."],
 	["0.13.3", "The moon gate", "Visit the Skin Shop to see the new circular hotel and gardens above Pearl Bay. Turn your bot to catch the light on the glass towers and watch the skyline ripple across the water."],
 	["0.13.2", "Across the lagoon", "Look past the sailboat for new volcanic peaks, sheltered valleys and palm trees on the sandbars. Sunlight catches the ridges above the lagoon, and the water picks up the shape of the islands."],

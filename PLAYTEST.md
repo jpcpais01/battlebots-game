@@ -1,5 +1,14 @@
 # Playtest record
 
+## 0.14.1 — Off balance
+
+- Compared the same guarded stance at seed 45 with a low hit, an oblique head hit and a stronger rising hit. The old solver dropped all three along the backward axis and pulled the shoulders level too early. A 12-seed bout survey also showed large sideways velocities at the start of knockdowns.
+- Resolve the incoming change in velocity, lever arm, existing rotation, support and stance into a fall plane. Simulate pitch, bank, axial twist and shoulder/back contact at 120 Hz. A trailing tread can release early, a swept leg kicks out, and a loose arm carries its motion into recovery. A slower seated collapse gets more time before the replay ends. Record a separate armor cue at the first substantial shell contact.
+- The survey caught an elbow crossing the helmet, a knee snapping forward above a trailing boot and a seated fall that needed more time for contact. Retested the affected sequences. This remains an articulated approximation with a supported back pose for recovery, limited to a lateral roll. Forward, face-down landings and free ragdoll collisions remain outside this solver.
+- Added six-kit checks for mirrored first-shoulder contacts, head displacement, low sweeps and the delay from hip to shoulder. At equal height, changing backward velocity from 0.72 to 3.1 m/s moved the helmet at least 0.75 m farther. Mirrored lateral hits placed it over 1.3 m to either side. Joint paths and friction matched at 30, 60 and 120 Hz in the controlled test.
+- Passed knockdown, grappling, inertia, defense, footwork, contact, integrity, audio, Solar Flare and rendered patch notes using fresh profiles. No toe drift over 1 mm in 31,058 samples. Both versions averaged about 0.29 ms of Linux user CPU time per sample in two 5,520-sample headless runs each, including setup. Timing varied across runs. This measures the isolated fall workload, not phone frame time.
+- Built games.battlebots.pit 0.14.1 (45) through the Android AR host. Verified ARM64, BattleAR, 16 KiB alignment, ZIP integrity, v2/v3/v4, certificate continuity with 0.14.0, unchanged sound and voice banks and the exported script updates. APK SHA-256 `cc9cb319e94ac3459b8ed6e261e5fccaaa00fabe4056995fc373c7111b7cda5b`. Re-ran all three seed 45 cases from the packaged game assets and inspected 15 frames using desktop GLES software rendering. Installation and AR tracking on a physical phone remain untested.
+
 ## 0.14.0 — Solar Flare
 
 - Free fifth fist in Garage and Parts Shop. Left the four factory sets, existing save indices, unlock switch and random opponent pool intact. Baked two new Forge X glove assemblies and a periodic two-channel 80³ field. Added three original cues to the sound bank and compared the previous 102 clips byte for byte.

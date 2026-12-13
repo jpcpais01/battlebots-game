@@ -135,7 +135,7 @@ func react(event):
 	# Never cut that final fall short, even on a fast combination.
 	var highlight_hit = event[5] or broken or (damage > 17. and zone < 3)
 	if sim.result != -1 or (highlight_hit and replay_cooldown <= 0 and replay_delay < 0):
-		replay_delay = maxf(replay_delay, a.fall_span + Bout.Knockdown.SETTLE if event[5] else .35)
+		replay_delay = maxf(replay_delay, a.fall_span + a.fall.settle_time if event[5] else .35)
 
 
 func apply(frame, t):

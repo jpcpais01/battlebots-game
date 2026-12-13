@@ -20,6 +20,17 @@ var pitch: float
 var stop_angle: float
 var angular_speed: float
 var roll_speed: float
+var heading: float
+var turned := 0.
+var launch_hip: Transform3D
+var twist: float
+var twist_speed: float
+var stop_twist: float
+var stop_bank: float
+var sweep: float
+var first_pad := -1
+var closing_speed := 0.
+var pad_height: Array[float] = []
 var bank := 0.
 var neck := 0.
 var neck_rate := 0.
@@ -32,6 +43,7 @@ var ankle_vel: Array[Vector3] = []
 const H := 1. / 120.
 const SETTLE := .32
 var impact_speed: float
+var settle_time := SETTLE
 var wake: float
 var rising := false
 var base: Vector3
@@ -60,7 +72,8 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 	var change = inv * impulse / a.mass
 	var torque = lever.cross(change)
 	pitch_rate = clampf(.65 - .28 * torque.x, .46, 1.24)
-	var lateral = (inv * a.vel).x
+	var velocity: Vector3 = inv * a.vel
+	var lateral = velocity.x
 	a.fall_side = clampf(.32 * torque.z - .43 * lateral - .064 * a.spin_vel, -.86, .86)
 	if thrown:
 		pitch_rate = 1.
@@ -70,7 +83,10 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 	post = int(a.fall_side < 0.)
 	if post == a.broken[3] or (post == a.broken[4] and a.broken[3] != 1 - post):
 		post = 1 - post
-	rest = Rig.solve(a.kit, {"down": 1., "side": a.side, "fall_side": a.fall_side}, 0.)
+	var drift = (inv * (a.vol[0][7 + 9 * (1 - post)] - a.prev[0][7 + 9 * (1 - post)])) / dt
+	var follow = clampf((drift.z - velocity.z) * .058 + .11 * torque.x, -.36, .34)
+	rest = Rig.solve(a.kit, {"down": 1., "side": a.side, "fall_side": a.fall_side,
+		"loose_arm": 1 - post, "follow": follow}, 0.)
 	head_offset = (rest.hip * rest.chest * rest.head).origin * a.height
 	# Calibrate contact pads in chest space from this kit's supported
 	# pose. Include the outer edge of each shoulder, not just the spine.
@@ -81,16 +97,15 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 		back_pads.append(back * Vector3(s * width, 0., shoulder.z))
 	back_pads.append(back * Vector3(0., 0., -.47))
 	# Carry an off-centre impact into the yaw of the whole chassis.
-	a.turn_rate = clampf(a.turn_rate + torque.y * 1.27, -1.31, 1.31)
+	a.turn_rate = clampf(.52 * a.turn_rate + torque.y * 1.46, -2.45, 2.45)
 	var drop = (start.hip.origin.y - rest.hip.origin.y) * a.height
-	speed = lift if thrown else clampf(change.y * .38, -.49, .53)
+	speed = lift if thrown else clampf(change.y * .62 - .17 * a.sink_speed, -.89, 1.12)
 	impact_speed = sqrt(speed * speed + 2. * G * maxf(.01, drop))
 	a.fall_span = (speed + impact_speed) / G
 	# The root stores the arc ABOVE the straight line joining takeoff
 	# and landing. Adding the descent along that chord gives the hips
 	# initial vertical velocity 'speed' and acceleration -g throughout.
 	a.vy = .5 * G * a.fall_span if thrown else 0.
-	wake = maxf(.76, a.fall_span + SETTLE)
 	skid = minf(a.vel.length(), 3.)
 	grip_coefficient = [.46, .38, .52, .43][a.kit[5]] if a.broken[5] < 0 else .29
 	# Freeze the supporting tread, not necessarily the arm that braces.
@@ -100,22 +115,48 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 		loaded = int(start[14].z < start[6].z)
 	if a.broken[5] == loaded:
 		loaded = 1 - loaded
-	var spine = (start.hip * start.chest).basis.y
-	pitch = atan2(-spine.z, spine.y)
-	var floor_axis = (rest.hip * rest.chest).basis.y
-	stop_angle = atan2(-floor_axis.z, floor_axis.y)
-	# Carry the rotation that was already present when a strike was
-	# interrupted. Estimate it from skull and core relative velocities.
+	# Estimate pre-impact rotation from the relative motion of the helmet
+	# and core. Translation already includes the exchange from Bout.
 	var dv = (a.vol[0][0] - a.prev[0][0]) - (a.vol[0][2] - a.prev[0][2])
 	var arm = a.vol[0][0] - a.vol[0][2]
 	var spin = inv * arm.cross(dv) / (dt * maxf(.2, arm.length_squared()))
 	var inertia = a.height * a.height
-	var retreat = -(inv * a.vel).z
-	angular_speed = clampf(.93 + .48 * retreat - 1.21 * torque.x / inertia - .37 * spin.x, .68, 3.95)
+	var rotation = (torque / inertia * (1.38 if !thrown else .55) + spin.limit_length(5.) * .41)
+	# Choose a vertical plane through the projected shoulder velocity.
+	# During a sweep the boot goes with the blow and the torso can go
+	# the other way. A planted heel supplies the remaining pivot.
+	sweep = smoothstep(.08, .83, -lever.y) * smoothstep(.1, 1.6, change.length()) if !thrown else 0.
+	var support = start.hip.origin - start[6 + loaded * 8]
+	var tip = rotation.cross(Y) + velocity * (.78 - .53 * sweep)
+	tip += support.slide(Y) * (.79 if !thrown else .12)
+	heading = clampf(atan2(-tip.x, maxf(.32, .51 - tip.z)), -1.47, 1.47)
+	var plane = Basis(Y, -heading)
+	launch_hip = Transform3D(plane, Vector3.ZERO) * start.hip
+	var spine = (launch_hip * start.chest).basis
+	pitch = atan2(-spine.y.z, spine.y.y)
+	bank = -asin(clampf(spine.y.x, -1., 1.))
+	twist = axial_angle(spine, pitch, bank)
+	var floor_basis = (rest.hip * rest.chest).basis
+	stop_angle = atan2(-floor_basis.y.z, floor_basis.y.y)
+	stop_bank = -asin(floor_basis.y.x)
+	stop_twist = axial_angle(floor_basis, stop_angle, stop_bank)
+	twist = stop_twist + angle_difference(stop_twist, twist)
+	var retreat = -(plane * velocity).z
+	var omega = plane * rotation
+	angular_speed = clampf(.76 + .61 * retreat - omega.x, -.48, 5.85)
 	if thrown:
-		angular_speed = clampf(1.63 + .54 * lift - .31 * spin.x - torque.x * .34, 1.75, 3.5)
-	roll_speed = clampf(torque.z / inertia + .32 * spin.z - lateral * .84, -2.7, 2.7)
-	push_off = clampf(.44 + .24 * retreat, .24, 1.04)
+		angular_speed = clampf(1.43 + .51 * lift - omega.x + .21 * retreat, 1.51, 4.12)
+	roll_speed = clampf(omega.z - .48 * (plane * velocity).x, -2., 2.)
+	twist_speed = clampf(.34 * a.spin_vel + .27 * spin.y, -2.8, 2.8)
+	neck_rate = clampf(-torque.x * 2.6 - change.y * .7, -4., 4.)
+	push_off = clampf(.38 + .29 * retreat - .21 * sweep, .18, 1.22)
+	# A collapse with little rotation can land seated. Keep simulating
+	# while the upper body topples over the stopped hips.
+	var projected = pitch + angular_speed * a.fall_span
+	settle_time += .216 * (1. - smoothstep(.05, 1.04, projected))
+	wake = maxf(.76, a.fall_span + settle_time)
+	for pad in back_pads:
+		pad_height.append(((launch_hip * start.chest) * pad).y)
 	# Let the loaded knee stay folded under the pelvis. The opposite
 	# boot travels farther, with its own landing and final heel position.
 	for j in 2:
@@ -123,11 +164,13 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 		var forward = start[k + 2].z
 		var fold = clampf(.13 - .22 * forward - .04 * skid, .015, .27)
 		if j == loaded:
-			fold += .055
+			fold += .075 + .24 * sweep + .11 * absf(heading)
+		else:
+			fold *= 1. - .9 * sweep
 		var delta = a.vol[0][11 + 9 * j] - a.prev[0][11 + 9 * j]
 		ankle_vel.append((inv * delta / (dt * a.height)).limit_length(5.))
 		rest[k + 2].z -= fold
-		rest[k + 2].x += clampf(.072 * lateral + .077 * ankle_vel[j].x, -.16, .16)
+		rest[k + 2].x += clampf(.065 * lateral + .069 * ankle_vel[j].x + .14 * heading, -.19, .19)
 		var hint = Vector3((2 * j - 1) * .273, .67, 1.)
 		var length = .595 * Spec.leg_scale[a.kit[5]]
 		rest[k + 2] = rest[k] + (rest[k + 2] - rest[k]).limit_length(length * 1.994)
@@ -162,44 +205,97 @@ func hinge(index: int, a: Vector3, b: Vector3, length: float, u: float) -> Vecto
 	return Rig.joint(a, b, pole, length)
 
 
-# Reduced angular dynamics of the trunk about the hips. Free flight
-# conserves spin. A supporting leg and then the stopped pelvis provide
-# a pivot for gravity. The shell's rest angle is specific to its kit.
+# Swing the spine in the impact plane, with an independent twist around
+# its own long axis. This factorization also works when lying horizontally.
+static func axial_angle(b: Basis, lean: float, side: float) -> float:
+	var z = Basis(Vector3.BACK, -side) * (Basis(X, lean) * b.z)
+	return atan2(z.x, z.z)
+
+
+func tilt_at(u: float) -> float:
+	return u * (pitch_rate + (1. - pitch_rate) * u)
+
+
+func pelvis(a, t: float, tilt: float, settle: float) -> Transform3D:
+	var hip = launch_hip.interpolate_with(rest.hip, tilt)
+	var chord = minf(t, a.fall_span)
+	var age = t - chord
+	var bounce = maxf(0., age * (.115 * impact_speed - .5 * G * age))
+	hip.origin.y = start.hip.origin.y + (chord * (speed - .5 * G * chord) + bounce) / a.height
+	var axis = hip.basis * start.chest.basis.y.slerp(rest.chest.basis.y, tilt)
+	var bend = clampf((atan2(-axis.z, axis.y) - pitch) * .46, -.48, .48)
+	hip.basis = Basis(X, bend * settle) * hip.basis
+	return hip
+
+
+func trunk(settle: float) -> Basis:
+	return Basis(X, -lerpf(stop_angle, pitch, settle)) * Basis(Vector3.BACK,
+		lerpf(stop_bank, bank, settle)) * Basis(Y, lerpf(stop_twist, twist, settle))
+
+
+# Contact impulses act at the actual kit's shoulder edges and back plate.
+# The same normal impulse brakes the fall and rolls the raised shoulder
+# down. Angular effective mass is lower about the narrow axis of the trunk.
+func catch_pads(a, t: float, land: float):
+	var tilt = tilt_at(minf(1., t / a.fall_span))
+	var hip = pelvis(a, t, tilt, 1.)
+	var center = hip * start.chest.origin.lerp(rest.chest.origin, tilt)
+	var spine = trunk(1.)
+	for i in back_pads.size():
+		var radial = spine * back_pads[i]
+		var point = center + radial
+		var speed_y = (point.y - pad_height[i]) / H
+		pad_height[i] = point.y
+		if point.y > 0. or speed_y >= 0.:
+			continue
+		var arm = point.z - hip.origin.z
+		var axle = spine.y.cross(radial).y
+		var inverse_mass = arm * arm + 2.7 * axle * axle
+		var impulse = minf(7., -speed_y * 1.14) / maxf(.24, inverse_mass)
+		# Successive contacts in one tick share the available momentum.
+		angular_speed += clampf(arm * impulse, -maxf(0., angular_speed) * 1.17, 0.)
+		twist_speed = clampf(twist_speed + 2.7 * axle * impulse, -6.8, 6.8)
+		if first_pad < 0:
+			first_pad = i
+			closing_speed = -speed_y * a.height
+		if shoulder_contact < 0. and land >= 0.:
+			shoulder_contact = t
+
+
 func integrate(a):
 	var t = physics_steps * H
 	var land = t - a.fall_span
 	var before = angular_speed
 	if land < 0.:
 		if !thrown:
-			var lever = maxf(.0, sin(pitch))
 			var grip = 1. - smoothstep(.44, .91, t / a.fall_span)
-			angular_speed += H * (G / a.height * (push_off * grip + lever * .84) - 1.28 * angular_speed)
-		# Resist folding past horizontal before the pelvis has landed.
-		if pitch > stop_angle - .16:
+			angular_speed += H * (G / a.height * (push_off * grip + maxf(0., sin(pitch)) * .84) - .92 * angular_speed)
+		# The waist resists hyperextension while the boots are loaded.
+		if pitch > stop_angle - .09:
 			angular_speed *= exp(-H * 22.)
 	else:
 		if land < H:
-			# The pelvis loses vertical momentum at contact. The upper
-			# body keeps moving with the tangential fraction of that speed.
-			angular_speed += impact_speed * maxf(.45, sin(pitch)) * .88 / a.height
+			angular_speed += impact_speed * maxf(.54, sin(pitch)) * .88 / a.height
 		if shoulder_contact < 0.:
-			angular_speed += H * (G * maxf(.45, sin(pitch)) / (.58 * a.height))
+			angular_speed += H * G * maxf(.54, sin(pitch)) / (.58 * a.height)
 		else:
-			angular_speed += H * ((stop_angle - pitch) * 615. - 35. * angular_speed)
+			angular_speed += H * ((stop_angle - pitch) * 246. - 19. * angular_speed)
 	angular_speed = clampf(angular_speed, -3., 6.7)
 	pitch += H * angular_speed
+	var load = smoothstep(-.037, .082, land)
+	roll_speed += H * ((stop_bank - bank) * (29. + 206. * load) - (6. + 18. * load) * roll_speed)
+	bank += H * roll_speed
+	twist_speed += H * ((stop_twist - twist) * (5. + 142. * load) - (2.6 + 14. * load) * twist_speed)
+	twist += H * twist_speed
+	if land > -.24:
+		catch_pads(a, t, land)
 	if pitch >= stop_angle:
 		pitch = stop_angle
 		if land >= 0. and shoulder_contact < 0.:
 			shoulder_contact = t
 			angular_speed *= -.16
 		else:
-			angular_speed = 0.
-	# The bracing side dips before the opposite shoulder settles. The
-	# head lags the spine, including the reversal on back contact.
-	var cushion = smoothstep(-.157, .025, land)
-	roll_speed += H * (-(10. + 220. * cushion) * bank - (3. + 23. * cushion) * roll_speed)
-	bank += H * roll_speed
+			angular_speed = minf(0., angular_speed)
 	neck_rate += (angular_speed - before) * .54 - H * (222. * neck + 17. * neck_rate)
 	neck = clampf(neck + H * neck_rate, -.17, .17)
 
@@ -207,11 +303,16 @@ func integrate(a):
 func advance(a, dt: float, recover: bool):
 	a.down_time += dt
 	var t: float = a.down_time
-	while physics_steps < int(minf(t, a.fall_span + SETTLE) / H + .00001):
+	while physics_steps < int(minf(t, a.fall_span + settle_time) / H + .00001):
 		physics_steps += 1
 		integrate(a)
 	var u = minf(1., t / a.fall_span)
-	a.down = u * (pitch_rate + (1. - pitch_rate) * u)
+	a.down = tilt_at(u)
+	# Bring the root into the impact plane progressively. The residual
+	# rotation below keeps the trunk independent of the boot pivot.
+	var turn = heading * smoothstep(.06, 1. + .135 / a.fall_span, t / a.fall_span)
+	a.yaw += turn - turned
+	turned = turn
 	if thrown:
 		a.air = .5 * G * t * maxf(0., a.fall_span - t)
 		a.vy = G * (.5 * a.fall_span - t) if t < a.fall_span else 0.
@@ -264,31 +365,16 @@ func recovery(a, p, inv):
 func sample(a):
 	var t: float = a.down_time
 	var land: float = t - a.fall_span
-	if land >= SETTLE:
+	if land >= settle_time:
 		return rest
 	var u = minf(1., t / a.fall_span)
 	var tilt: float = a.down
 	var p = rest.duplicate()
-	var hip: Transform3D = start.hip.interpolate_with(rest.hip, tilt)
-	var age = maxf(0., land)
-	# A small, lossy bounce. The ribs and neck keep rotating after the
-	# pelvis touches down, then settle against the shoulder plates.
-	var bounce = maxf(0., age * (.115 * impact_speed - .5 * G * age))
-	var fall_time = minf(t, a.fall_span)
-	var dy = fall_time * (speed - .5 * G * fall_time) - a.air
-	hip.origin.y = start.hip.origin.y + (dy + bounce) / a.height
+	var settle = 1. - smoothstep(settle_time - .125, settle_time, land)
+	var hip = pelvis(a, t, tilt, settle)
+	hip.origin.y -= a.air / a.height
 	var chest: Transform3D = start.chest.interpolate_with(rest.chest, tilt)
-	var axis = (hip * chest).basis.y
-	var settle = 1. - smoothstep(.16, SETTLE, land)
-	var correction = (atan2(-axis.z, axis.y) - pitch) * settle
-	var roll = bank * settle
-	# Share rotation across the hip and spine so the legs can buckle
-	# underneath a low hit without taking the helmet straight down.
-	var swing = Basis(X, correction)
-	var bend = clampf(correction * .56, -.38, .38)
-	var seat = Basis(Vector3.BACK, roll * .48) * Basis(X, correction - bend)
-	var spine = Basis(Vector3.BACK, roll) * swing * hip.basis * chest.basis
-	hip.basis = seat * hip.basis
+	var spine = trunk(settle)
 	# Unilateral floor constraint. When a shoulder catches first,
 	# pivot about the seated pelvis until all three pads clear the mat.
 	var floor_y = hip.origin.y + a.air / a.height
@@ -304,6 +390,7 @@ func sample(a):
 			spine = contact * spine
 			hip.basis = contact * hip.basis
 	chest.basis = hip.basis.transposed() * spine
+	hip = Transform3D(Basis(Y, heading - turned), Vector3.ZERO) * hip
 	p.hip = hip
 	p.chest = chest
 	var head: Transform3D = start.head.interpolate_with(rest.head, tilt)
@@ -353,17 +440,29 @@ func solve_arm(a, p, k, j, s, shoulder, u, land):
 	var t: float = a.down_time
 	var length = .499 * Spec.arm_scale[a.kit[3]]
 	var bracing = j == post
-	var reach = smoothstep(.07, .96 if bracing else 1.19, u + maxf(0., land) * 2.)
-	var hand = start[k + 2] + hand_drift[j] * (t * exp(-8. * t))
+	var lag = .15 * smoothstep(.5, 3.8, hand_drift[j].length())
+	var reach = smoothstep(.07, .96 if bracing else 1.19 + lag, u + maxf(0., land) * 2.)
+	var transported = Basis(Y, yaw - a.yaw)
+	var hand = transported * (start[k + 2] + hand_drift[j] * (t * exp(-4.4 * t)))
 	hand = hand.lerp(rest[k + 2], reach)
 	# The unweighted arm keeps moving past the first contact.
-	hand += Vector3(.23 * s, 0., .12) * sin(PI * reach)
+	hand += Vector3((.17 + .051 * skid) * s, 0., .08 + .19 * sweep) * sin(PI * reach)
+	# A glove caught across the face must clear the helmet on the
+	# way out. Keep the elbow from inverting above the shoulder.
+	var crossed = smoothstep(.08, .55, -s * (start[k + 2].x - start[k].x))
+	hand.z += .51 * crossed * sin(PI * reach)
 	# The post drives toward the deck while the loose arm continues
 	# on its incoming trajectory. Never pull the wrist out of its socket.
 	var floor_y = rest[k + 2].y
 	var initial = (start[k + 2].y - floor_y) * a.height
 	var vy = clampf(hand_drift[j].y * a.height, -2.7, 1.8) + speed
 	var accel = G + (10.4 if bracing else 1.4) * 135. / a.mass
+	if !bracing:
+		# The loose arm swings on past the pelvis when the first pad
+		# catches. Use its own incoming speed and measured contact loss.
+		var age = maxf(0., t - shoulder_contact) if shoulder_contact >= 0. else 0.
+		var follow = age * exp(-12. * age) * (1. - smoothstep(.17, SETTLE, land))
+		hand += Vector3(.21 * s, 0., -.32) * minf(8., closing_speed) * follow
 	var gap = drop_height(maxf(0., initial), vy, accel, t, .062 if bracing else .153)
 	hand.y = floor_y + (gap * (1. - smoothstep(.074, SETTLE, land)) - a.air) / a.height
 	# A nearly straight arm has little bending leverage. Bound the
@@ -402,7 +501,10 @@ func solve_leg(a, p, k, j, hip, u, land):
 	var ankle: Vector3 = start[k + 6]
 	var initial = maxf(0., (ankle.y - .125) * a.height)
 	var raised = smoothstep(.04, .45, initial)
-	var delay = 0. if thrown else (.12 if free else .43) * (1. - raised)
+	# A trailing tread must start sliding out sooner on a deep fold.
+	# Otherwise the ankle can pass right under its hip and flip the knee.
+	var trail = smoothstep(.09, .55, -ankle.z)
+	var delay = 0. if thrown else (.12 if free else .43 - .24 * trail) * (1. - raised)
 	# A boot on the floor stays in world space until the knee folds.
 	# An interrupted kick keeps its velocity instead of freezing midair.
 	if !thrown:
@@ -411,7 +513,9 @@ func solve_leg(a, p, k, j, hip, u, land):
 	ankle += ankle_vel[j].slide(Y) * (t * exp(-7. * t) * raised)
 	var reach = smoothstep(delay, 1. + (.19 if !free else .074), t / a.fall_span)
 	var foot = ankle.lerp(rest[k + 6], reach)
-	var heel = lerpf(.125, rest[k + 6].y, reach) + .018 * sin(PI * reach)
+	foot.x += (j * 2 - 1) * (.095 * trail + .125 * sweep + .054 * absf(heading)) * sin(PI * reach)
+	var lift = reach if free or thrown else reach * smoothstep(.145, .26, t)
+	var heel = lerpf(.125, rest[k + 6].y, lift) + .018 * sin(PI * lift)
 	var vy = clampf(ankle_vel[j].y * a.height, -3.4, 1.2) * raised
 	var gap = 0.
 	if thrown:
@@ -419,8 +523,8 @@ func solve_leg(a, p, k, j, hip, u, land):
 		var launch = .5 * G * a.fall_span + (.47 if free else .035)
 		gap = drop_height(initial, launch + vy, G, t, .113)
 	elif free:
-		var release = .34 * a.fall_span * (1. - raised)
-		var flick = (1.67 + .21 * skid) * (1. - raised)
+		var release = (.34 - .21 * sweep) * a.fall_span * (1. - raised)
+		var flick = (1.59 + .25 * skid + .84 * sweep + .21 * absf(heading)) * (1. - raised)
 		gap = drop_height(initial, vy + flick, G, maxf(0., t - release), .138)
 	else:
 		gap = drop_height(initial, vy, G, t, .09)

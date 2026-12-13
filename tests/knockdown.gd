@@ -283,9 +283,52 @@ func check_dynamics():
 	print("PASS angular impulse, loaded heel, contact friction and joint paths at 30/60/120 Hz")
 
 
+# Measure world-space travel, not the solver's requested angles. Keep
+# stance, kit and seed identical and vary one input to the impulse.
+func launch(kit, velocity: Vector3, height: float):
+	var sim = Bout.new([kit, KITS[2]], 9)
+	var a = sim.fighters[0]
+	var frame = Basis(Vector3.UP, a.yaw)
+	a.vel = frame * velocity
+	var point = a.pos + Vector3.UP * height * a.height
+	var fall = Bout.Knockdown.new(a, point, a.vel * a.mass, 0., DT)
+	a.fall = fall
+	sim.transition(a, "Down", 1.77)
+	sim.transition(sim.fighters[1], "Block", 3.)
+	a.stun = 1.746
+	var trace = {}
+	for i in 67:
+		sim.tick(DT)
+		if i == 14:
+			trace.tilt = (a.pose.hip * a.pose.chest).basis.y.y
+			trace.boot = maxf(a.pose[6].y, a.pose[14].y)
+		if a.down_time >= fall.wake - DT:
+			break
+	assert(fall.first_pad >= 0 and fall.closing_speed > 0.)
+	assert(fall.shoulder_contact >= a.fall_span and fall.shoulder_contact < fall.wake)
+	trace.pad = fall.first_pad
+	trace.delay = fall.shoulder_contact - a.fall_span
+	trace.head = frame.transposed() * (a.vol[0][0] - fall.origin)
+	return trace
+
+
+func check_direction(kit):
+	var left = launch(kit, Vector3(-2., 0., -.75), 2.1)
+	var right = launch(kit, Vector3(2., 0., -.75), 2.1)
+	assert(left.pad == 0 and right.pad == 1)
+	assert(left.head.x < -1.3 and right.head.x > 1.3)
+	var weak = launch(kit, Vector3(0., 0., -.72), 2.1)
+	var strong = launch(kit, Vector3(0., 0., -3.1), 2.1)
+	assert(strong.tilt < weak.tilt - .4 and strong.head.z < weak.head.z - .75)
+	var sweep = launch(kit, Vector3(0., 0., -1.6), .35)
+	var high = launch(kit, Vector3(0., 0., -1.6), 2.1)
+	assert(sweep.delay > high.delay + .1 and sweep.boot > high.boot + .115)
+
+
 func run():
 	check_dynamics()
 	for kit in KITS:
+		check_direction(kit)
 		for lift in [0., 1.52]:
 			var reference = check_arc(kit, lift, 60)
 			for hz in [30, 120]:
@@ -309,5 +352,5 @@ func run():
 	check_bout(true)
 	check_bout()
 	print("Peak head ", max_head, " knee ", max_knee, " lowest resting vertex ", low)
-	print("PASS gravity, independent heel contact, interrupted strike, articulated reach, planted recovery and deck clearance")
+	print("PASS impact direction, shoulder order, skid distance, sweeps, gravity, independent heel contact, interrupted strike, articulated reach, planted recovery and deck clearance")
 	quit()

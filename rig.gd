@@ -1030,6 +1030,11 @@ static func solve(kit, p, time):
 				elif arms == 2 and kit[4] == 3:
 					cushion += .023
 				var brace = Vector3(s * .81 - spill * .095, cushion, -.37 + spill * s * .14)
+				if j == p.get("loose_arm", -1):
+					brace.z += p.follow
+					brace.x += s * absf(p.follow) * .35
+				elif !post and progress > 0.:
+					brace = p.floor_pose * p.rest_pose[j * 8 + 2]
 				if post and progress > 0.:
 					var release = smoothstep(.326, .927, progress)
 					var anchor = p.floor_pose * p.rest_pose[j * 8 + 2]

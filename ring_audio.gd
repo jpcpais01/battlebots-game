@@ -9,6 +9,7 @@ var camera
 var cues = []
 var foot = [-1, -1]
 var foot_at = [0., 0.]
+var shell_down = [false, false]
 var landed = [false, false]
 var flared = [false,false]
 var swung = [false, false]
@@ -114,6 +115,13 @@ func motion(sim):
 		if a.effect == Spec.FLARE_FX and !flared[i] and a.pose.jet > 0.:
 			flared[i] = true
 			emit("flare",a.vol[0][sim.striking_slot(a)],-6.,clampf(.61/a.exit,.78,1.35),3)
+		if a.state == "Down" and a.fall and !shell_down[i] and a.fall.first_pad >= 0:
+			# A shoulder can hit either side of the main landing thud.
+			shell_down[i] = true
+			var closing = a.fall.closing_speed
+			if closing > 1.8:
+				var slot = 1 if a.fall.first_pad == 2 else 3
+				emit("shell" + str(a.kit[slot]), a.vol[0][1], -22. + minf(9., closing), mass * .81, 1)
 		if !landed[i] and a.down >= 1. and a.air <= 0.:
 			landed[i] = true
 			var speed_y = a.fall.impact_speed if a.fall else 4.5
@@ -129,6 +137,7 @@ func motion(sim):
 			foot_at[i] = sim.clock + .16
 		if a.down < .1:
 			landed[i] = false
+			shell_down[i] = false
 		if (
 			foot[i] >= 0
 			and a.step < 0
