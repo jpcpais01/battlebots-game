@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.13.0", "Pearl Bay in daylight", "Drag your bot in the Skin Shop to look past rooftop gardens toward the new 3D skyline. Follow the train across the bay and watch sunlight slide over the twisting glass tower. Eco mode keeps the new skyline with lighter buildings."],
 	["0.12.1", "Island light", "Watch the sunlight move across the water and catch the robot’s armor. The beach has new islands, a sailboat, palm shadows and a more detailed call for battle. Brighter buttons and icons highlight the main actions. Your fight corner stays cyan and your opponent’s stays orange."],
 	["0.12.0", "Follow-through", "Bots read movement as they wind up. Slip late and a punch can sail past. Clean hits carry through, while a braced guard absorbs more of the drive. Watch how a bot swings its arm and steps out to catch its weight after missing a kick."],
 	["0.11.1", "Sunset over Pearl Bay", "The Skin Shop has a warmer view over the bay. Look for the sloping glass spire, the twisting tower above the air taxi pad and the last sunlight on the water."],

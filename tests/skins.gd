@@ -39,6 +39,43 @@ func check_airfield(gallery):
 	gallery.traffic(false)
 
 
+func projected_x(point):
+	var p = game.cam.global_transform.affine_inverse() * point
+	return p.x / -p.z
+
+
+func check_city(gallery):
+	var angle = game.rotation_target
+	var clock = gallery.clock
+	var scale = game.scale_3d
+	var train = gallery.train.position
+	var near_roof = Vector3(0, 1.38, -6)
+	var far_roof = Vector3(0, 1.38, -42)
+	var delta_x = projected_x(near_roof) - projected_x(far_roof)
+	var center = projected_x(Vector3.UP * 1.38)
+	game.rotation_target += .9
+	for i in 12:
+		gallery.update(game, 1. / 60.)
+	assert(absf(projected_x(near_roof) - projected_x(far_roof) - delta_x) > .01)
+	assert(absf(projected_x(Vector3.UP * 1.38) - center) < .001)
+	assert(gallery.train.position.distance_to(train) > .5)
+	for level in [1, 0]:
+		game.scale_3d = .77 if level else 1.
+		gallery.update(game, 0.)
+		assert(gallery.districts.size() == 3)
+		for i in gallery.districts.size():
+			var mesh = gallery.districts[i].mesh
+			assert(mesh == gallery.DISTRICTS[level][i] and mesh.get_surface_count() == 1)
+			assert(mesh.get_aabb().size.z > 5.)
+			assert(gallery.DISTRICTS[1][i].surface_get_array_index_len(0) < gallery.DISTRICTS[0][i].surface_get_array_index_len(0))
+	game.rotation_target = angle
+	game.scale_3d = scale
+	gallery.clock = clock
+	gallery.turn = 0.
+	gallery.follow = 0.
+	gallery.update(game, 0.)
+
+
 func test():
 	var cfg = ConfigFile.new()
 	cfg.set_value("pilot", "paint", 3)
@@ -58,6 +95,7 @@ func test():
 	game.action("skins")
 	assert(game.page == "skins" and game.gallery.visible and !game.garage.visible)
 	check_airfield(game.gallery)
+	check_city(game.gallery)
 	assert(!game.audio.commentary_enabled and book.owned == 0)
 	for id in range(1, book.COUNT + 1):
 		game.action("swatch/" + str(id))
@@ -99,6 +137,7 @@ func test():
 	game.action("home")
 	game.action("skins")
 	assert(game.page == "skins" and game.gallery.visible and !game.garage.visible)
+	assert(game.hero.is_visible_in_tree() and !game.hero.fine and game.gallery.quality == 1)
 	game.coins = 249
 	game.action("case")
 	assert(book.confirming)
@@ -155,7 +194,7 @@ func test():
 	cfg.set_value("skins", "equipped", 9)
 	book.restore(cfg)
 	assert(book.owned == 0 and book.equipped == 0)
-	print("PASS skin previews, legacy save, commentary, all 20 draws, odds, cost, Eco, paint reset")
+	print("PASS skin previews, city parallax, legacy save, commentary, all 20 draws, odds, cost, Eco, paint reset")
 	game.queue_free()
 	await process_frame
 	quit()

@@ -1,5 +1,12 @@
 # Playtest record
 
+## 0.13.0 — Pearl Bay in daylight
+
+- The old shop skyline and bridge shared one flat image. Rebuilt the waterfront in three indexed meshes, including a glass helix, paired sails, terraced gardens, an observation deck, an arched crossing and a moving train. The sky and river use the camera direction and river height. Glazing and water reflections are shader approximations. The camera follows drags, coasts back and arcs in during a capsule reveal.
+- Godot 4.7.2 with disposable profiles passed the camera parallax and centering check, train motion, Eco mesh swaps, visible Eco robot, legacy save, all 20 draws and rendered skin checks. Passed 54 touch targets and 40 releases at 1280×570. Inspected both 16:9 and wider views. Six 1280×570 scenes including the landing, reveal and prize matched pixel for pixel between the project and exported assets.
+- Ran assets from the 0.12.1 and 0.13.0 APKs on desktop GLES with Mesa llvmpipe at 1280×570. The first shop frame after half a second went from 163 to 167 calls and 43,626 to 99,528 primitives. Returning via Settings in Eco after a seeded draw went from 167 to 171 calls and 25,928 to 47,564 primitives. Discarded an earlier measurement that switched quality directly inside the shop, bypassing normal robot reparenting. Eco uses 20,828 city triangles instead of 55,094. These are scene counts. Physical phone performance and installation remain untested.
+- Verified ARM64 games.battlebots.pit 0.13.0 (40), BattleAR, 16 KB alignment, v2/v3/v4, certificate continuity with 0.12.1, both audio banks, all six district meshes, window texture and ZIP integrity. APK SHA-256 ea68c8fe6e1ccfaeddc3287b1169b810c1c6ca1a378759578c61db9bd19f67d5.
+
 ## 0.12.1 — Island light
 
 - Replaced the beige action fill and flat gray keycaps with brighter orange buttons, pressed faces, cut corners and category colors. Used the original Pitlane display face for names, headings and results. The live and replay strips, damage cards and results keep cyan on the player's side and orange opposite, independent of paint or skin. Coaching calls have distinct icons and colored timers. Touch areas remain unchanged.

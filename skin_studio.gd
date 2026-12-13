@@ -106,7 +106,7 @@ func skin_summary(x, top, dx):
 
 func case_dialog():
 	var book = game.skins
-	bar("SKIN SHOP")
+	bar("SKIN SHOP", false)
 	var x = w - mx - 420
 	var y = h * .5 - 207
 	surface(x - 32, y - 34, 452, 522, Color("212b30f7"), Color("0c1114fc"), 20)
@@ -215,11 +215,11 @@ func studio():
 	if book.last_pull:
 		prize_view()
 		return
-	gradient_sides()
+	gradient_sides(.14)
 	if book.confirming:
 		case_dialog()
 		return
-	bar("SKIN SHOP")
+	bar("SKIN SHOP", false)
 	var top = h * .5 - 227
 	var x = w - mx - 289
 	surface(x - 19, top - 28, 327, 320, Color("20292cea"), Color("10171beb"), 14)

@@ -16,6 +16,17 @@ var doors = []
 var lanes = []
 var bloom
 var clock = 0.
+const DISTRICTS = [
+	[preload("res://east_bank.res"),preload("res://pearl_towers.res"),preload("res://crossing.res")],
+	[preload("res://east_bank_eco.res"),preload("res://pearl_towers_eco.res"),preload("res://crossing_eco.res")]
+]
+var city = ShaderMaterial.new()
+var districts = []
+var quality = -1
+var train
+var turn = 0.
+var follow = 0.
+var previous_angle = -.34
 var spool = AudioStreamPlayer.new()
 
 
@@ -26,15 +37,23 @@ func setup():
 	add_child(spool)
 	material.shader = preload("res://showroom.gdshader")
 	var sky = MeshInstance3D.new()
-	sky.mesh = QuadMesh.new()
-	sky.mesh.size = Vector2(30, 13.125)
-	sky.position = Vector3(0, .64, -13.)
+	sky.mesh = BoxMesh.new()
+	sky.mesh.size = Vector3.ONE * 240.
 	canvas.shader = preload("res://estuary.gdshader")
-	canvas.set_shader_parameter("city", preload("res://harbor.jpg"))
+	canvas.set_shader_parameter("clouds", preload("res://cumulus.png"))
+	canvas.set_shader_parameter("waves", preload("res://ripples.png"))
 	sky.material_override = canvas
+	sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(sky)
-	# The far bank is one baked panorama.
-	# Nearer objects have parallax as the camera dollies in on the locks.
+	city.shader = preload("res://glasshouse.gdshader")
+	city.set_shader_parameter("facade", preload("res://facade.res"))
+	for i in DISTRICTS[0].size():
+		var district = MeshInstance3D.new()
+		districts.append(district)
+		district.material_override = city
+		district.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(district)
+	metro()
 	airfield()
 	var f = Forge.new()
 	f.rod(-Y * .24, -Y * .008, 1.52, DARK, 80)
@@ -58,6 +77,19 @@ func setup():
 
 
 const PAD = Vector3(2.03, .18, -5.27)
+
+
+func metro():
+	var f = Forge.new()
+	for i in 4:
+		var p = X * (i-1.5) * .68
+		f.box(p,Vector3(.66,.154,.14), "f6f0dc",.042)
+		f.box(p+Z*.069,Vector3(.62,.064,.009), "0d2f47", .003)
+		f.box(p+Z*.071-Y*.049,Vector3(.63,.021,.009), "ff6b31")
+		for j in 5:
+			f.box(p+Z*.075+X*(j-2)*.116,Vector3(.018,.054,.008), "719fa2")
+	train = f.finish(self, material)
+	train.rotation.y = .18776
 
 
 func airfield():
@@ -127,6 +159,8 @@ func airfield():
 
 
 func traffic(eco):
+	var rail = fposmod(clock * 2.67 + 13.95, 40.) - 20.
+	train.position = Vector3(rail,-1.853,-14.5-.19*rail)
 	var phase = fposmod(clock, 28.)
 	var approach = 1. - smoothstep(0., 8., phase)
 	var depart = smoothstep(13., 24., phase)
@@ -205,6 +239,11 @@ func make_pod():
 
 
 func update(game, dt):
+	var level = int(game.scale_3d < 1.)
+	if level != quality:
+		quality = level
+		for i in districts.size():
+			districts[i].mesh = DISTRICTS[level][i]
 	clock += dt
 	canvas.set_shader_parameter("time", 0. if game.scale_3d < 1. else clock)
 	var book = game.skins
@@ -262,9 +301,15 @@ func update(game, dt):
 	var fit = lerpf(game.garage_fit, 1.16, 1. - lift)
 	var pan = 1.34 * offset
 	cam.fov = 32.
-	cam.position = Vector3(
-		pan + .12 * sin(clock * .46), 1.85 + closeup * .62, 6.42 * fit - closeup * 1.38
-	)
+	# Follow the turn of the inspection stand with a small camera arc.
+	# Let the city coast back into frame when the player releases the bot.
+	var delta = angle_difference(previous_angle, game.rotation_target)
+	previous_angle = game.rotation_target
+	turn = clampf(turn * exp(-dt*1.42) + (0. if sealed or dt <= 0. else delta*.11), -.245, .245)
+	follow = lerpf(follow,turn,1.-exp(-dt*9.))
+	var arc = .095*sin(clock*.33) + follow + .148*closeup
+	var radius = 6.42 * fit - closeup * 1.38
+	cam.position = Vector3(pan + radius*sin(arc), 1.85 + closeup*.62, radius*cos(arc))
 	cam.look_at(Vector3(pan, 1.38 * fit + .03 * closeup, 0))
 
 

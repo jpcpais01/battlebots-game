@@ -68,14 +68,14 @@ func fade(x, y, dx, dy, c1, c2, vertical = false):
 	draw_primitive(v, PackedColorArray([c1, c1 if vertical else c2, c2, c2 if vertical else c1]), no_uv)
 
 
-func gradient_sides():
+func gradient_sides(top_opacity = .93):
 	var edge = Color("040912ff")
 	var clear = Color("03091100")
 	fade(0, 0, w * .395, h, edge, clear)
 	var knee = Color("050d19c7")
 	fade(w, 0, -w * .16, h, edge, knee)
 	fade(w * .84, 0, -w * .221, h, knee, clear)
-	fade(0, 0, w, 118, Color("020814ed"), clear, true)
+	fade(0, 0, w, 118, Color(Color("020814"), top_opacity), clear, true)
 	fade(0, h, w, -110, Color("040916a5"), clear, true)
 
 
@@ -407,8 +407,9 @@ func brand():
 	title("BATTLEBOTS", x + 67, y, 32, WHITE, 0, 242, .98, true)
 
 
-func bar(label = ""):
-	fade(0, 0, w, 109, Color("040912ae"), Color("04091200"), true)
+func bar(label = "", shade = true):
+	if shade:
+		fade(0, 0, w, 109, Color("040912ae"), Color("04091200"), true)
 	if !label:
 		brand()
 	else:
