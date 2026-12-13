@@ -145,7 +145,13 @@ func approach(sim, a, b, distance):
 		if final_blow() and index == FREIGHT_TRAIN:
 			# Load the rear foot, then close the pocket on the drive.
 			gap += .27 * (1. - smoothstep(.02, a.entry * .64, a.clock))
-	return clampf((distance - gap) * 11., -1.85, 3.65)
+	# Give the boots time to brake on the approach and to follow the
+	# target after an impact. An undamped gap controller drives past
+	# the target, then reverses direction halfway through the combo.
+	var axis = (b.pos - a.pos).normalized()
+	var closing = (a.vel - b.vel).dot(axis)
+	var brake = clampf(closing * .089, -.12, .29)
+	return clampf((distance - gap - brake) * 9.5, -1.85, 3.65)
 
 
 func launch(a, b):

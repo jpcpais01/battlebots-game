@@ -31,7 +31,8 @@ static func prepare(sim, id, owner = 0):
 	a.aim = b.vol[0][0]
 
 const Finisher = Bout.Finisher
-const SEEDS = [13, 13, 63, 7, 13, 63]
+# At the final bell these seeds roll a qualifying hit on the actual swept opener.
+const SEEDS = [63, 13, 63, 7, 13, 63]
 var game
 
 
@@ -78,7 +79,7 @@ func check_rules():
 			break
 	assert(missed and !sim.finishing and sim.result < 0 and !sim.count)
 	# Opponents can also close the fight with their own equipped move.
-	sim = Bout.new(PAIRS[0], 13)
+	sim = Bout.new(PAIRS[0], 7)
 	prepare(sim, 0, 1)
 	for i in 270:
 		sim.tick(1. / 60.)

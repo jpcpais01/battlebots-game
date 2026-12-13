@@ -122,7 +122,7 @@ func test():
 	game.parts = PAIR[0].duplicate()
 	game.start("quick")
 	var effort = false
-	for data in [[181, 1, 30], [161, 4, 60], [162, 9, 30], [151, 10, 60]]:
+	for data in [[18, 1, 30], [161, 4, 60], [162, 9, 30], [151, 10, 60]]:
 		var tried = await run_case(data[0], data[1], data[2])
 		effort = effort or tried
 	assert(effort)

@@ -380,6 +380,15 @@ func integrate(a):
 	if catch_time >= 0.:
 		seat = maxf(seat, smoothstep(0., .062, t - catch_time))
 	twist_speed += H * ((stop_twist - twist) * (5. + 287. * seat) - (2.6 + 23. * seat) * twist_speed)
+	# Before contact, dissipate the last part of a large unwind.
+	# Otherwise the heavier turning shoulder can cross through neutral
+	# while the chassis is still in the air and land on the wrong side.
+	if land < 0. and winding > .0 and catch_time < 0.:
+		var remaining = stop_twist - twist
+		if remaining * twist_speed > 0.:
+			var max_rate = absf(remaining) * 24.
+			var damped = clampf(twist_speed, -max_rate, max_rate)
+			twist_speed = lerpf(twist_speed, damped, winding)
 	twist += H * twist_speed
 	catch_pads(a, t, land)
 	if land >= 0. and catch_time >= 0. and shoulder_contact < 0.:
