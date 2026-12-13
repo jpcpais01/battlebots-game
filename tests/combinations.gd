@@ -91,8 +91,7 @@ func check_bout(n):
 	var last_hit = [-1, -1]
 	var a = sim.fighters[0]
 	var b = sim.fighters[1]
-	# A knockdown before the bell must finish its count. No other
-	# state may continue past the round limit.
+	# Only a count or finisher started before the bell may continue.
 	for tick in 6050:
 		var old = []
 		for f in sim.fighters:
@@ -100,9 +99,9 @@ func check_bout(n):
 		var line = b.pos - a.pos
 		sim.tick(DT)
 		if tick >= 5400 and sim.result < 0:
-			assert(sim.count and sim.seconds == 90.)
+			assert((sim.count or sim.finishing) and sim.seconds == 90.)
 			if tick == 5401:
-				print("Count in progress at the bell in seed ", 711 + n)
+				print("Count or finisher in progress at the bell in seed ", 711 + n)
 		for event in sim.events:
 			if event[0] == "hit":
 				last_hit[event[1]] = tick

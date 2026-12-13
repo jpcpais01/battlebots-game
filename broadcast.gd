@@ -117,7 +117,14 @@ func react(event):
 	var zone = event[3]
 	var a = sim.fighters[i]
 	var p = event[6]
-	if event[7] >= 0:
+	var finale = sim.finished_by >= 0 and event[5]
+	if finale:
+		var kind = Bout.Finisher.PULSES[sim.finished_by]
+		var point = Vector3(p.x, .047, p.z) if kind == 6 else p
+		fx[event[1]].shock(point, Vector3.UP if kind == 6 else -event[11],
+			Bout.Finisher.COLORS[sim.finished_by], sim.clock, kind)
+		cheer = 1.5
+	elif event[7] >= 0:
 		var flat = event[7] == 6
 		fx[event[1]].shock(
 			Vector3(p.x, .047, p.z) if flat else p,
@@ -126,11 +133,13 @@ func react(event):
 		)
 	var damage = event[4]
 	var light = Color(Spec.fx[event[7] % 4]) if event[7] >= 0 else Color("ff9f4e")
+	if finale:
+		light = Color(Bout.Finisher.COLORS[sim.finished_by])
 	flash_rgb = Vector3(light.r, light.g, light.b)
 	flash = Vector4(p.x, p.y, p.z, minf(.41, .12 + damage * .015))
 	var large = event[5] or damage > 17
 	if large or damage > 11:
-		cheer = 1.
+		cheer = maxf(cheer, 1.)
 	shake = minf(.054, damage * .0028)
 	last_impact = sim.clock
 	# Only the heaviest contacts get a brief dip in playback speed.
@@ -152,6 +161,13 @@ func react(event):
 	wear.record(bot, event, remaining, broken, sim.clock, self)
 	# A second hit can finish the bout while an earlier replay is pending.
 	# Never cut that final fall short, even on a fast combination.
+	if sim.finishing:
+		# Hold the live camera through the whole chain, even if an earlier
+		# hit had already queued a replay.
+		replay_delay = -1.
+		counted_hit = []
+		cheer = maxf(cheer, .82 + .05 * sim.finishing.landed)
+		return
 	if event[5] and sim.count:
 		counted_hit = []
 		review_on_rise = replay_cooldown <= 0.
@@ -309,6 +325,8 @@ func return_to_arena():
 
 
 func can_cut() -> bool:
+	if sim.finishing:
+		return false
 	# Keep the release, contact and first beat of recoil in the same shot.
 	for i in 2:
 		var a = sim.fighters[i]
@@ -564,7 +582,7 @@ func update(dt):
 			for i in 2:
 				tick.append(fx[i].record(key[i], bots[i].scale.y))
 			history.append(tick)
-			if history.size() > 74:
+			if history.size() > (129 if sim.finished_by >= 0 else 74):
 				history.pop_front()
 			if sim.count and counted_hit.is_empty() and sim.count.elapsed >= .53 and sim.count.number == 0:
 				counted_hit = history.duplicate()

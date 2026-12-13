@@ -114,11 +114,65 @@ func bot_profile():
 		title(Spec.models[i + 4][maker], x + 46, row, 19, WHITE, 0, 298)
 
 
+const Finisher = preload("res://finisher.gd")
+
+
+func finisher_picker():
+	rect(0, 0, w, h, Color("040b16eb"))
+	bar("FINISHERS")
+	var width = minf(1050., w - 2 * mx)
+	var x0 = mid - width * .5
+	var top = h * .5 - 236
+	title("CHOOSE YOUR FINISHER", x0, top, 32)
+	txt("Clean hits below 30% enemy HP can trigger a finisher. Hard hits to the head or core have the best odds.",
+		x0, top + 39, 19, DIM)
+	var dx = (width - 16) * .5
+	for i in Finisher.NAMES.size():
+		var id = "finisher/" + str(i)
+		var x = x0 + (i % 2) * (dx + 16)
+		var y = top + 80 + (i / 2) * 131
+		var tint = Color(Finisher.COLORS[i])
+		var active = i == game.finisher
+		var hot = hover == id or pressed == id
+		region(id, x, y, dx, 117)
+		var color = Color("19324a").lerp(tint, .36 if active else .22 if hot else .0)
+		surface(x, y, dx, 117, color, Color("091829"))
+		rect(x, y, 4, 106, tint)
+		txt("0%d" % (i + 1), x + 24, y + 34, 20, tint, 0, 2, true)
+		title(Finisher.NAMES[i], x + 66, y + 34, 25, WHITE, 0, dx - 211.)
+		if active:
+			icon("check", x + dx - 118, y + 34, 19, tint)
+			txt("EQUIPPED", x + dx - 18, y + 34, 15, tint, 2, 2)
+		txt(Finisher.DESCRIPTIONS[i], x + 24, y + 70, 18, WHITE)
+		# Each bar represents one strike in order. Longer bars signal a longer load.
+		var at = x + 27
+		for step in Finisher.ROUTES[i]:
+			var span = 10. + step[3] * 118.
+			stripe(at, y + 95, span, 5, tint, 3.)
+			at += span + 6
+		if active:
+			rect(x + 11, y + 115, dx - 11, 2, tint)
+	txt("Your bot needs the limbs for the move. The final strike must connect to score a knockout.",
+		mid, top + 502, 18, DIM, 1)
+
+
 func customize():
+	if game.selecting_finisher:
+		finisher_picker()
+		return
 	gradient_sides()
 	var shop = game.page == "shop"
 	var factory = game.factory
 	bar("PARTS SHOP" if shop else "GARAGE")
+	if !shop and !factory:
+		var col = Color(Finisher.COLORS[game.finisher])
+		var cy = my + 51
+		region("finishers", mid - 161, cy - 31, 322, 62)
+		surface(mid - 161, cy - 31, 322, 62, Color("255170" if hover == "finishers" else "163049"), DARK)
+		stripe(mid - 157, cy - 30, 75, 3, col)
+		txt("FINISHER", mid - 141, cy, 16, col, 0, 2)
+		title(Finisher.NAMES[game.finisher], mid - 48, cy, 21, WHITE, 0, 155)
+		icon("next", mid + 135, cy, 22, col)
 	var x = mx
 	var top = h * .5 - 230
 	var dx = 245.
@@ -858,6 +912,9 @@ func clock_plate(top):
 	elif b.delay > 0.:
 		info = "QUICK FIGHT" if game.match_type == "quick" else Spec.cups[game.cup].to_upper()
 		opacity = smoothstep(0., .18, b.delay)
+	elif sim.finishing:
+		info = Finisher.NAMES[sim.finishing.index].to_upper()
+		tint = Color(Finisher.COLORS[sim.finishing.index])
 	elif sim.result >= 0:
 		info = sim.cause
 		tint = GOLD
@@ -1061,6 +1118,14 @@ func live():
 		txt("Tap a call to guide your bot for 5 seconds.", mid, y, 17, WHITE, 1)
 	elif b.sim.count:
 		count_plate(y, b.sim.count)
+	elif b.sim.finishing:
+		var seq = b.sim.finishing
+		var tint = Color(Finisher.COLORS[seq.index])
+		fight_panel(mid - 112, y - 22, 224, 44, Color("152f46db"), Color("050e1ddc"))
+		var hits = seq.landed
+		title("FINISHER", mid - (44 if hits else 0), y, 18, tint, 1)
+		if hits:
+			txt("1 HIT" if hits == 1 else "%d HITS" % hits, mid + 58, y, 17, WHITE, 1, 2)
 	elif b.sim.result == -1:
 		coaching(y)
 

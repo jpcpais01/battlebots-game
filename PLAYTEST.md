@@ -1,5 +1,13 @@
 # Playtest record
 
+## 0.17.0 — Finishers
+
+- Garage now saves one of six free moves. Redline is the default for new and existing pilots. A seeded rival has its own choice. Clean contacts against an opponent already under 30% integrity use a separate random stream weighted by contact strength, remaining reserve and zone.
+- Opening hits initially pushed the defender beyond the next jab. Added a pursuit window, let the stunned guard open and adjusted the approach to the knee and shoulder. Each beat still uses planted movement, rig and swept strike shapes. The last impact transfers mass-scaled velocity into the fall solver. The camera holds through the chain and the replay includes the landing. A missed final strike releases the defender.
+- Passed tests/finishers.gd on Godot 4.7.2 with mixed and factory kits, both corners, missing assemblies, a forced miss, a sequence through the bell, all six impact effects and matching 30/60 Hz outcomes. A separate 24-bout sample using simulation seeds 0–23 produced 9 finisher KOs, 13 count-outs and 2 decisions, averaging 68.9 seconds. This is a small balance sample.
+- Passed career including restart and cup selection, commentary including 12 seeded bouts, contact, limb loss, integrity, standing count, knockdown, Solar Flare, audio and graphical patch history (49 releases). Used disposable profiles. Inspected Garage and controlled fight frames with Mesa llvmpipe. No physical phone, AR tracking or device performance test.
+- Android code 49, games.battlebots.pit, ARM64. Verified AR plugin, footprint tests, asset banks, compiled scripts, alignment, ZIP integrity and v2/v3/v4 signing with the 0.16.0 certificate. APK SHA-256 `cc5b7b78b72e9c11963adea4e721c6a9a2d0f3463d52bf74f59aeec9915b2775`.
+
 ## 0.16.0 — Last leg
 
 - A damaged leg used to leave its thigh, collision sphere, mass contribution and knee shadow on the bot. During a step the balance solver could also count the absent foot as support. The leg now tears off at the hip as one loose assembly. The simulation removes the lost weight, clears the entire limb from the sweep, and retains the real wrist bearing if only the gauntlet came off. A first attempt to inset that bearing broke the bare-wrist replay contact test. Centering it on the joint again fixed the drift.

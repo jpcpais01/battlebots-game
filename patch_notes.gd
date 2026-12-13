@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.17.0", "Finishers", "Pick one of six finishers at the top of the Garage. Below 30% enemy HP, a clean hit can open a finishing sequence. Hard shots to the head and core have the best odds. Watch Redline unleash six quick punches and a launch uppercut. If the last strike misses, the fight goes on."],
 	["0.16.0", "Last leg", "Lose a leg and the surviving boot has to spring, land and catch the weight. Watch for punches through the gaps in a broken guard. A severed leg comes away at the hip and can still get kicked across the mat."],
 	["0.15.1", "Nine and rising", "Pip calls every number out loud. Listen as the crowd builds and the commentators start to worry. Get back on your feet at nine and the whole arena erupts."],
 	["0.15.0", "Beat the count", "Pip counts to ten after a strike puts a bot down. Watch for a last-second push off the mat. A bot can get up on any count through nine, even after the clock runs out. Throws still have a quick recovery."],

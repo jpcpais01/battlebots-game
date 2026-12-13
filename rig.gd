@@ -1023,6 +1023,8 @@ static func solve(kit, p, time):
 				var outward = .55 * strain + .45 * s * counter.x
 				var adjust = Vector3(.57 * s, -.56, -.39) * outward - counter * .425
 				hand += adjust * (1. - block)
+			if p.has("open_guard"):
+				hand += Vector3(.38 * s, -.61, -.52) * p.open_guard
 			if p.has("feint") and s < 0:
 				hand += Vector3(.087, .13, .29) * p.feint
 			if inside > 0.:

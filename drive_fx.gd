@@ -42,9 +42,9 @@ func _init(has_flare = false, fine = true):
 	halo.visible = false
 
 
-func shock(pos, dir, color, stamp):
+func shock(pos, dir, color, stamp, kind = -1):
 	# Keep the original drive across interruptions and replay seeks.
-	pulse = [stamp, pos, dir, Color(color), source >> 1]
+	pulse = [stamp, pos, dir, Color(color), source >> 1 if kind < 0 else kind]
 
 
 # The replay buffer needs its own snapshot. Packed arrays are shared by reference.

@@ -107,7 +107,7 @@ func _input(e):
 				dragged = true
 			if (dragged and !notes and pressed == "" and (game.garage.visible or game.page == "skins")
 					and game.page in ["garage", "home", "shop", "skins"]
-					and !game.profile and !game.choosing and !game.skins.confirming and game.skins.reveal <= 0.):
+					and !game.selecting_finisher and !game.profile and !game.choosing and !game.skins.confirming and game.skins.reveal <= 0.):
 				game.rotation_target += e.relative.x * .012
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		queue_redraw()

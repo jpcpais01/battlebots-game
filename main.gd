@@ -5,6 +5,7 @@ const Chassis = preload("res://chassis.gd")
 const Spec = preload("res://spec.gd")
 const Broadcast = preload("res://broadcast.gd")
 const Globe = preload("res://globe.gd")
+const Finisher = preload("res://finisher.gd")
 const UI = preload("res://hud.gd")
 const Voice = preload("res://voice.gd")
 var voice = Voice.new()
@@ -28,6 +29,8 @@ var shop_from = "home"
 var slot = 0
 var preview = 0
 var factory = false
+var finisher = 0
+var selecting_finisher = false
 var skins = preload("res://skin_book.gd").new()
 var commentary = true
 var paint = 0
@@ -82,6 +85,8 @@ func _ready():
 			if key in fields:
 				set(key, cfg.get_value("pilot", key))
 		skins.restore(cfg)
+		if typeof(finisher) != TYPE_INT or finisher < 0 or finisher >= Finisher.NAMES.size():
+			finisher = 0
 	audio.commentary_enabled = commentary
 	audio.enabled = !quiet
 	AudioServer.set_bus_mute(0, quiet)
@@ -104,6 +109,7 @@ func _ready():
 
 
 const fields = [
+	"finisher",
 	"beach",
 	"commentary",
 	"paint",
@@ -172,6 +178,7 @@ func rebuild():
 
 
 func go(next):
+	selecting_finisher = false
 	profile = false
 	call_time = -1.
 	if island and island.visible:
@@ -278,6 +285,7 @@ func start(kind, in_room = false):
 	)
 	rng_seed = randi()
 	bout = Broadcast.new(cam, audio, arena, [parts, opponent], [paint, ink], rng_seed, scale_3d >= 1.)
+	bout.sim.finishers[0] = finisher
 	bout.bots[0].apply_skin(skins.equipped)
 	add_child(bout)
 	go("fight")
@@ -370,6 +378,10 @@ func finish():
 
 
 func back():
+	if selecting_finisher:
+		selecting_finisher = false
+		hud.queue_redraw()
+		return
 	if call_time >= 0. or profile:
 		profile = false
 		call_time = -1.
@@ -464,6 +476,16 @@ func action(id):
 	audio.interface(id.get_slice("/", 0))
 	var idx = int(id.get_slice("/", 1)) if "/" in id else 0
 	match id.get_slice("/", 0):
+		"finishers":
+			selecting_finisher = page == "garage"
+		"finisher":
+			if selecting_finisher and idx >= 0 and idx < Finisher.NAMES.size():
+				var previous = finisher
+				finisher = idx
+				selecting_finisher = false
+				if save() != OK:
+					finisher = previous
+					tell("Could not save finisher")
 		"back", "inspect":
 			back()
 		"background":

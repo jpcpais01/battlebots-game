@@ -34,6 +34,11 @@ const PUNCHES = ["Jab", "Cross", "Hook", "Uppercut"]
 # places later. The single helmet belongs to neither arm.
 const INSIDE = {"Shoulder drive": 4, "Head ram": 0, "Elbow": 5}
 const GRABS = ["Clinch", "Throw"]
+const Finisher = preload("res://finisher.gd")
+var finishers = [0, 0]
+var finishing: Finisher
+var finish_rng = RandomNumberGenerator.new()
+var finished_by = -1
 var fighters = []
 const StandingCount = preload("res://standing_count.gd")
 var count: StandingCount
@@ -62,6 +67,8 @@ var execution = RandomNumberGenerator.new()
 
 func _init(pair, game_seed):
 	rand.seed = game_seed
+	finish_rng.seed = game_seed ^ 0x47cf1
+	finishers[1] = posmod(game_seed, Finisher.NAMES.size())
 	recovery_rng.seed = game_seed ^ 0x62cd913
 	outcomes.seed = game_seed ^ 0x7d6a53
 	steps.seed = game_seed ^ 0x37a6
@@ -751,6 +758,8 @@ func sample(a, dt = 0.):
 
 	if a.blend_kick and a.clock < a.blend_time:
 		p.pivot = a.blend_pivot * (1. - smoothstep(0., a.blend_time, a.clock))
+	if finishing and a.state == "Stagger":
+		p.open_guard = smoothstep(0., .24, finishing.elapsed)
 	var pose = Rig.solve(a.kit, p, clock)
 	if !a.blend_from.is_empty():
 		var age = a.clock - a.blend_start
@@ -865,7 +874,7 @@ func motion(i, dt):
 	a.strain = move_toward(a.strain, 0., dt * .34)
 	if a.state == "Down":
 		a.fall.advance(a, dt, result < 0 and (!count or count.rising))
-	var busy = a.stun > 0 or a.held or a.down > 0 or result != -1 or i == grip
+	var busy = finishing != null or a.stun > 0 or a.held or a.down > 0 or result != -1 or i == grip
 	var moving = MOVES.has(a.state)
 	if !busy:
 		var regen = (4.4 if moving else 14.6) * (1. if a.parts[2] > 0 else .68)
@@ -914,6 +923,10 @@ func motion(i, dt):
 	var walk = 0.
 	var circle = 0.
 	var tracking = false
+	if finishing:
+		tracking = true
+		if i == finishing.owner:
+			walk = finishing.approach(self, a, b, d)
 	if !busy:
 		if moving:
 			var m = MOVES[a.state]
@@ -1033,7 +1046,7 @@ func motion(i, dt):
 		var loss = a.fall.friction(a.down_time, a.fall_span, dt)
 		a.vel = a.vel.move_toward(Vector3.ZERO, loss)
 	elif a.air == 0:
-		traction(a, desired, busy, dt)
+		traction(a, desired, busy and !finishing, dt)
 	else:
 		a.drive = Vector3.ZERO
 	a.pos += a.vel * dt
@@ -1087,6 +1100,8 @@ func constrain(dt = 1. / 60.):
 		a.vel += change * b.mass / (a.mass + b.mass)
 		b.vel -= change * a.mass / (a.mass + b.mass)
 	# Leave room for both fighters to step out of the pocket on release.
+	if finishing:
+		min_gap = minf(min_gap, .81 if finishing.index in [Finisher.FREIGHT_TRAIN, Finisher.BLACKOUT] else 1.13)
 	clearance = minf(min_gap, clearance + dt * 2.18)
 	min_gap = clearance
 	var inv_mass = 1. / a.mass + 1. / b.mass
@@ -1199,7 +1214,8 @@ func stop_strike(a, b, hit, dt, clash = false, block = false):
 	var span = minf(.09, a.exit * .40) * give
 	# Reserve time to gather the leg or fold the arm after a late contact.
 	var reset = a.clock + span + (.29 if a.state in KICKS else .191)
-	a.duration = maxf(a.duration, reset / Rig.CHAIN_AT)
+	if !finishing or finishing.final_blow():
+		a.duration = maxf(a.duration, reset / Rig.CHAIN_AT)
 	a.stop_time = a.clock
 	a.follow = {"source": k, "normal": hit[2], "span": span,
 		"carry": minf(1. - a.strike_stop, span / a.exit * (.34 + .16 * shear))}
@@ -1469,6 +1485,15 @@ func impact(i, hit, dt, clash = false):
 		impulse *= .9
 	if a.state == "Comet Heel":
 		impulse *= 1.24
+	var finale = finishing != null and finishing.final_blow()
+	if finishing:
+		finishing.landed += 1
+		if finale:
+			damage = maxf(24., damage * 1.36)
+			impulse = maxf(impulse, 3.4 * b.mass)
+		else:
+			damage *= .52
+			impulse *= .31 if finishing.index == Finisher.REDLINE else .55
 	var recoil = minf(3.47, impulse / b.mass) * (.38 if block else 1.)
 	if a.state == "Shoulder drive" and !clash:
 		# The broad plate transfers more momentum through a guard than
@@ -1518,6 +1543,12 @@ func impact(i, hit, dt, clash = false):
 		var lateral = absf(n.dot(Basis(Y, b.foot_yaw[boot]).x))
 		var exposure = 1. if b.step == boot else .34 + .4 * lateral
 		drop += (1. - drop) * exposure * smoothstep(.39, 2.45, recoil) * (.44 + .34 * b.load_error)
+	# Test the pre-impact reserve once. The sequence cannot trigger
+	# itself, interrupt a count or borrow a missing assembly.
+	var trigger = false
+	if clean and !finishing and !count and b.down == 0. and result < 0:
+		var odds = Finisher.chance(b.hp, zone, force)
+		trigger = odds > 0. and Finisher.available(self, a, finishers[i]) and finish_rng.randf() < odds
 	var roll = outcomes.randf()
 	var critical = roll < ko
 	var knocked = a.state == "Throw" or roll < ko + (1. - ko) * drop
@@ -1548,6 +1579,8 @@ func impact(i, hit, dt, clash = false):
 		b.mass_rate = Vector3.ZERO
 		if b.guard_side == side and zone == 3:
 			b.guard_side = -1
+	if trigger or finishing:
+		knocked = finale
 	var load = damage * Integrity.TRANSFER[zone]
 	if block or clash:
 		load *= .22
@@ -1588,10 +1621,20 @@ func impact(i, hit, dt, clash = false):
 		if a.state == "Throw":
 			lift = clampf(1.38 * sqrt(a.mass / b.mass), 1.15, 1.64)
 		var knock = push * impulse if grab else n * (recoil * b.mass)
+		if finale:
+			var exit = finishing.launch(a, b)
+			lift = maxf(0., exit.y)
+			knock = exit * b.mass
+			finished_by = finishing.index
+			finish_move = Finisher.NAMES[finished_by].to_upper()
+			finish_zone = zone
+			cause = "KNOCKOUT"
+			result = i
+			finishing = null
 		b.fall = Knockdown.new(b, p, knock, lift, dt)
 		b.stun = 1.746
 		transition(b, "Down", 1.77)
-		if !grab:
+		if !grab and !finale:
 			count = StandingCount.new(1 - i, b, a.state, zone, force, critical)
 		b.energy = minf(100., b.energy + 21.)
 	elif fails and zone >= 3 and (zone == 5 or (
@@ -1607,6 +1650,8 @@ func impact(i, hit, dt, clash = false):
 	var label = a.state.to_upper()
 	if block:
 		label = "BLOCK"
+	elif finale:
+		label = finish_move
 	elif knocked and a.state != "Throw":
 		label = "KNOCKDOWN"
 	elif clash:
@@ -1617,6 +1662,8 @@ func impact(i, hit, dt, clash = false):
 		"hit", i, label, zone, damage, knocked, p, a.effect, impulse, a.state, hit[4], -hit[2],
 		travel, carried, left
 	])
+	if trigger:
+		finishing = Finisher.new(self, i, finishers[i])
 
 
 func tick(dt):
@@ -1624,6 +1671,8 @@ func tick(dt):
 	clock += dt
 	if result == -1:
 		seconds = minf(90., seconds + dt)
+		if finishing:
+			finishing.advance(self, dt)
 		if count:
 			var bot = fighters[count.target]
 			if count.advance(bot, dt, recovery_rng):
@@ -1657,12 +1706,18 @@ func tick(dt):
 		for i in 2:
 			if !fighters[i].follow.is_empty():
 				separate_links(fighters[i], fighters[1-i])
-		if grip >= 0:
+		if finishing:
+			var owner = finishing.owner
+			if finishing.beat >= 0:
+				var hit = collision(owner, dt)
+				if !hit.is_empty():
+					impact(owner, hit, dt)
+		elif grip >= 0:
 			resolve_grip(dt)
 		else:
 			resolve_strikes(dt)
-	# The round clock runs during a count. The bell cannot save a bot.
-	if seconds >= 90. - .000001 and result == -1 and !count:
+	# Resolve a standing count or committed finisher even after the bell.
+	if seconds >= 90. - .000001 and result == -1 and !count and !finishing:
 		seconds = 90.
 		var margin = fighters[0].score - fighters[1].score
 		if is_zero_approx(margin):
@@ -1692,7 +1747,7 @@ func resolve_strikes(dt):
 		impact(first, hits[first], dt)
 		# The first glove may have stopped short of the second strike.
 		# Discard the old prediction and sweep against the resolved pose.
-		if result == -1 and MOVES.has(fighters[1 - first].state):
+		if result == -1 and !finishing and MOVES.has(fighters[1 - first].state):
 			var second = collision(1 - first, dt)
 			if !second.is_empty():
 				impact(1 - first, second, dt)
