@@ -6,6 +6,18 @@ The Android build targets ARM64 phones running Android 7.0 or later with OpenGL 
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
 
+## 1.1.0 — Multiplayer
+
+1. Install the same build on both phones. Connect both to the same trusted Wi-Fi network or have one host a hotspot and the other join it.
+2. Choose your equipment in Garage. Open **Play → Multiplayer → Create Room** and share the eight digits with your friend. The other player taps **Join With Code**. The first three digits identify a device on your network. Include any leading zeros.
+3. Pick **Arena** or **Augmented Reality** independently. In AR, each phone places its own view of the same fight. The phones do not share a physical anchor. If you are side by side, aim at the same spot from the same direction and select matching scales before moving around.
+4. The bell waits for both players. Look for **YOU** beside your bot. Host is blue, guest is orange. Coach calls guide your own bot. Pausing or losing AR tracking holds the fight for both players. Switch to Normal View if needed.
+5. Both players can request a rematch with the same kits and a fresh fight. Friendly bouts do not pay credits or affect career stats.
+
+Rooms use local IPv4 over TCP port 38741. Both addresses must share their first three numbers. Guest Wi-Fi and some hotspots block connections between devices. Try a trusted home network if pairing fails. An unclaimed code expires after five minutes. Leaving a room closes the connection. Create a new room after a disconnect. There is no Internet matchmaking or forwarding service.
+
+The Android Internet permission allows the local connection. The game sends equipment and cosmetic IDs, seed, timing, coaching choices, readiness and score checks to the other device. No account, microphone recording, camera image, location, AR map or career file is exchanged. The code controls entry to a casual match on a trusted LAN. Traffic is not encrypted.
+
 ## 1.0.0 — At ringside
 
 Watch the defender’s head track an opponent through a pivot and recoil separately from the shoulders. A checked kick folds at the knee as the bot gathers its foot. Standing bots brake or move around the body of a fallen fighter.
@@ -361,7 +373,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 1.0.0 package uses Android version code 68 and the same signing certificate as 0.30.0 (code 67), 0.29.0 (code 66), 0.28.0 (code 65), 0.27.0 (code 64), 0.26.0 (code 63), 0.25.0 (code 62), 0.24.0 (code 61), 0.23.3 (code 60), 0.23.2 (code 59), 0.23.1 (code 58), 0.23.0 (code 57), 0.22.2 (code 56), 0.22.1 (code 55), 0.22.0 (code 54), 0.21.0 (code 53), 0.20.0 (code 52), 0.19.0 (code 51), 0.18.0 (code 50), 0.17.0 (code 49), 0.16.0 (code 48), 0.15.1 (code 47), 0.15.0 (code 46), 0.14.1 (code 45), 0.14.0 (code 44), 0.13.3 (code 43), 0.13.2 (code 42), 0.13.1 (code 41), 0.13.0 (code 40), 0.12.1 (code 39), 0.12.0 (code 38), 0.11.1 (code 37), 0.11.0 (code 36), 0.10.0 (code 35), 0.9.0 (code 34), 0.8.1 (code 33), 0.8.0 (code 32), 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 1.1.0 package uses Android version code 69 and the same signing certificate as 1.0.0 (code 68), 0.30.0 (code 67), 0.29.0 (code 66), 0.28.0 (code 65), 0.27.0 (code 64), 0.26.0 (code 63), 0.25.0 (code 62), 0.24.0 (code 61), 0.23.3 (code 60), 0.23.2 (code 59), 0.23.1 (code 58), 0.23.0 (code 57), 0.22.2 (code 56), 0.22.1 (code 55), 0.22.0 (code 54), 0.21.0 (code 53), 0.20.0 (code 52), 0.19.0 (code 51), 0.18.0 (code 50), 0.17.0 (code 49), 0.16.0 (code 48), 0.15.1 (code 47), 0.15.0 (code 46), 0.14.1 (code 45), 0.14.0 (code 44), 0.13.3 (code 43), 0.13.2 (code 42), 0.13.1 (code 41), 0.13.0 (code 40), 0.12.1 (code 39), 0.12.0 (code 38), 0.11.1 (code 37), 0.11.0 (code 36), 0.10.0 (code 35), 0.9.0 (code 34), 0.8.1 (code 33), 0.8.0 (code 32), 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 
@@ -445,6 +457,7 @@ The Android preset targets ARM64 with OpenGL ES 3, SDK 36 and a minimum API leve
 
 ## Implementation
 
+- `duel.gd` runs the two-player room. Each side announces committed input through a future tick. A client cannot advance past the peer’s commit or change a call already sent. Both run the fixed 60 Hz simulation and compare score checkpoints. AR and arena share the room boundary. Each phone renders its own broadcast or camera view.
 - `articulation.gd` holds the torso and guard drives across actions. It transports hinge and armor axes through changes of direction at 60 Hz. `bout.gd` records the resulting orientations after contact resolution.
 - `forge.gd`, `workshop.gd` and `chassis.gd` generate and articulate the 37 modular assemblies. `rig.gd` solves the feet, limbs, torso and head, then attaches 21 collision volumes to each bot. The rig drives both live and recorded poses.
 - `bout.gd` runs at 60 ticks per second. The AI considers the opponent, available equipment, balance, stamina, momentum and coaching. Ordinary punches can start the next preparation during recovery. The AI adjusts spacing after misses or short interceptions and covers an approach against longer arms. During the active stroke the first swept sphere contact determines which part was hit. Effective mass, normal closing speed, guard and leverage drive recoil and damage. Movement combines foot placement, impulses and constrained body positions. A clinch or throw starts on swept contact and checks each glove against the opposing shoulder before release. Throws use a mass-dependent launch and gravity.
@@ -503,6 +516,7 @@ XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/referee
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/framing.gd
 godot --headless -s tests/contact.gd
 godot --headless -s tests/continuity.gd
+XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/duel.gd
 XDG_DATA_HOME=$(mktemp -d /tmp/bb-test-XXXXXX) godot --headless -s tests/profile_recovery.gd
 godot --headless -s tests/fall_reel.gd
 godot --headless -s tests/arena.gd

@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["1.1.0", "Multiplayer", "Challenge a friend to a private 1v1. Create a room under Play and share your code. Bring your own bot, finish and finisher. Choose arena or AR independently, guide your own corner and vote for a rematch. Friendly fights leave your career and credits unchanged."],
 	["1.0.0", "At ringside", "Watch a kick fold back off a block, a helmet turn with a hit and a fallen bot make room on the mat. In Team Fight the replay camera follows the two bots behind a decisive hit. See when each corner dealt damage on the new results chart. Look for changes to armor reflections, the crowd, the cove and the Skybreak deck."],
 	["0.30.0", "Team fight", "Choose 2v2 under Play. Shuffle your teammate and rivals, then fight together in the arena or AR. Both blue bots hear your calls. Keep an eye on each count while the action continues. Eliminate both rivals or win on combined points. Skybreak now has its own AR launch for aerial duels."],
 	["0.29.0", "Ringside voices", "Nathaniel calls the action, Jamal breaks down the exchanges and Jax weighs in with the numbers. All thirteen specials have dedicated calls. Listen for Pip’s new count. The booth leaves more room for the hits and the crowd."],

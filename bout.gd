@@ -63,6 +63,8 @@ var finish_zone = -1
 var outcomes = RandomNumberGenerator.new()
 var events = []
 var advice = ""
+var rival_advice := ""
+var rival_until := 0.
 var until = 0.
 var rand = RandomNumberGenerator.new()
 var clock = 0.
@@ -232,7 +234,11 @@ func _init(pair, game_seed, upgrade = -1):
 		a.mass_offset = Rig.mass_offset(a, a.vol)
 
 
-func call_coach(text):
+func call_coach(text, corner = 0):
+	if corner == 1:
+		rival_advice = text
+		rival_until = seconds + 5.
+		return
 	advice = text
 	until = seconds + 5.
 
@@ -365,9 +371,10 @@ func choose(i, d):
 	var s = a.stats
 	if team and team.prepare(self, i, d):
 		return
-	var active = i % 2 == 0 and seconds < until
-	var aggression = 1.22 if active and advice == "Attack" else 1.
-	var defense = 1.28 if active and advice == "Defend" else 1.
+	var instruction = advice if i % 2 == 0 else rival_advice
+	var active = seconds < (until if i % 2 == 0 else rival_until)
+	var aggression = 1.22 if active and instruction == "Attack" else 1.
+	var defense = 1.28 if active and instruction == "Defend" else 1.
 	var threat = targets[targets[i]] == i and MOVES.has(b.state) and !b.connected and b.clock < b.entry + b.exit
 	var danger = .114 + (.38 if threat else 0.) + (.115 if a.hp < 42 else 0.) + .19 * (1. - a.balance)
 	danger += .21 * a.strain
@@ -428,7 +435,7 @@ func choose(i, d):
 		and working_fist(a)
 		and rand.randf() < .61 * pressure
 	):
-		attack(i,"Solar Flare",active and advice == "Head")
+		attack(i,"Solar Flare",active and instruction == "Head")
 		return
 	elif (
 		d < 2.41
@@ -566,7 +573,7 @@ func choose(i, d):
 				if MOVES[move][3] > a.energy:
 					pool[move] = 0.
 		option = pick(pool)
-		attack(i, option, active and advice == "Head")
+		attack(i, option, active and instruction == "Head")
 		return
 	elif d < range1 and rand.randf() < .56:
 		option = "Circle" if d > 1.55 else "Retreat"

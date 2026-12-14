@@ -68,6 +68,12 @@ var quiet = false
 const AR = preload("res://ar_view.gd")
 var ar
 var choosing = ""
+const Duel = preload("res://duel.gd")
+var room
+var digits := ""
+var room_note := ""
+var room_round := 0
+var corner := 0
 var ar_tracking = false
 var view_origin = "home"
 
@@ -296,7 +302,77 @@ func rebuild():
 		island.pose(cam, -1., 0.)
 
 
+func leave_room():
+	if room:
+		room.close()
+		room = null
+	corner = 0
+	digits = ""
+	room_note = ""
+
+
+func room_menu(view = "duel"):
+	leave_room()
+	choosing = view
+	fade = .22
+
+
+func enter_room(invite = ""):
+	room_menu("lobby")
+	room = Duel.new()
+	room_round = 0
+	room.open(Duel.profile(self), invite)
+	corner = room.side
+
+
+func network(dt):
+	if page == "fight":
+		var hold = paused or (ar != null and !ar_tracking and ar.started)
+		if room.held != hold:
+			room.held = hold
+			room.pulse = 0.
+	room.poll(dt)
+	if room.error:
+		if page == "result":
+			return
+		if page == "fight" and room.confirmed():
+			# The other player may skip the final replay and leave first.
+			room.peer_held = false
+			room.peer_ready = true
+			return
+		var why = room.error
+		if page == "fight":
+			go("home")
+		room_menu()
+		room_note = why
+		return
+	if page == "result":
+		if room.again and room.peer_again:
+			room.reset_round()
+		if room_round < room.round_id:
+			room_round = room.round_id
+			go("home")
+			choosing = "lobby"
+
+
+func play_duel(dt):
+	if !room.ready:
+		room.ready = true
+		room.pulse = 0.
+	if !room.peer_ready or room.peer_held or room.held:
+		return
+	if room.limit <= room.tick and room.local_result < 0:
+		room.blocked += dt
+	else:
+		room.blocked = 0.
+	# Drift correction is deliberately small. The fixed step never changes.
+	var drift = clampf((room.peer_tick - room.tick) * .006, -.04, .055)
+	bout.update(dt * (1. + drift))
+
+
 func go(next):
+	if room and next == "home" and page != "result":
+		leave_room()
 	selecting_finisher = false
 	profile = false
 	call_time = -1.
@@ -426,6 +502,12 @@ func start(kind, in_room = false):
 	rng_seed = randi()
 	var kits = [parts, opponent]
 	var inks = [paint, ink]
+	if kind == "duel":
+		var pair = room.entries
+		kits = [pair[0].slice(0,6), pair[1].slice(0,6)]
+		inks = [pair[0][7], pair[1][7]]
+		foe = pair[1-corner][6]
+		rng_seed = room.match_seed + room.round_id
 	if kind == "team":
 		if lineup.is_empty() or lineup[0] != parts or roster[0] != bot_name:
 			draw_teams()
@@ -433,8 +515,17 @@ func start(kind, in_room = false):
 		inks = [paint, 4, 1 if paint != 1 else 3, 2]
 		foe = roster[1]
 	bout = Broadcast.new(cam, audio, arena, kits, inks, rng_seed, full_detail, boost if kind == "sky" else -1)
-	bout.sim.finishers[0] = finisher
-	bout.bots[0].apply_skin(skins.equipped)
+	if kind == "duel":
+		bout.duel = room
+		# AR and arena always simulate the same footprint, even on fallback.
+		bout.sim.fence_radius = Spec.ROOM_FENCE
+		bout.wear.fence_radius = Spec.ROOM_FENCE
+		for i in 2:
+			bout.sim.finishers[i] = room.entries[i][9]
+			bout.bots[i].apply_skin(room.entries[i][8])
+	else:
+		bout.sim.finishers[0] = finisher
+		bout.bots[0].apply_skin(skins.equipped)
 	add_child(bout)
 	go("fight")
 	if in_room:
@@ -447,7 +538,7 @@ func start(kind, in_room = false):
 		lighting.visible = false
 		audio.pause_match(true)
 		ar.open(ar_light)
-	elif kind not in ["sky", "team"]:
+	elif kind not in ["sky", "team", "duel"]:
 		bout.open_gates()
 	bout.update(0.)
 	if !in_room:
@@ -509,7 +600,13 @@ func track_room(dt):
 
 
 func finish():
-	var won = bout.sim.result == 0
+	var won = bout.sim.result == corner
+	if room:
+		# Friendly matches never mutate progression or award currency.
+		payout = 0
+		go("result")
+		audio.play("win" if won else "loss", -8.)
+		return
 	fights += 1
 	if won:
 		wins += 1
@@ -543,6 +640,9 @@ func back():
 	hud.queue_redraw()
 	if hud.notes:
 		hud.close_notes()
+		return
+	if choosing in ["duel", "join", "lobby"]:
+		room_menu("quick" if choosing == "duel" else "duel")
 		return
 	if choosing:
 		choosing = "quick" if choosing in ["sky", "team"] else ""
@@ -586,6 +686,7 @@ func back():
 				return
 			gallery.update(self, 0.)
 		"result":
+			leave_room()
 			go("world" if match_type == "cup" else "home")
 		"home":
 			go("settings")
@@ -711,6 +812,34 @@ func action(id):
 		"shop":
 			preview = parts[slot]
 			go("shop")
+		"duel":
+			room_menu()
+		"host":
+			enter_room()
+		"join":
+			room_menu("join")
+		"digit":
+			if choosing == "join" and digits.length() < 8 and idx in range(10):
+				digits += str(idx)
+		"clear_pin":
+			digits = ""
+		"erase":
+			digits = digits.left(-1)
+		"connect":
+			if choosing == "join" and digits.length() == 8:
+				enter_room(digits)
+		"ringside", "tabletop":
+			if choosing == "lobby" and room and room.paired():
+				start("duel", id == "tabletop")
+		"rematch":
+			if room and page == "result":
+				if room.error:
+					leave_room()
+					go("home")
+					room_menu()
+				else:
+					room.again = true
+					room.pulse = 0.
 		"fight", "again", "cup":
 			fade = .32
 			choosing = "quick" if id == "fight" else match_type if id == "again" else "cup"
@@ -850,9 +979,15 @@ func action(id):
 		"coach":
 			if !bout or bout.entrance or paused or bout.slow >= 0. or bout.sim.result >= 0:
 				return
-			if !bout.sim.team and (bout.sim.count or bout.sim.fighters[0].down > .18 or bout.sim.fighters[0].rest > .1):
+			if !bout.sim.team and (bout.sim.count or bout.sim.fighters[corner].down > .18 or bout.sim.fighters[corner].rest > .1):
 				return
-			bout.sim.call_coach(["Attack", "Defend", "Head"][idx])
+			if room:
+				if !room.peer_ready or room.peer_held or bout.delay > 0. or idx not in [0,1,2]:
+					return
+				room.pending = idx
+				room.pulse = 0.
+			else:
+				bout.sim.call_coach(["Attack", "Defend", "Head"][idx])
 			audio.play(["attack", "defend", "head"][idx], -11., 1., 0., 3)
 		"skip":
 			if bout.entrance and !paused:
@@ -883,7 +1018,9 @@ func _notification(what):
 
 func _process(dt):
 	# Idle hangar menus keep their draw commands until state changes.
-	var redraw = fade > 0 or bubble > 0 or page in ["fight", "world", "voice"]
+	if room:
+		network(dt)
+	var redraw = room != null or fade > 0 or bubble > 0 or page in ["fight", "world", "voice"]
 	dt = minf(dt, .12)
 	time += dt
 	bubble -= dt
@@ -930,10 +1067,13 @@ func _process(dt):
 		# Reserve the score and coach strips plus any phone safe-area inset.
 		bout.frame_margin = clampf((114. + hud.my) / hud.h, Broadcast.BASE_MARGIN, .205)
 		audio.coach_listening = voice.listening
-		bout.update(dt)
+		if room:
+			play_duel(dt)
+		else:
+			bout.update(dt)
 		if bout.sim.result >= 0 and voice.listening:
 			voice.stop()
-		if bout.completed:
+		if bout.completed and (!room or room.confirmed()):
 			finish()
 	if garage.visible or page == "skins":
 		lighting.redraw(cam, [hero], true, !full_detail)

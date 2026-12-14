@@ -717,6 +717,8 @@ func body_status(i, edge, top, col):
 
 
 func fighter_name(i):
+	if game.room:
+		return Spec.names[game.room.entries[i][6]] + ("  / YOU" if game.corner == i else "")
 	if game.match_type == "team":
 		return Spec.names[game.roster[i]]
 	return Spec.names[game.bot_name if !i else game.foe]
@@ -870,6 +872,7 @@ func launch_picker():
 		button("deploy","SUMMIT",x+468,y+330,265,74,true,"play")
 		button("sky_ar","AUGMENTED REALITY",x+749,y+330,267,74,false,"",true)
 		return
+	button("duel","MULTIPLAYER",x+434,y-99,252,59,true,"play")
 	button("team","2V2    /    TEAM FIGHT",x+706,y-99,310,59,false,"attack",true)
 	for i in 3:
 		var id = ["normal","sky","augmented"][i]
@@ -922,8 +925,103 @@ func team_picker():
 	txt("AR uses your camera and ARCore. Choose a safe area away from traffic.",mid,y+401,16,DIM,1)
 
 
+func code_strip(code, x, y):
+	for i in 8:
+		var left = x + i * 54 + (15 if i >= 4 else 0)
+		var present = i < code.length()
+		rect(left, y, 47, 68, Color("112941"))
+		rect(left, y+65, 47, 3, SKY if present else ORANGE if i == code.length() else LINE)
+		if present:
+			title(code[i], left + 23, y + 32, 36, WHITE, 1, 39, 1., true)
+
+
+func room_corner(x, y, side, entry):
+	var col = fighter_color(side)
+	var you = game.corner == side
+	surface(x, y, 440, 117, Color("162c41").lerp(col, .09), DARK)
+	rect(x, y+8, 4, 101, col)
+	marque(entry[1], x+53, y+53, 2.15)
+	title(Spec.names[entry[6]], x+101, y+41, 34, WHITE, 0, 213, .9, true)
+	if you:
+		txt("YOU", x+414, y+38, 17, col, 2, 2)
+	txt(Spec.makers[entry[1]] + "   /   " + Finisher.NAMES[entry[9]].to_upper(), x+102, y+81, 16, col, 0, 2)
+
+
+func room_picker():
+	modal("MULTIPLAYER", 1032, 570)
+	var y = h*.5-285
+	var x = mid-480
+	var room = game.room
+	txt("1V1    /    FRIENDLY",mid+474,y+55,17,SKY,2,2)
+	if game.choosing == "join":
+		title("ENTER ROOM CODE",x+4,y+179,31,WHITE,0,410,.88,true)
+		code_strip(game.digits,x+4,y+220)
+		txt("Use the code on your friend's screen.",x+5,y+338,19,WHITE)
+		txt("Both phones need the same Wi-Fi or hotspot.",x+5,y+375,17,DIM)
+		if game.digits.length() == 8:
+			button("connect","JOIN FIGHT",x+4,y+438,438,71,true,"play")
+		else:
+			txt("Waiting for all 8 digits",x+220,y+475,18,DIM,1)
+		for i in 12:
+			var n = (i+1) % 10
+			var label = str(n)
+			var action = "digit/" + label
+			if i == 9:
+				action = "erase"
+				label = "DEL"
+			if i == 10:
+				action = "digit/0"
+				label = "0"
+			if i == 11:
+				action = "clear_pin"
+				label = "CLEAR"
+			button(action,label,mid+28+(i%3)*157,y+139+floori(i/3.)*99,144,86,false,"",i < 9 or i == 10)
+		return
+	if !room:
+		draw_texture_rect(VIEWS[0],Rect2(x,y+130,453,220),false)
+		fade(x,y+226,453,124,Color("06101b00"),Color("06101bf5"),true)
+		title("YOUR CORNER",x+20,y+314,30,WHITE,0,393,.88,true)
+		room_corner(x+5,y+370,0,game.Duel.profile(game))
+		title("FIGHT A FRIEND",mid+15,y+170,34,SKY,0,450,.88,true)
+		txt("Connect both phones to the same Wi-Fi",mid+16,y+221,19,WHITE)
+		txt("or hotspot. Each of you can choose AR.",mid+16,y+252,19,WHITE)
+		button("host","CREATE ROOM",mid+16,y+298,460,79,true,"play")
+		button("join","JOIN WITH CODE",mid+16,y+398,460,79,false,"next",true)
+		txt(game.room_note if game.room_note else "Friendly fights do not change credits or career records.",mid,y+526,18,ORANGE if game.room_note else DIM,1)
+		return
+	if !room.paired():
+		title("ROOM CODE" if !room.side else "CONNECTING",mid,y+177,33,WHITE,1,700,.9,true)
+		code_strip(room.code,mid-220,y+221)
+		txt("Share this code with one friend." if !room.side else "Looking for the host on this network…",mid,y+345,22,WHITE,1)
+		txt("Use the same Wi-Fi or hotspot and keep this screen open.",mid,y+388,18,DIM,1)
+		for i in 3:
+			draw_circle(Vector2(mid-24+i*24,y+457),5,Color(SKY,.6+.4*sin(game.time*4.-i)))
+		return
+	room_corner(x+3,y+122,0,room.entries[0])
+	room_corner(mid+36,y+122,1,room.entries[1])
+	title("VS",mid,y+180,24,GOLD,1)
+	txt("Opponent ready  •  Choose your view" if room.peer_ready else "Choose your view  •  The bell waits for both players",mid,y+275,19,WHITE,1)
+	for i in 2:
+		var left = x+3+i*513
+		var col = SKY if i else ORANGE
+		var id = "tabletop" if i else "ringside"
+		draw_texture_rect_region(VIEWS[i],Rect2(left,y+310,440,165), Rect2(0,20,VIEWS[i].get_width(),VIEWS[i].get_width()*.375))
+		fade(left,y+370,440,105,Color("07142600"),Color("051120f9"),true)
+		title("AUGMENTED REALITY" if i else "ARENA",left+22,y+442,27,col,0,366,.9,true)
+		icon("next",left+405,y+442,24,col)
+		rect(left,y+475,440,3,col)
+		region(id,left,y+310,440,168)
+		if hover == id or pressed == id:
+			draw_rect(Rect2(left,y+310,440,168),col,false,2.)
+	txt("AR uses your rear camera and ARCore. Camera images stay on your phone.",mid,y+509,16,WHITE,1)
+	txt("Google’s Privacy Policy applies. Choose a safe area away from traffic.",mid,y+535,16,DIM,1)
+
+
 func view_picker():
 	regions.clear()
+	if game.choosing in ["duel","join","lobby"]:
+		room_picker()
+		return
 	if game.choosing == "team":
 		team_picker()
 		return
@@ -1169,7 +1267,7 @@ func clock_plate(top):
 		info = "REPLAY  ×0.4"
 		tint = ORANGE
 	elif b.delay > 0.:
-		info = "2V2" if sim.team else "SKYBREAK" if game.match_type == "sky" else "QUICK FIGHT" if game.match_type == "quick" else Spec.cups[game.cup].to_upper()
+		info = "MULTIPLAYER" if game.room else "2V2" if sim.team else "SKYBREAK" if game.match_type == "sky" else "QUICK FIGHT" if game.match_type == "quick" else Spec.cups[game.cup].to_upper()
 		opacity = smoothstep(0., .18, b.delay)
 	elif sim.finishing:
 		info = Finisher.NAMES[sim.finishing.index].to_upper()
@@ -1247,15 +1345,16 @@ func count_plate(y, count):
 
 func coaching(y):
 	var sim = game.bout.sim
-	var remaining = clampf(sim.until - sim.seconds, 0., 5.)
-	if !sim.team and (sim.fighters[0].down > .18 or sim.fighters[0].rest > .1):
+	var advice = sim.advice if !game.corner else sim.rival_advice
+	var remaining = clampf((sim.until if !game.corner else sim.rival_until) - sim.seconds, 0., 5.)
+	if !sim.team and (sim.fighters[game.corner].down > .18 or sim.fighters[game.corner].rest > .1):
 		fight_panel(hud_x, y - 23, 182, 46, Color("102336df"), Color("050d19d9"))
 		title("RECOVERING", hud_x + 91, y, 17, ORANGE, 1)
-		rect(hud_x + 8, y + 20, 162 * clampf(1. - sim.fighters[0].rest / 1.49, 0., 1.), 3, ORANGE)
+		rect(hud_x + 8, y + 20, 162 * clampf(1. - sim.fighters[game.corner].rest / 1.49, 0., 1.), 3, ORANGE)
 		return
 	for i in 3:
 		var x = hud_x + i * 139
-		var sel = remaining > 0. and sim.advice == ["Attack", "Defend", "Head"][i]
+		var sel = remaining > 0. and advice == ["Attack", "Defend", "Head"][i]
 		var id = "coach/" + str(i)
 		var hot = hover == id or pressed == id
 		# Keep thumb targets generous while the visible controls hug the edge.
@@ -1409,6 +1508,19 @@ func live():
 	var hot = hover == "back" or pressed == "back"
 	fight_panel(right - 50, y - 25, 50, 50, Color("233d55ee") if hot else Color("102336dc"), Color("050d19dc"), 9.)
 	icon("pause", right - 25, y, 22, WHITE)
+	if game.room:
+		var room = game.room
+		var status = ""
+		if !room.peer_ready:
+			status = "WAITING FOR OPPONENT"
+		elif room.peer_held:
+			status = "OPPONENT PAUSED"
+		elif room.blocked > .44 or room.idle > 1.8:
+			status = "SYNCING FIGHT"
+		if status:
+			fight_panel(mid-223, y-28, 446, 56, Color("152f46ed"), Color("050d19d9"))
+			title(status, mid, y, 21, SKY, 1)
+			return
 	if b.slow >= 0:
 		region("skip", right - 196, y - 35, 120, 70)
 		fight_panel(right - 188, y - 23, 115, 46, Color("102336df"), Color("050d19d9"))
@@ -1469,6 +1581,10 @@ func damage_timeline(y):
 			var col = fighter_color(side)
 			rect(pos, y - height - 1 if !side else y + 2, 4., height, col)
 	rect(x + 516, y - 41, 1, 62, LINE)
+	if game.room:
+		txt("FRIENDLY",x+609,y-21,16,DIM,1,2)
+		title("1V1",x+609,y+8,24,WHITE,1)
+		return
 	txt("EARNINGS", x + 609, y - 40, 16, DIM, 1, 2)
 	icon("credit", x + 563, y + 1, 30, GOLD)
 	txt("+" + str(game.payout), x + 630, y + 1, 27, GOLD, 1, 2, true)
@@ -1477,14 +1593,14 @@ func damage_timeline(y):
 func results():
 	rect(0, 0, w, h, Color("020915bc"))
 	var sim = game.bout.sim
-	var won = sim.result == 0
+	var won = sim.result == game.corner
 	var cup = game.match_type == "cup"
 	var next = cup and won and game.round_no < 3
 	var top = h * .5 - 307
 	var accent = SKY if won else ORANGE
 	surface(mid - 406, top, 812, 614, Color("14283bf9"), Color("06101bf9"), 23.)
 	stripe(mid - 125, top, 250, 5, accent)
-	var event = "2V2    /    TEAM FIGHT" if sim.team else "SKYBREAK" if sim.sky else "QUICK FIGHT"
+	var event = "MULTIPLAYER   /   FRIENDLY" if game.room else "2V2    /    TEAM FIGHT" if sim.team else "SKYBREAK" if sim.sky else "QUICK FIGHT"
 	if cup:
 		event = (
 			Spec.cups[game.cup].to_upper()
@@ -1535,6 +1651,10 @@ func results():
 	rect(mid - 350, top + 386, 700, 1, LINE)
 	damage_timeline(top + 467)
 	button("back", "WORLD TOUR" if cup else "HOME", mid - 354, top + 527, 329, 65)
+	if game.room:
+		var label = "NEW ROOM" if game.room.error else "WAITING" if game.room.again else "ACCEPT REMATCH" if game.room.peer_again else "REMATCH"
+		button("rematch",label,mid-8,top+527,362,65,true,"play")
+		return
 	button(
 		"again" if next or !cup else "cup",
 		"NEXT BOUT" if next else "NEW CUP" if cup else "FIGHT AGAIN",

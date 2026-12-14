@@ -66,11 +66,12 @@ var display = []
 var flash_rgb = Vector3.ZERO
 var foley
 var referee
+var duel
 var tracked_camera = false:
 	set(value):
 		tracked_camera = value
 		if sim:
-			sim.fence_radius = Bout.Spec.ROOM_FENCE if value else (sim.sky.RADIUS if sim.sky else Bout.Spec.FENCE)
+			sim.fence_radius = Bout.Spec.ROOM_FENCE if value or duel else (sim.sky.RADIUS if sim.sky else Bout.Spec.FENCE)
 			if sim.sky:
 				venue.visible = !value
 				RenderingServer.global_shader_parameter_set(&"summit_light", !value)
@@ -770,12 +771,21 @@ func update(dt):
 		var hold = minf(hit_pause, dt)
 		hit_pause -= hold
 		accumulator += dt - hold * .46
-		replay_cooldown -= dt
+		if !duel:
+			replay_cooldown -= dt
 		while accumulator >= 1. / 60:
+			if duel and !duel.advance(sim):
+				# Do not integrate unconfirmed ticks or catch up in a burst.
+				accumulator = 0.
+				break
+			if duel:
+				replay_cooldown -= 1. / 60
 			accumulator -= 1. / 60
 			cheer = move_toward(cheer, 0., .63 / 60.)
 			flash.w = move_toward(flash.w, 0., 2.08 / 60.)
 			sim.tick(1. / 60)
+			if duel:
+				duel.observe(sim)
 			for event in sim.events:
 				react(event)
 			if sim.count:

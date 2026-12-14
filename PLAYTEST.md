@@ -1,5 +1,13 @@
 # Playtest record
 
+## 1.1.0 — Multiplayer
+
+- Added local two-player room codes, independent view selection and a shared ready gate. One player can watch in the arena while the other uses AR. Each keeps their own camera, scale and anchor. The two clients share a fixed room boundary, even during arena fallback. Inputs are committed 15 simulation ticks ahead, with the same seeded combat, equipment and finisher choices on both devices. A vote from each player starts a new round.
+- Godot 4.7.2 on Linux with disposable profiles. Two instances connected over real TCP. A bad code was rejected before a valid join. Verified invalid loadouts, stale input, conflicting results, one arena and one simulated AR player, coaching on opposite sides, tracking loss, pause, fallback, 5,400 simulation steps, matching damage charts, friendly rewards, a rematch with two simulated AR viewpoints and disconnect cleanup.
+- Separate desktop processes loaded the game payload extracted from the signed APK and advanced it at different rates. Seed 819 ended at tick 2,895 with the same winner, seven calls from each corner and the same final score checksum. Rendered and inspected 1280 × 720 mode selection, keypad, code, pairing, waiting and fight views. Passed 72 interface taps, 69 patch notes, AR view and light, career and Skybreak. Team replay passed with an exit warning on immediate shutdown and a clean exit with extra time for the audio tail.
+- Verified package games.battlebots.pit 1.1.0 (69), ARM64, SDK 24 minimum, 16 KiB alignment, Internet permission for local TCP, APK v2/v3 and the 1.0.0 signing certificate. Reused the native AR host, updated the manifest and checked 231 game files against a new Godot export.
+- Limits include trusted same-subnet IPv4, no Internet relay, no shared spatial anchor and no reconnection after leaving. Android device installation, real Wi-Fi, hotspot isolation and live AR remain untested.
+
 ## 1.0.0 — At ringside
 
 ### Motion and contact

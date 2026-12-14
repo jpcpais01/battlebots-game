@@ -115,6 +115,9 @@ func test():
 	await tap("play")
 	assert(game.call_time >= 0. and hud.regions.size() == 1)
 	await tap("answer")
+	for id in ["duel","join","digit/0","digit/1","erase","clear_pin","back","back"]:
+		await tap(id)
+	assert(game.digits.is_empty() and !game.room)
 	await tap("normal")
 	await tap("skip")
 	for i in 110:
