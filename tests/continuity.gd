@@ -8,14 +8,26 @@ const DT = 1. / 60.
 func _init():
 	var sim = Bout.new([KITS[1], KITS[2]], 712)
 	var a = sim.fighters[0]
-	var b = sim.fighters[1]
-	var travel = 0.
-	for tick in 739:
+	# Set up the interruption directly. AI opening choices and the
+	# running order of a full fight change with equipment tuning.
+	for i in 2:
+		var actor = sim.fighters[i]
+		actor.pos.x = (i - .5) * 1.75
+		actor.feet.clear()
+		sim.transition(actor, "Block", 2.)
+	sim.tick(DT)
+	sim.attack(0, "Cyclone Kick")
+	a.side = 1
+	for tick in 70:
 		sim.tick(DT)
-		if tick == 736:
-			assert(a.state == "Cyclone Kick" and a.connected)
-		if tick >= 736:
-			travel = maxf(travel, a.vol[0][20].distance_to(a.prev[0][20]))
+		if a.connected:
+			break
+	assert(a.state == "Cyclone Kick" and a.connected and a.pose[14].y > .5)
+	var travel = a.vol[0][20].distance_to(a.prev[0][20])
+	sim.transition(a, "Stagger", .22)
+	for tick in 2:
+		sim.tick(DT)
+		travel = maxf(travel, a.vol[0][20].distance_to(a.prev[0][20]))
 	assert(a.state == "Stagger" and travel < .23)
 	print("Checked kick, peak boot travel through interruption ", travel)
 	var before = a.vol
@@ -23,6 +35,13 @@ func _init():
 	var after = Bout.Rig.shapes(a)
 	assert(before[1][16] > 0. and after[1][16] == 0.)
 	assert(before[2][16] == 4 and after[2][16] == 3)
+	# Isolate the parked chassis from the kicking boot above.
+	sim = Bout.new([KITS[1], KITS[2]], 712)
+	a = sim.fighters[0]
+	var b = sim.fighters[1]
+	a.fall = Bout.Knockdown.new(a, a.vol[0][0], Vector3.LEFT * a.mass, 0., DT)
+	a.pose = a.fall.rest
+	a.vol = Bout.Rig.shapes(a)
 	a.state = "Down"
 	a.down = 1.
 	b.down = 0.

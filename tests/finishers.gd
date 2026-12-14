@@ -99,7 +99,8 @@ func run_case(id, hz):
 	b.delay = 0.
 	var sim = b.sim
 	prepare(sim, id)
-	sim.seconds = 89.5
+	# Start Redline earlier so the swept cross meets the helmet before the bell.
+	sim.seconds = 89.1 if id == 0 else 89.5
 	sim.clock = sim.seconds
 	var peak = 0.
 	var sequence = []

@@ -43,7 +43,7 @@ func chance(beat: int) -> float:
 	return .055 + .64 * reserve * reserve + rally * (.15 + .35 * reserve)
 
 
-func advance(bot, dt: float, random: RandomNumberGenerator) -> bool:
+func advance(dt: float, random: RandomNumberGenerator) -> bool:
 	elapsed += dt
 	if rising or number == LIMIT or elapsed + .000001 < number + 1.:
 		return false
@@ -52,9 +52,4 @@ func advance(bot, dt: float, random: RandomNumberGenerator) -> bool:
 		var roll = random.randf()
 		var odds = chance(number)
 		rising = roll < odds
-		if !rising:
-			# A near miss gets farther onto the bracing arm. Reuse this
-			# beat's draw so sampling the motion never changes the result.
-			var effort = 1. - (roll - odds) / (1. - odds)
-			bot.fall.brace(bot, effort)
 	return true

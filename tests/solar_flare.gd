@@ -62,6 +62,14 @@ func exchange(maker, distance, missing):
 
 
 func test():
+	# Check selection separately, without depending on the exact time
+	# of the first attack in a particular broadcast.
+	var sim = Bout.new([KIT, Spec.standard], 27)
+	for i in 5400:
+		sim.tick(DT)
+		if sim.fighters[0].state == "Solar Flare" or sim.result >= 0:
+			break
+	assert(sim.fighters[0].state == "Solar Flare")
 	for maker in 4:
 		exchange(maker,2.4,false)
 		exchange(maker,5.6,false)
@@ -91,6 +99,11 @@ func test():
 		game.start("quick")
 		var bout = game.bout
 		bout.delay = 0.
+		# Isolate plume playback from changes in the AI's opening move.
+		for actor in bout.sim.fighters:
+			bout.sim.transition(actor, "Block", 5.)
+		bout.sim.attack(0, "Solar Flare")
+		assert(bout.sim.fighters[0].state == "Solar Flare")
 		var release = false
 		var smoke = false
 		var first = []

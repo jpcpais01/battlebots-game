@@ -20,17 +20,17 @@ const MOVES = {
 	"Clinch": [.217, .241, .614, 13, 1.32, .08, 0., 0.],
 	"Throw": [.303, .237, .716, 21, 1.34, .173, 0., 0.],
 	"Piston Punch": [.295, .166, .437, 21, 2.14, .186, .035, 0.],
-	"Arc Flash": [.218, .156, .339, 17, 1.83, .1, .414, .354],
+	"Arc Flash": [.218, .156, .339, 16, 1.83, .12, .414, .354],
 	"Pile Driver": [.398, .252, .513, 24, 1.62, .24, .194, -.609],
 	"Lance Strike": [.245, .149, .397, 18, 2.27, .125, 0., 0.],
-	"Solar Flare": [.298, .615, .396, 24, 2.45, .029, .116, .0],
+	"Solar Flare": [.275, .615, .32, 21, 2.45, .029, .116, .0],
 	"Rocket Knee": [.284, .221, .436, 20, 1.43, .217, .09, 0.],
-	"Cyclone Kick": [.325, .241, .389, 17, 1.8, .167, .943, 0.],
+	"Cyclone Kick": [.325, .241, .389, 17, 1.8, .18, .943, 0.],
 	"Quake Stomp": [.363, .237, .437, 21, 1.75, .244, .09, 0.],
-	"Crosscut": [.283, .217, .406, 19, 1.77, .163, .616, -.31],
-	"Lift Hook": [.234, .207, .35, 18, 1.58, .145, .274, .514],
-	"Reap Kick": [.272, .253, .429, 18, 1.67, .151, .82, 0.],
-	"Axe Heel": [.36, .299, .49, 23, 1.51, .21, .22, 0.],
+	"Crosscut": [.298, .217, .425, 21, 1.77, .149, .616, -.31],
+	"Lift Hook": [.234, .207, .368, 20, 1.58, .135, .274, .514],
+	"Reap Kick": [.286, .253, .443, 20, 1.67, .142, .82, 0.],
+	"Axe Heel": [.36, .299, .49, 24, 1.51, .197, .22, 0.],
 	"Comet Heel": [.345, .217, .471, 19, 1.94, .163, .032, 0.]
 }
 const KICKS = ["Low kick", "High kick", "Rocket Knee", "Cyclone Kick", "Quake Stomp", "Comet Heel", "Reap Kick", "Axe Heel"]
@@ -620,7 +620,7 @@ func attack(i, option, head_call = false):
 	var sweep = m[1] * pace
 	var recover = m[2] * pace
 	if !is_kick and option not in GRABS and a.kit[3] == Spec.RELAY:
-		recover *= .91
+		recover *= .946
 	if option not in GRABS:
 		sweep *= 1. - .47 * (a.effort - 1.)
 		recover *= 1. + .13 * strain + .073 * effort
@@ -672,7 +672,7 @@ func attack(i, option, head_call = false):
 	for j in 2:
 		if option == Spec.models[4 + j][a.kit[4 + j]]:
 			a.effect = (Spec.HAND_FX if j == 0 else Spec.FOOT_FX)[a.kit[j + 4]]
-			a.cool[j] = [7., 6., 8., 5.3, 0., 7.25, 6.45][a.kit[2]]
+			a.cool[j] = [7., 6., 8., 5.3, 0., 8., 7.5][a.kit[2]]
 	a.sight = b.vel
 	a.aim = aim_at(a, b)
 	events.append(["wind", i, option, a.effect])
@@ -710,7 +710,7 @@ func aim_at(a, b, dt = 0.):
 
 func sample(a, dt = 0.):
 	if a.down > 0. and !a.fall.rising:
-		return a.fall.failed_pose(a) if a.fall.attempt > 0. else a.fall.sample(a)
+		return a.fall.working_pose(a) if a.fall.working else a.fall.sample(a)
 	var inv = Basis(Y, -a.yaw)
 	var p = {
 		"deep_guard": a.kit[1] == 3,
@@ -835,6 +835,8 @@ func sample(a, dt = 0.):
 	if sky and a.down == 0.:
 		sky.pose(a, p)
 	var pose = Rig.solve(a.kit, p, clock)
+	if a.down > 0. and a.fall.working:
+		a.fall.join_rise(a, pose, dt)
 	if a.down == 0. and a.state in KICKS and a.connected and dt > 0. and a.clock > Rig.swing_end(a):
 		Rig.gather(a, pose, dt)
 	if !a.blend_from.is_empty():
@@ -991,6 +993,9 @@ func motion(i, dt):
 		a.energy = minf(100., a.energy + dt * regen * (1.25 if a.kit[2] == 1 else 1.))
 		if a.broken[5] < 0 or a.step < 0:
 			var recovery = (.174 if moving else .39) * (1. - a.load_error)
+			# Fast legs catch a stumble sooner with both treads on the mat.
+			if a.kit[5] == 1 and a.broken[5] < 0 and a.step < 0 and !moving and a.air <= 0.:
+				recovery *= 1.32
 			a.balance = minf(1., a.balance + dt * recovery)
 		# Read a windup once, with a sensor delay. Committed attacks cannot
 		# be cancelled into a perfect block after the fact.
@@ -1586,13 +1591,20 @@ func yaw_radius_squared(a) -> float:
 
 
 func strike_mass(a, slot):
-	var drive = a.mass * MOVES[a.state][5] * (.59 + a.stats[0] * .0055)
-	drive *= 1.16 if a.effect >= 0 and a.kit[2] == 0 else 1.
+	# Outside of body checks only part of the frame couples to a strike.
+	# Faster actuators carry a little more of the limb
+	# through contact. Losing a limb still removes its full contribution.
+	var coupling = a.mass
+	if a.state not in INSIDE and a.state not in GRABS:
+		coupling += (132. - a.stats[4]) * .72
+		coupling *= 1. + .003 * (a.stats[1] - 68)
+	var drive = coupling * MOVES[a.state][5] * (.695 + a.stats[0] * .004)
+	drive *= 1.14 if a.effect >= 0 and a.kit[2] == 0 else 1.
 	drive *= 1.1 if a.kit[3] == 0 and a.state == "Hook" else 1.
 	if a.kit[3] == Spec.SABLE and a.state in ["Hook", "Crosscut", "Lift Hook"]:
-		drive *= 1.085
+		drive *= 1.08
 	if a.kit[1] == 0 and a.state in ["Hook", "Cross", "Uppercut"]:
-		drive *= 1.09
+		drive *= 1.115
 	if a.broken[4] >= 0 and slot == 7 + 9 * a.broken[4]:
 		drive *= .64
 	if a.state in INSIDE:
@@ -1766,13 +1778,14 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 	var push = (n + (b.pos - a.pos).normalized() * .51).slide(Y).normalized()
 	var absorb = .25 if block else 1.
 	if block and b.kit[3] == 2:
-		absorb = .14
+		absorb = .19
 	if block and move == "Pile Driver":
 		absorb = .91
-	var damage = clampf(.012 * impulse * sqrt(speed) * 2.31, 1., 27.) * (1.31 - b.stats[2] * .0044)
+	var armor = 1.175 - b.stats[2] * .0024
+	var damage = clampf(.012 * impulse * sqrt(speed) * 2.31, 1., 27.) * armor
 	if burning:
 		var distance = p.distance_to(a.vol[0][hit[5]]) / a.height
-		damage = lerpf(14.,8.,smoothstep(.36,1.96,distance)) * (1.31-b.stats[2]*.0044)
+		damage = lerpf(15.5,9.5,smoothstep(.36,1.96,distance)) * armor
 		b.energy = maxf(0.,b.energy-(2. if block else 7.))
 	if clash:
 		damage *= .43
@@ -1822,7 +1835,7 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 		damage *= 1.22
 	damage *= absorb * .84
 	if b.kit[2] == 2:
-		impulse *= .9
+		impulse *= .925
 	if move == "Comet Heel":
 		impulse *= 1.24
 	var finale = finishing != null and finishing.final_blow()
@@ -1852,11 +1865,15 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 	if !remote:
 		a.vel -= exchange.slide(Y) / a.mass
 	var torque = arm.cross(exchange) / b.mass
-	var damping = .76 if b.kit[1] == Spec.SABLE and brace_b > .48 else 1.
+	# The torsion mount diverts rotation into the supports. Without
+	# a planted base that same leverage can pull the bot off balance.
+	var damping = 1.
+	if b.kit[1] == Spec.SABLE:
+		damping = lerpf(1.37, .85, smoothstep(.08, .53, brace_b))
 	b.spin_vel += clampf(torque.y / radius, -5., 5.) * damping
 	var tip = torque.cross(Y) / b.height
 	var upset = (.12 * recoil + .122 * tip.length()) * lerpf(1.48, .91, brace_b)
-	b.balance = maxf(0., b.balance - upset)
+	b.balance = maxf(0., b.balance - upset * damping)
 	if !remote and !grab and !burning:
 		# The striking arm absorbs part of the reaction as it folds.
 		# A glancing blow can still wrench the shoulder past its balance.
@@ -1885,20 +1902,20 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 	# cannot buy the same recovery as landing a solid strike.
 	var transfer = smoothstep(.18, 1.73, recoil)
 	if clean and !remote and !finishing:
-		var regen = 3. if a.kit[2] == Spec.RELAY and a.parts[2] > 0. else 0.
+		var regen = 2. if a.kit[2] == Spec.RELAY and a.parts[2] > 0. else 0.
 		if move == "Lift Hook":
-			regen += 11.
+			regen += 8.
 		a.energy = minf(100., a.energy + transfer * regen)
 		if move == "Reap Kick" and zone == 5:
 			var planted = b.step != side and b.pose[6+side*8].y < .22
-			b.balance = maxf(0., b.balance - transfer * (.47 if planted else .12))
+			b.balance = maxf(0., b.balance - transfer * (.39 if planted else .12))
 			b.unsteady = maxf(b.unsteady, transfer)
 	if block and b.kit[2] == Spec.SABLE and b.parts[2] > 0.:
-		b.energy = minf(100., b.energy + 5.5 * smoothstep(0., 125., impulse))
+		b.energy = minf(100., b.energy + 4. * smoothstep(0., 125., impulse))
 	if block and move == "Crosscut":
 		var pry = smoothstep(12., 149., impulse)
 		b.guard_rate -= pry * 8.
-		b.guard *= 1. - .67 * pry
+		b.guard *= 1. - .55 * pry
 		b.counter *= 1. - .8 * pry
 		b.guard_vel += Basis(Y,b.yaw).x * (2*b.guard_side-1) * 4.1 * pry
 	var force = Integrity.power(damage, recoil)
@@ -2054,6 +2071,7 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 		transition(b, "Down", 1.77)
 		if !grab and !finale:
 			var timer = StandingCount.new(victim, b, move, zone, force, critical)
+			b.fall.begin_count(hash([recovery_rng.seed, victim, b.knocks, move, zone]), timer.burden)
 			if team:
 				team.counts[victim] = timer
 			else:
@@ -2113,8 +2131,7 @@ func advance(dt):
 		if team:
 			team.think(self, dt)
 		elif count:
-			var bot = fighters[count.target]
-			if count.advance(bot, dt, recovery_rng):
+			if count.advance(dt, recovery_rng):
 				events.append(["count", count.target, count.number])
 				if count.number == StandingCount.LIMIT:
 					finish_move = count.move

@@ -57,10 +57,12 @@ static func attached(broken, zone: int, side: int) -> bool:
 
 # Keep the lost weight and loose part in the same mass units. A glove
 # already on the mat cannot leave a second time with its parent arm.
-static func loose_mass(zone: int, with_glove: bool) -> float:
-	if zone == 3:
-		return 18. if with_glove else 12.
-	return [8., 21., 0., 0., 6., 14.][zone]
+static func loose_mass(kit, zone: int, with_glove: bool) -> float:
+	var masses = preload("res://spec.gd").MASS
+	var kg = float(masses[zone][kit[zone]])
+	if zone == 3 and with_glove:
+		kg += masses[4][kit[4]]
+	return kg * .5 if zone >= 3 else kg
 
 
 static func condition(b, zone, side):
@@ -84,6 +86,6 @@ static func wear_part(b, zone, side, damage, fails):
 	b.parts[zone] = minf(b.parts[zone], left)
 	if fails:
 		if zone >= 3:
-			b.mass -= loose_mass(zone, b.broken[4] != side)
+			b.mass -= loose_mass(b.kit, zone, b.broken[4] != side)
 		b.broken[zone] = side
 	return left

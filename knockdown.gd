@@ -60,15 +60,25 @@ var facing: float
 var rise_time := 0.
 var rise_begin := 0.
 var rise_load: float
-var attempt_start := 0.
-var attempt := 0.
-var attempt_mode := -1
+var motors: RandomNumberGenerator
+var working := false
+var fatigue := 0.
+var next_shift := 0.
 var brace_arm: int
-var push_start: float
-var push_end: float
-var give_at: float
-var drop_span: float
-var impact_at: float
+var target_load := 0.
+var extension := 0.
+var extension_rate := 0.
+var bridge_goal := 0.
+var bridge := 0.
+var lean := 0.
+var reach_goal := 0.
+var reaches := Vector2.ZERO
+var pull_goal := 0.
+var pulls := Vector2.ZERO
+var tuck_goal := 0.
+var tuck := 0.
+var handoff: Dictionary
+var carry_load := 0.
 var impact_cue := 0.
 var first_boot: int
 var footfall := -1
@@ -436,121 +446,140 @@ func anchor(a):
 	first_boot = 1 if a.broken[5] == 0 else 0
 
 
-# One recovery draw per beat. Use its low bits for timing, independent of
-# the threshold deciding the outcome. Never select a missing support.
-func brace(a, effort: float):
-	anchor(a)
-	attempt_start = a.down_time
-	var seed_bits = int(effort * 1000003.)
-	var mode = seed_bits % 3
-	if mode == attempt_mode:
-		mode = (mode + 1 + ((seed_bits >> 4) & 1)) % 3
-	attempt_mode = mode
+# One continuous motor effort from landing to recovery. Its private
+# generator never draws from the referee, impact or attack streams.
+func begin_count(seed_value: int, damage: float):
+	motors = RandomNumberGenerator.new()
+	motors.seed = seed_value
+	fatigue = damage
+	next_shift = wake
 	brace_arm = post
-	var other = 1 - post
-	if mode == 1 and other != a.broken[3] and other != a.broken[4]:
-		brace_arm = other
-	if a.broken[5] < 0:
-		first_boot = brace_arm if mode == 2 else 1-brace_arm
-	attempt = (.083 + .245*effort*effort) * (1.-.19*rise_load)
+
+
+func shift_weight(a, t):
+	# A braced bot can change its grip without dropping back to the mat.
+	# Short catches, extended drives and occasional complete collapses
+	# have different durations. None is clocked by the referee.
+	var strength = (1. - .18 * rise_load) * (1. - .22 * fatigue)
+	var choice = motors.randf()
+	if rise_time < .085 or (target_load < .15 and choice < .74):
+		target_load = motors.randf_range(.22, .39) * strength
+		next_shift = t + motors.randf_range(.34, .79) * (1. + .24 * rise_load)
+	elif rise_time > .16 and choice < .22:
+		target_load = 0.
+		next_shift = t + motors.randf_range(.38, .60)
+	elif choice < .77 or rise_time > .25:
+		target_load = motors.randf_range(.055, .158) * strength
+		next_shift = t + motors.randf_range(.22, .51)
+	else:
+		target_load = motors.randf_range(.16, .29) * strength
+		next_shift = t + motors.randf_range(.21, .64)
+	# Reposition the free hand under low load. The old support has to
+	# stay down until the incoming hand is touching the floor.
+	if rise_time < .185 and motors.randf() < .52:
+		var other = 1 - brace_arm
+		if other != a.broken[3] and other != a.broken[4]:
+			brace_arm = other
 	if a.broken[4] == brace_arm:
-		attempt *= .83
-	# A hitch in a strut, a single hard shove, or a slower two-arm push.
-	push_start = .019 + .079 * ((seed_bits >> 6) & 127) / 127.
-	push_end = push_start + [.254,.318,.355][mode] + .21 * attempt
-	var hold = [.086,.031,.064][mode]
-	push_end = minf(push_end, .52 - hold)
-	give_at = push_end + hold
-	# Approximate shoulder height at the top of the effort. Keep enough
-	# time for the neck and unweighted arm to settle before the next beat.
-	drop_span = minf(.319,sqrt(2.*sin(2.84*attempt)*.82*a.height/G))
-	impact_at = give_at + drop_span
-	impact_cue = 0.
+		target_load *= .83
+	bridge_goal = motors.randf_range(.04, .98)
+	reach_goal = 0. if bridge_goal > .76 else motors.randf_range(.26, .94)
+	if motors.randf() < .47 and a.broken[5] < 0:
+		first_boot = 1 - first_boot
+	pull_goal = motors.randf_range(.25, .91)
+	tuck_goal = motors.randf_range(.47, 1.) if target_load > .1 else motors.randf_range(.08, .47)
 
 
 func struggle(a, t, dt):
-	var age = t-attempt_start
-	var phase = smoothstep(push_start,push_end,age)
-	if attempt_mode == 0:
-		phase *= 1.-.24*sin(PI*smoothstep(.22,.74,phase))
-	var drop = clampf((age-give_at)/drop_span,0.,1.)
-	var contact = maxf(0.,age-impact_at)
-	var rebound = .085*sin(PI*clampf((contact-.021)/.106,0.,1.))
-	rise_time = attempt*(phase*(1.-drop*drop)+rebound)
-	a.down = 1. - smoothstep(0.,1.,rise_time)
-	if age >= impact_at and age-dt < impact_at:
-		impact_cue = attempt
-	if contact >= .135:
-		attempt = 0.
-		rise_time = 0.
-		a.down = 1.
+	if t < wake or t >= a.fall_span + 10.:
+		return
+	if !working:
+		anchor(a)
+		working = true
+	if t >= next_shift:
+		shift_weight(a, t)
+	# The spine carries velocity through a stall. Only a real return to
+	# the back pads produces a landing sound. The last half-second after
+	# the ninth unsuccessful roll lets the rig settle for a count-out.
+	var fade = 1. - smoothstep(9.49, 9.98, t - a.fall_span)
+	var falling = target_load == 0.
+	var stiffness = 117. - 39. * rise_load
+	var torque = (target_load - extension) * stiffness - extension_rate * 13.
+	if falling:
+		torque = -6.8 - extension_rate * 2.
+	extension_rate = clampf(extension_rate + torque * dt, -1.87, 1.08)
+	extension += extension_rate * dt
+	if extension <= 0.:
+		if extension_rate < -.68:
+			impact_cue = -.15 * extension_rate * fade
+		extension = 0.
+		extension_rate = maxf(0., -.13 * extension_rate)
+	rise_time = extension * fade
+	a.down = 1. - smoothstep(0., 1., rise_time)
+	var rate = 1. - exp(-dt * 7.7)
+	bridge = lerpf(bridge, bridge_goal * fade, rate)
+	tuck = lerpf(tuck, tuck_goal * fade, 1. - exp(-dt * 11.))
+	for j in 2:
+		var free = j != a.broken[3] and j != brace_arm and reaches[1 - j] < .012
+		var goal = reach_goal if free else 0.
+		reaches[j] = move_toward(reaches[j], goal, dt * (1.9 if free else 3.2))
+		var pull = pull_goal if j == first_boot else pull_goal * .17
+		pulls[j] = lerpf(pulls[j], pull, rate * .81)
+	lean = lerpf(lean, (2. * brace_arm - 1.) * (1. - bridge * .72), rate)
 
 
-# Work from the actual sprawled shape. The cuff remains on the mat while
-# the free hand reaches, the loaded heel draws in and the chest rolls.
-# The arm and knee finish falling after the trunk hits its back stops.
-func failed_pose(a):
-	var age = a.down_time-attempt_start
-	var hold = smoothstep(push_start,push_end,age)
-	var fold = hold*(1.-smoothstep(give_at,impact_at+.112,age))
-	var gather = smoothstep(0.,push_end*.82,age)*(1.-smoothstep(give_at+.049,impact_at+.13,age))
+func working_pose(a):
+	var fade = 1. - smoothstep(9.49, 9.98, a.down_time - a.fall_span)
+	if fade <= 0.:
+		return rest
 	var load = rise_time
-	var side = 2*brace_arm-1
-	# A bot can still pull a boot in or reach for balance even when
-	# it lacks the torque to lift the torso very far.
-	var strength = .32 + attempt*2.08
-	var roll = side*load*[.68,.96,.29][attempt_mode]
-	var arm_blend = smoothstep(0.,.019,maxf(load,fold))
-	var leg_blend = smoothstep(0.,.019,maxf(load,gather))
+	var roll = lean * load
 	var p = rest.duplicate()
 	var hip: Transform3D = rest.hip
-	hip.origin += Vector3(.144*side,.224 if attempt_mode==2 else .089,.23)*load
-	hip.basis = Basis(X,load*1.72)*hip.basis
+	hip.origin += Vector3(.144 * lean, .084 + .151 * bridge, .23) * load
+	hip.basis = Basis(X, load * 1.72) * hip.basis
 	p.hip = hip
-	# Tilt toward the post, using the other shoulder to lead the reach.
 	var chest: Transform3D = rest.chest
-	chest.basis = Basis.from_euler(Vector3(load*1.39,roll*.6,-roll))*chest.basis
+	chest.basis = Basis.from_euler(Vector3(load * 1.39, roll * .6, -roll)) * chest.basis
 	p.chest = chest
 	var head: Transform3D = rest.head
-	var tuck = smoothstep(0.,push_end*.63,age)*(1.-smoothstep(give_at,impact_at+.064,age))
-	head.basis = Basis.from_euler(Vector3(.29*tuck+.1*fold,-side*.21*fold,roll*.48))*head.basis
+	head.basis = Basis.from_euler(Vector3(.31 * tuck, -lean * .24 * tuck, roll * .48) * fade) * head.basis
 	p.head = head
-	var torso = hip*chest
-	var arm = Spec.arm_scale[a.kit[3]]*.499
-	var leg = Spec.leg_scale[a.kit[5]]*.595
+	var torso = hip * chest
+	var arm = Spec.arm_scale[a.kit[3]] * .499
+	var leg = Spec.leg_scale[a.kit[5]] * .595
+	var blend = smoothstep(0., .16, a.down_time - wake) * fade
 	for j in 2:
-		var k = j*8
-		var s = 2*j-1
-		var shoulder = torso*Vector3(Spec.span[a.kit[1]]*s,Spec.socket_y[a.kit[1]],0)
-		var hand = rest[k+2]
-		var free = j != brace_arm and attempt_mode != 2
-		if free:
-			hand += Vector3(-s*.294,.66,.54 if attempt_mode==1 else .27)*fold*strength
-		var pole = rest[k+1]-(rest[k]+rest[k+2])*.5
-		pole += Vector3(s*.14,.06,-.045)*load
-		var wrist = rest[k+3]
-		var elbow = rest[k+1]
+		var k = j * 8
+		var s = 2 * j - 1
+		var shoulder = torso * Vector3(Spec.span[a.kit[1]] * s, Spec.socket_y[a.kit[1]], 0)
+		var reach = smoothstep(0., 1., reaches[j]) * fade
+		var hand = rest[k + 2] + Vector3(-s * .294, .62, .27 + .31 * bridge) * reach
+		var pole = rest[k + 1] - (rest[k] + rest[k + 2]) * .5
+		pole += Vector3(s * .14, .06, -.045) * load
+		var wrist = rest[k + 3]
+		var elbow = rest[k + 1]
 		for step in 2:
-			hand = shoulder+(hand-shoulder).limit_length(arm*1.994)
-			elbow = Rig.joint(shoulder,hand,pole,arm)
-			wrist = Rig.seat_wrist(elbow,hand,rest[k+3],.34)
-			if !free:
-				var depth = Rig.cuff_depth(a.kit[3],(elbow-hand).normalized(),s) if a.broken[4]==j else Rig.glove_depth(a.kit[4],Basis.from_euler(wrist).transposed().y)
-				hand.y = lerpf(rest[k+2].y, depth+.003,smoothstep(0.,.068,load))
+			hand = shoulder + (hand - shoulder).limit_length(arm * 1.994)
+			elbow = Rig.joint(shoulder, hand, pole, arm)
+			wrist = Rig.seat_wrist(elbow, hand, rest[k + 3], .34)
+			var depth = Rig.cuff_depth(a.kit[3], (elbow - hand).normalized(), s) if a.broken[4] == j else (
+				Rig.glove_depth(a.kit[4], Basis.from_euler(wrist).transposed().y)
+			)
+			hand.y = lerpf(rest[k + 2].y, depth + .003, blend) + .62 * reach
 		p[k] = shoulder
-		p[k+1] = rest[k+1].lerp(elbow,arm_blend)
-		p[k+2] = hand
-		p[k+3] = rest[k+3].lerp(wrist,arm_blend)
-		var socket = hip*Vector3(.166*s,0,0)
-		var foot = rest[k+6]
-		if j == first_boot:
-			var pull = maxf(0.,foot.z-.138) * gather * strength
-			foot.z -= pull * (.69 if attempt_mode==2 else .5)
-			foot.y += .079 * sin(PI*gather)*strength
-		p[k+4] = socket
-		var knee = Rig.joint(socket,foot,Vector3(s*.273,.67,1.),leg)
-		p[k+5] = rest[k+5].lerp(knee,leg_blend)
-		p[k+6] = foot
+		p[k + 1] = rest[k + 1].lerp(elbow, blend)
+		p[k + 2] = hand
+		p[k + 3] = Basis.from_euler(rest[k + 3]).slerp(Basis.from_euler(wrist), blend).get_euler()
+		var socket = hip * Vector3(.166 * s, 0, 0)
+		var foot = rest[k + 6]
+		var pull = pulls[j] * fade
+		foot.z -= maxf(0., foot.z - .138) * pull * (.53 + .16 * bridge)
+		foot.y += .064 * sin(PI*pull)
+		p[k + 4] = socket
+		var knee = Rig.joint(socket, foot, Vector3(s * .273, .67, 1.), leg)
+		p[k + 5] = rest[k + 5].lerp(knee, blend)
+		p[k + 6] = foot
 	return p
 
 
@@ -577,21 +606,32 @@ func advance(a, dt: float, recover: bool):
 			# Freeze the floor under the resting pose. A shove during the
 			# recovery should move the chassis relative to the contacts.
 			rising = true
-			anchor(a)
+			if working:
+				# Finish from the exact boot and hand placements at the
+				# successful roll, even half way through a weight transfer.
+				handoff = a.pose
+				carry_load = minf(.098,rise_time*.4)
+				var choice = int(reaches.x > reaches.y) if maxf(reaches.x, reaches.y) > .012 else brace_arm
+				if choice != a.broken[3]:
+					post = choice
+				if a.broken[5] < 0:
+					first_boot = 0  # Left boot is forward in the standing stance.
+			else:
+				anchor(a)
 			rise_begin = maxf(wake, t - dt)
 		var last := rise_time
 		# Load the arm before lifting the torso. A heavy chassis has a
 		# longer wind-up and carries more momentum through extension.
 		var phase = minf(1., (t - rise_begin) / maxf(.57, STANDING - wake))
 		var tension = sin(PI * minf(1., phase / .49))
-		rise_time = phase - (.009 + .012 * rise_load) * tension * tension
+		rise_time = lerpf(carry_load, 1., phase - (.009 + .012 * rise_load) * tension * tension)
 		if last < Rig.FRONT_SET and rise_time >= Rig.FRONT_SET:
 			footfall = first_boot
 		elif last < Rig.REAR_SET and rise_time >= Rig.REAR_SET and a.broken[5] < 0:
 			footfall = 1 - first_boot
 		a.down = 1. - smoothstep(0., 1., rise_time)
 		a.balance = maxf(a.balance, .67)
-	elif attempt > 0.:
+	elif motors:
 		struggle(a, t, dt)
 
 
@@ -632,6 +672,27 @@ func coast(a, dt: float):
 	a.vel = along * speed_out
 
 
+func join_rise(a, pose, dt):
+	# A gathered heel can pass directly under the thigh. Transport the
+	# bend plane rather than letting an almost parallel IK pole flip it.
+	if rise_time < Rig.FRONT_SET:
+		var weight = 1. - smoothstep(carry_load, Rig.FRONT_SET, rise_time)
+		Rig.mix_pose(pose, handoff, weight)
+	a.body.dt = dt
+	for j in 2:
+		var k = 8*j
+		var hip = pose[k+4]
+		var foot = pose[k+6]
+		var hint = pose[k+5] - (hip+foot)*.5
+		var pole = a.body.hinge(j+2,foot-hip,hint)
+		pose[k+5] = Rig.joint(hip,foot,pole,.595*Spec.leg_scale[a.kit[5]])
+		if rise_time < Rig.FRONT_SET:
+			var shoulder = pose[k]
+			var hand = pose[k+2]
+			var bend = pose[k+1] - (shoulder+hand)*.5
+			pose[k+1] = Rig.joint(shoulder,hand,bend,.499*Spec.arm_scale[a.kit[3]])
+
+
 func recovery(a, p, inv):
 	p.rise_time = rise_time
 	p.load_mass = clampf(a.mass / 135., .76, 1.28)
@@ -649,7 +710,7 @@ func recovery(a, p, inv):
 	shift.y *= 1. - smoothstep(.47, .58, rise_time)
 	p.rise_shift = shift
 	p.first_boot = first_boot
-	p.rest_pose = rest
+	p.rest_pose = handoff if working else rest
 	p.post = post
 	p.bare = a.broken[4] == post
 	p.floor_pose = Transform3D(Basis(Y, facing - a.yaw), inv * (base - a.pos) / a.height)

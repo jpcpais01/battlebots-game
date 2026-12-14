@@ -13,10 +13,10 @@ func test():
 	var game = preload("res://main.tscn").instantiate()
 	root.add_child(game)
 	game.set_process(false)
-	# Seed 43 reaches the bell after the new mat contacts. Seed 45 ends in a live KO.
-	seed(45)
+	# With the current weights seed 43 reaches the decisive ten count.
+	seed(43)
 	var kits = [[0,1,1,3,4,0],game.Spec.random_kit(),game.Spec.random_kit(),game.Spec.random_kit()]
-	var b = game.Broadcast.new(game.cam, game.audio, game.arena, kits, [0,4,1,2], 45, false)
+	var b = game.Broadcast.new(game.cam, game.audio, game.arena, kits, [0,4,1,2], 43, false)
 	game.bout = b
 	game.add_child(b)
 	game.match_type = "team"

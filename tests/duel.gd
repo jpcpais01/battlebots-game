@@ -46,6 +46,9 @@ func protocol():
 	sender.entries[0] = [0,1,2,3,4,5,0,1,0,3]
 	reader.side = 1
 	var first = sender.packet()
+	var old_rules = first.duplicate()
+	old_rules[0] = 110
+	assert(!reader.receive(old_rules))
 	assert(reader.receive(first))
 	# A second input in the same frame cannot rewrite an advertised tick.
 	sender.pending = 2

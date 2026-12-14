@@ -36,8 +36,29 @@ const cups = ["Atlantic Cup", "Metro Classic", "Pacific Cup", "Cape Masters", "W
 const standard = [0, 0, 0, 0, 0, 0]
 
 
+# Columns follow the persistent part IDs, including the glove-only slot.
+# Start with the shared internal frame. A helmet swap should not change
+# inertia as much as swapping both legs or the torso shell.
+const MASS = [
+	[6, 5, 7, 5, 0, 6, 5],
+	[25, 21, 28, 22, 0, 26, 23],
+	[17, 15, 19, 16, 0, 17, 16],
+	[20, 17, 21, 20, 0, 20, 19],
+	[12, 10, 14, 11, 12, 11, 11],
+	[28, 27, 30, 27, 0, 28, 28]
+]
+const PLATING = [
+	[66, 62, 74, 64, 0, 62, 65],
+	[82, 77, 94, 80, 0, 84, 81],
+	[57, 55, 63, 54, 0, 58, 60],
+	[60, 58, 69, 58, 0, 61, 59],
+	[58, 55, 66, 55, 50, 57, 58],
+	[61, 60, 69, 62, 0, 61, 61]
+]
+
+
 static func part_health(slot, maker):
-	return [65., 82., 57., 60., 58., 61.][slot] * [1., .89, 1.27, .95, .93, 1.105, .965][maker]
+	return float(PLATING[slot][maker])
 
 
 static func price(i, j):
@@ -45,8 +66,8 @@ static func price(i, j):
 
 
 static func stats(parts):
-	var s = [57, 62, 60, 61]
-	var kg = 114
+	var s = [61, 67, 64, 65]
+	var kg = 26
 	var height = 192
 	for i in 6:
 		var j = parts[i]
@@ -55,6 +76,8 @@ static func stats(parts):
 			s[0] += 2
 			s[3] += 4
 		elif j == SABLE:
+			# The torsion drive trades cycle speed for peak torque.
+			s[1] -= 2 if i in [1, 3, 5] else 1
 			s[0] += ceili(boost * .55)
 			s[2] += floori(boost * .45)
 		elif j == RELAY:
@@ -62,16 +85,8 @@ static func stats(parts):
 			s[3] += ceili(boost * .47)
 		else:
 			s[j] += boost
-		kg += [4, -2, 7, 1, 5, 5, 0][j]
+		kg += MASS[i][j]
 		height += [0, -1, 1, 2, 0, 0, 1][j] * (3 if i == 5 else 1)
-		if i == 5:
-			s[1] += 5
-		if i == 4:
-			s[0] += 4
-		if i == 3:
-			s[3] += 4
-		if i == 1:
-			s[2] += 4
 	s[1] += int((135 - kg) * .39)
 	s[0] += int((kg - 135) * .15)
 	return s + [kg, height]

@@ -122,7 +122,7 @@ func live_loss():
 		sim.tick(DT)
 		if b.broken[5] < 0:
 			continue
-		assert(b.mass == mass - 14. and b.broken[5] == 0)
+		assert(b.mass == mass - Bout.Spec.MASS[5][b.kit[5]] * .5 and b.broken[5] == 0)
 		for slot in [8, 9, 10, 11]:
 			assert(b.vol[1][slot] == 0.)
 		assert(b.state not in Bout.KICKS and b.state not in Bout.GRABS)
@@ -131,7 +131,26 @@ func live_loss():
 	assert(attacked and airborne)
 
 
+func check_mass():
+	# Every arm can take every glove. A glove that broke first must
+	# never leave the frame a second time with its parent arm.
+	for arm in Bout.Spec.FACTORIES:
+		for fist in Bout.Spec.GLOVES:
+			var kit = [0, 3, 5, arm, fist, 1]
+			var sim = Bout.new([kit, kit], 90)
+			var a = sim.fighters[0]
+			var b = sim.fighters[1]
+			var start = a.mass
+			lose(a, 3, 0)
+			lose(b, 4, 1)
+			lose(b, 3, 1)
+			assert(a.mass == b.mass and a.mass < start)
+			assert((start - a.mass) * 2. == Bout.Spec.MASS[3][arm] + Bout.Spec.MASS[4][fist])
+	print("PASS all 42 arm and glove weights, simultaneous and sequential loss")
+
+
 func _init():
+	check_mass()
 	live_loss()
 	for kit in KITS:
 		for side in 2:

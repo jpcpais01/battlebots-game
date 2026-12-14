@@ -75,7 +75,7 @@ func update_counts(sim, dt):
 		if !timer:
 			continue
 		var j = timer.target
-		if timer.advance(sim.fighters[j], dt, sim.recovery_rng):
+		if timer.advance(dt, sim.recovery_rng):
 			if timer == sim.count and sim.clock - last_number > .81:
 				sim.events.append(["count", j, timer.number])
 				last_number = sim.clock

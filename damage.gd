@@ -249,7 +249,7 @@ func detach(world, bot, zone, side, when, contact, carried, outward, impulse):
 				meshes_at_rest.append(item.mesh)
 	# Linear momentum follows the struck link. An off-center blow
 	# contributes angular momentum about the loose assembly's center.
-	var mass = preload("res://integrity.gd").loose_mass(zone, limb[2].visible)
+	var mass = preload("res://integrity.gd").loose_mass(bot.parts, zone, limb[2].visible)
 	var push = -outward * minf(3.9, impulse * .21 / mass)
 	var speed = carried.limit_length(3.) * .76 + push + Y * 1.14
 	var torque = (contact - group.global_position).cross(push)
