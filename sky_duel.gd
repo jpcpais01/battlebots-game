@@ -233,11 +233,12 @@ func fly(sim,i,a,b,s,dt,gap):
 		# Open a runway at close range. At distance carry the pilot
 		# across the sightline instead of hovering directly above a guard.
 		var tangent = dir.cross(Y) * s.side
-		var spacing = 5.6 if s.dive else 6.65
+		var rim = minf(4.6, sim.fence_radius - sim.Spec.APRON - .84)
+		var spacing = minf(5.6 if s.dive else 6.65, rim * 1.72)
 		var lateral = (3.15 if s.dive else 5.25)*s.arc
 		var wish = dir*clampf((gap-spacing)*2.1,-4.75,4.2) + tangent*lateral
-		if a.pos.length() > 4.6:
-			wish -= a.pos.normalized()*clampf((a.pos.length()-4.6)*4.,0.,6.)
+		if a.pos.length() > rim:
+			wish -= a.pos.normalized()*clampf((a.pos.length()-rim)*4.,0.,6.)
 		a.vel = a.vel.move_toward(wish,dt*20.*weight)
 		if t > s.burn:
 			pulse = .37
@@ -427,7 +428,7 @@ func sweep(sim,dt):
 			sim.impact(i,hit,dt,false,shot.velocity)
 			shots.remove_at(index)
 		elif shot.pos.y <= .046 or u > 1.75:
-			if shot.pos.y <= .046 and shot.pos.length() < RADIUS:
+			if shot.pos.y <= .046 and shot.pos.length() < sim.fence_radius:
 				burst(sim,shot.pos,Y,2,shot.trace)
 				sim.events.append(["sky",i,7,shot.pos])
 			else:

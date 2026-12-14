@@ -7,14 +7,14 @@ const GRABS = preload("res://bout.gd").GRABS
 var mix
 var camera
 var cues = []
-var foot = [-1, -1]
-var foot_at = [0., 0.]
-var shell_down = [false, false]
-var landed = [false, false]
-var flared = [false,false]
-var swung = [false, false]
-var prior_speed = [0., 0.]
-var scuff_at = [0., 0.]
+var foot = [-1, -1, -1, -1]
+var foot_at = [0., 0., 0., 0.]
+var shell_down = [false, false, false, false]
+var landed = [false, false, false, false]
+var flared = [false, false, false, false]
+var swung = [false, false, false, false]
+var prior_speed = [0., 0., 0., 0.]
+var scuff_at = [0., 0., 0., 0.]
 
 
 func _init(sound, cam):
@@ -87,10 +87,10 @@ func motion(sim):
 	mix.suspense = sim.count.tension() if sim.count else 0.
 	for event in sim.events:
 		if event[0] == "count":
-			mix.call_number(event[2])
+			mix.call_number(event[2], !sim.team)
 		elif event[0] == "up":
 			mix.comeback(event[2])
-	for i in 2:
+	for i in sim.fighters.size():
 		var a = sim.fighters[i]
 		var mass = clampf(133. / a.mass, .82, 1.23)
 		# Short tread squeaks only on a planted pivot or hard deceleration.

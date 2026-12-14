@@ -149,13 +149,13 @@ func scene(page):
 			bed.stop()
 
 
-func call_number(beat):
+func call_number(beat, final_bell = true):
 	# A referee call is live only. Never pitch-shift or record it in a replay.
 	if !enabled or paused or replay:
 		return
 	caller.stream = clips["pip" + str(beat)]
 	caller.play()
-	if beat == 10:
+	if beat == 10 and final_bell:
 		bell_in = .56
 		reaction(1.)
 	elif beat in [4, 7, 9]:

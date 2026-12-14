@@ -717,10 +717,14 @@ func body_status(i, edge, top, col):
 
 
 func fighter_name(i):
+	if game.match_type == "team":
+		return Spec.names[game.roster[i]]
 	return Spec.names[game.bot_name if !i else game.foe]
 
 
 func fighter_color(i):
+	if game.match_type == "team":
+		return Color(preload("res://team_view.gd").INKS[i])
 	# Stable broadcast corners stay distinct even for identical paint jobs.
 	return SKY if i == 0 else Color("ff8853")
 
@@ -796,13 +800,17 @@ func pause_screen():
 	if game.ar:
 		var light = game.ar.illumination
 		title("AR " + AR_LIGHTS[light.mode] + "  /  " + light.status(), mid, cy - 160, 17, SKY, 1, 475)
-	for i in 2:
-		damage_report(i, cy)
+	if game.bout.sim.team:
+		for i in 4:
+			team_report(i, cy)
+	else:
+		for i in 2:
+			damage_report(i, cy)
 	if game.ar and game.ar.illumination.mode != game.LightMode.SOFT:
 		button("match_shadow", "MATCH SHADOW", mid - 150, cy - 122, 300, 64, false, "quality")
 	else:
 		overline("COACHING", mid - 77, cy - 119)
-		txt("Calls guide your bot for 5 seconds.", mid, cy - 76, 18, WHITE, 1)
+		txt("Calls guide both bots for 5 seconds." if game.bout.sim.team else "Calls guide your bot for 5 seconds.", mid, cy - 76, 18, WHITE, 1)
 	button("back", "RESUME", mid - 150, cy - 32, 300, 68, true, "play")
 	button("home", "LEAVE FIGHT", mid - 150, cy + 52, 300, 65)
 	if game.ar:
@@ -859,8 +867,10 @@ func launch_picker():
 				draw_circle(Vector2(left+512,py),6.,col)
 		txt("All three parts are fitted for this fight.",x+2,y+354,19,WHITE)
 		txt("Your boosted part recharges 36% sooner.",x+2,y+384,18,DIM)
-		button("deploy","LAUNCH FIGHT",x+609,y+330,407,74,true,"play")
+		button("deploy","SUMMIT",x+468,y+330,265,74,true,"play")
+		button("sky_ar","AUGMENTED REALITY",x+749,y+330,267,74,false,"",true)
 		return
+	button("team","2V2    /    TEAM FIGHT",x+706,y-99,310,59,false,"attack",true)
 	for i in 3:
 		var id = ["normal","sky","augmented"][i]
 		var col = [ORANGE,GOLD,SKY][i]
@@ -886,8 +896,37 @@ func launch_picker():
 	txt("Google’s Privacy Policy applies. Choose a safe area away from traffic.",mid,y+388,17,DIM,1)
 
 
+func team_picker():
+	modal("2V2   TEAM FIGHT", 1084, 578)
+	var y = h*.5-166
+	var x = mid-508
+	button("shuffle","SHUFFLE LINEUP",x+763,y-99,253,59)
+	for side in 2:
+		var start = x+side*534
+		overline("YOUR CORNER" if !side else "RIVALS",start,y+15,SKY if !side else ORANGE)
+		for slot in 2:
+			var i = slot*2+side
+			var kit = game.lineup[i]
+			var cy = y+90+slot*107
+			var color = Color(preload("res://team_view.gd").INKS[i])
+			surface(start,cy-48,482,96,Color("193145").lerp(color,.11),Color("0a1726"),9.)
+			rect(start,cy-43,4,81,color)
+			marque(kit[1],start+47,cy,1.4)
+			title(Spec.names[game.roster[i]],start+96,cy-17,28,WHITE,0,191,.92,true)
+			txt("YOU" if i == 0 else Spec.makers[kit[1]],start+457,cy-17,16,color,2,2)
+			txt(Spec.models[4][kit[4]]+"   /   "+Spec.models[5][kit[5]],start+96,cy+18,18,WHITE)
+	title("VS",mid,y+142,21,DIM,1)
+	txt("Both bots hear your calls. Knock out both rivals or lead on points at the bell.",mid,y+279,19,WHITE,1)
+	button("normal","ARENA",x,y+313,492,64,true)
+	button("augmented","AUGMENTED REALITY",x+524,y+313,492,64,false,"",true)
+	txt("AR uses your camera and ARCore. Choose a safe area away from traffic.",mid,y+401,16,DIM,1)
+
+
 func view_picker():
 	regions.clear()
+	if game.choosing == "team":
+		team_picker()
+		return
 	if game.choosing in ["quick", "sky"]:
 		launch_picker()
 		return
@@ -1019,6 +1058,53 @@ func placement():
 		title(label, mid + 252, y + 32, 18, DIM, 1)
 
 
+func team_report(i, cy):
+	var dx = minf(341., mid - mx - 174.)
+	var x = mx if i % 2 == 0 else w - mx - dx
+	var y = cy - 88 + 174 * int(i / 2)
+	var col = fighter_color(i)
+	var frame = game.bout.display[i]
+	var ratios = part_ratios(i)
+	surface(x,y-81,dx,162,Color("142638"),DARK,11.)
+	stripe(x+13,y-81,dx-26,3,col)
+	silhouette(Vector2(x+46,y),.65,ratios,frame)
+	title(fighter_name(i),x+95,y-54,22,col)
+	for j in 6:
+		var px = x+95+(j%2)*(dx-100)*.5
+		var py = y-17+30*int(j/2)
+		txt(Spec.slots[j].to_upper(),px,py,13,DIM)
+		txt("×" if frame[4][j]>=0 else str(roundi(100.*ratios[j])),px+(dx-100)*.5-12,py,16,condition_color(ratios[j]),2,2)
+
+
+func team_strip(i, top):
+	var frame = game.bout.display[i]
+	var tint = fighter_color(i)
+	var dx = minf(328.,mid-hud_x-100.)
+	var right = i % 2
+	var x = hud_x if !right else w-hud_x-dx
+	var y = top + 55 * int(i/2)
+	var hp = clampf(frame[6]/155.,0.,1.)
+	var count = frame[9]
+	var label = str(ceili(hp*100.))+"%"
+	if count:
+		label = "OUT" if count < 0 else "DOWN" if count == 1 else "COUNT  "+str(count-1)
+	var color = DIM if count < 0 else GOLD if count else tint
+	fight_panel(x,y,dx,51,Color("102437ee"),Color("050e1dd4"),7.)
+	region("inspect/"+str(i),x,y,dx,51)
+	silhouette(Vector2(x+dx-24 if right else x+24,y+25),.216,part_ratios(i),frame)
+	var left = x+14 if right else x+47
+	var span = dx-61
+	title(fighter_name(i),left+span*right,y+16,18,WHITE if count>=0 else DIM,2*right,span-102,.92,true)
+	txt(label,left+span*(1-right),y+16,16,color,2*(1-right),2)
+	rect(left,y+31,span,6,Color("2a4259"))
+	if count >= 0:
+		rect(left+span*(1.-hp)*right,y+31,span*hp,6,tint)
+		var energy = frame[7]*.01
+		rect(left+span*(1.-energy)*right,y+41,span*energy,2,WHITE)
+	for j in 1+int(i/2):
+		draw_circle(Vector2(left+span*.54+j*8,y+16),2.6,tint)
+
+
 func score_strip(i, top):
 	var b = game.bout
 	var s = b.display[i]
@@ -1073,7 +1159,7 @@ func clock_plate(top):
 		info = "REPLAY  ×0.4"
 		tint = ORANGE
 	elif b.delay > 0.:
-		info = "SKYBREAK" if game.match_type == "sky" else "QUICK FIGHT" if game.match_type == "quick" else Spec.cups[game.cup].to_upper()
+		info = "2V2" if sim.team else "SKYBREAK" if game.match_type == "sky" else "QUICK FIGHT" if game.match_type == "quick" else Spec.cups[game.cup].to_upper()
 		opacity = smoothstep(0., .18, b.delay)
 	elif sim.finishing:
 		info = Finisher.NAMES[sim.finishing.index].to_upper()
@@ -1086,7 +1172,7 @@ func clock_plate(top):
 		tint = GOLD
 		opacity = smoothstep(0., .16, b.banner)
 	else:
-		if sim.count:
+		if sim.count and !sim.team:
 			info = ""
 		elif b.special_clock > 0:
 			info = b.special
@@ -1152,7 +1238,7 @@ func count_plate(y, count):
 func coaching(y):
 	var sim = game.bout.sim
 	var remaining = clampf(sim.until - sim.seconds, 0., 5.)
-	if sim.fighters[0].down > .18 or sim.fighters[0].rest > .1:
+	if !sim.team and (sim.fighters[0].down > .18 or sim.fighters[0].rest > .1):
 		fight_panel(hud_x, y - 23, 182, 46, Color("102336df"), Color("050d19d9"))
 		title("RECOVERING", hud_x + 91, y, 17, ORANGE, 1)
 		rect(hud_x + 8, y + 20, 162 * clampf(1. - sim.fighters[0].rest / 1.49, 0., 1.), 3, ORANGE)
@@ -1301,8 +1387,12 @@ func live():
 	if b.entrance:
 		introductions(b,y)
 		return
-	for i in 2:
-		score_strip(i, top)
+	if b.sim.team:
+		for i in 4:
+			team_strip(i, top)
+	else:
+		for i in 2:
+			score_strip(i, top)
 	clock_plate(top)
 	var right = w - hud_x
 	region("back", right - 70, y - 35, 70, 70)
@@ -1314,6 +1404,9 @@ func live():
 		fight_panel(right - 188, y - 23, 115, 46, Color("102336df"), Color("050d19d9"))
 		title("SKIP", right - 148, y, 17, WHITE, 1)
 		icon("next", right - 98, y, 23, ORANGE)
+	elif b.delay > 0 and b.sim.team:
+		fight_panel(mid-226,y-22,452,44,Color("102336df"),Color("050d19d9"))
+		txt("Your corner is blue. Calls guide both bots.",mid,y,18,WHITE,1)
 	elif b.delay > 0:
 		for i in 2:
 			var x = hud_x if !i else right - 310
@@ -1321,8 +1414,12 @@ func live():
 			factory_label(b.bots[i].parts, x + 12, y)
 		fight_panel(mid - 204, y - 22, 408, 44, Color("102336df"), Color("050d19d9"))
 		txt("Tap a call to guide your bot for 5 seconds.", mid, y, 17, WHITE, 1)
-	elif b.sim.count:
+	elif b.sim.count and !b.sim.team:
 		count_plate(y, b.sim.count)
+	elif b.sim.team and b.sim.result >= 0:
+		var won = b.sim.result == 0
+		fight_panel(mid-154,y-24,308,48,Color("102336df"),Color("050d19d9"))
+		title("BLUE CORNER WINS" if won else "ORANGE CORNER WINS",mid,y,21,SKY if won else ORANGE,1)
 	elif b.sim.finishing:
 		var seq = b.sim.finishing
 		var tint = Color(Finisher.COLORS[seq.index])
@@ -1345,7 +1442,7 @@ func results():
 	var accent = SKY if won else ORANGE
 	surface(mid - 406, top, 812, 550, Color("14283bf9"), Color("06101bf9"), 23.)
 	stripe(mid - 125, top, 250, 5, accent)
-	var event = "QUICK FIGHT"
+	var event = "2V2    /    TEAM FIGHT" if sim.team else "SKYBREAK" if sim.sky else "QUICK FIGHT"
 	if cup:
 		event = (
 			Spec.cups[game.cup].to_upper()
@@ -1367,15 +1464,25 @@ func results():
 	if sim.finish_zone >= 0:
 		finish += "    /    %s TO %s" % [sim.finish_move.to_upper(), Spec.slots[sim.finish_zone].to_upper()]
 	elif sim.cause == "DECISION":
-		finish += "    /    %.1f  –  %.1f PTS" % [sim.fighters[0].score, sim.fighters[1].score]
+		var score = [sim.fighters[0].score, sim.fighters[1].score]
+		if sim.team:
+			score = [sim.team.totals(sim,0,"score"), sim.team.totals(sim,1,"score")]
+		finish += "    /    %.1f  –  %.1f PTS" % score
 	txt(finish + "    /    %.1f s" % sim.seconds, mid, top + 163, 19, WHITE, 1, 1)
 	for i in 2:
-		title(fighter_name(i), mid - 351 + 702 * i, top + 225, 24, fighter_color(i), i * 2, 216, .88, true)
+		if sim.team:
+			txt(fighter_name(i)+"  +  "+fighter_name(i+2),mid-351+702*i,top+225,23,fighter_color(i),i*2,2,true)
+		else:
+			title(fighter_name(i), mid - 351 + 702 * i, top + 225, 24, fighter_color(i), i * 2, 216, .88, true)
 	for j in 3:
 		var y = top + 272 + j * 39
 		var a = sim.fighters[0]
 		var b = sim.fighters[1]
 		var values = [[a.hits, b.hits], [a.strikes, b.strikes], [b.knocks, a.knocks]][j]
+		if sim.team:
+			var key = ["hits", "strikes", "knocks"][j]
+			var side = int(j == 2)
+			values = [sim.team.totals(sim,side,key),sim.team.totals(sim,1-side,key)]
 		txt(["HITS", "STRIKES", "KNOCKDOWNS"][j], mid, y, 16, DIM, 1, 2)
 		for i in 2:
 			var dx = 190. * reveal() * values[i] / maxf(1., values[0] + values[1])

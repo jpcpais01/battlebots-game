@@ -23,7 +23,7 @@ var free_at = 0.
 var speaking_to = 0.
 var next_read = 0.
 var contacts = 0
-var prior_down = [0., 0.]
+var prior_down = [0., 0., 0., 0.]
 var bouts = 0
 var opener = ""
 var finisher = ""
@@ -173,7 +173,7 @@ func observe(sim, enabled):
 			offer(["decision"], LEAD, 20, 3.7)
 		else:
 			offer(["ko0", "ko1", "ko2", "ko3", "ko4", "ko5", "ko6", "ko7"], LEAD, 20, 3.7, .68 if sim.count else .14)
-		if sim.fighters[sim.result].hp == 155.:
+		if !sim.team and sim.fighters[sim.result].hp == 155.:
 			outro = "flawless"
 		elif sim.seconds < 15.:
 			outro = "short"
@@ -193,7 +193,9 @@ func observe(sim, enabled):
 		elif event[0] == "count":
 			# Pip owns the count. Don't queue a new voice over the next number.
 			pending = {}
-	if sim.count:
+	if sim.count or sim.team:
+		# A two-corner comparison of individual health, weight or energy
+		# would be misleading in doubles. Keep live contact and rise calls.
 		return
 	for i in 2:
 		var down = sim.fighters[i].down
@@ -249,7 +251,8 @@ func contact(sim, e, enabled):
 	var zone = e[3]
 	var move = e[9]
 	var striker = sim.fighters[e[1]]
-	var target = sim.fighters[1 - e[1]]
+	var victim = e[15] if e.size() > 15 else 1 - e[1]
+	var target = sim.fighters[victim]
 	var previous = broken
 	broken = 0
 	for bot in sim.fighters:
@@ -269,7 +272,7 @@ func contact(sim, e, enabled):
 			offer(["leg2"], ANALYST, 7, 1.6)
 	if tag == "BLOCK":
 		blocks += 1
-		var defender = 1 - e[1]
+		var defender = victim
 		streak = streak + 1 if last_blocker == defender else 1
 		last_blocker = defender
 		if enabled:
@@ -284,7 +287,7 @@ func contact(sim, e, enabled):
 			elif move == "Crosscut":
 				offer(["pry"], ANALYST, 7)
 		return
-	var breakthrough = streak >= 2 and last_blocker == 1 - e[1]
+	var breakthrough = streak >= 2 and last_blocker == victim
 	streak = 0
 	if tag == "CLASH":
 		if enabled:

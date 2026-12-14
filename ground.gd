@@ -40,8 +40,8 @@ func _init():
 	multimesh.use_custom_data = true
 	multimesh.use_colors = true
 	multimesh.mesh = QuadMesh.new()
-	# Two bots and the referee need 61 slots. Reserve the rest for loose links.
-	multimesh.instance_count = 104
+	# Four bots and the referee need 121 slots. Reserve the rest for loose links.
+	multimesh.instance_count = 176
 	multimesh.visible_instance_count = 0
 	material_override = ShaderMaterial.new()
 	material_override.shader = preload("res://ground.gdshader")
@@ -331,7 +331,7 @@ func build_lamps():
 	batch.use_custom_data = true
 	batch.mesh = QuadMesh.new()
 	# Two eyes, two chest ports, two hands and a power hub per bot.
-	batch.instance_count = 14
+	batch.instance_count = 28
 	batch.visible_instance_count = 0
 	lamps.multimesh = batch
 	lamps.material_override = ShaderMaterial.new()

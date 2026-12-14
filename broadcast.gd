@@ -67,12 +67,17 @@ var tracked_camera = false:
 	set(value):
 		tracked_camera = value
 		if sim:
-			sim.fence_radius = Bout.Spec.ROOM_FENCE if value else Bout.Spec.FENCE
+			sim.fence_radius = Bout.Spec.ROOM_FENCE if value else (sim.sky.RADIUS if sim.sky else Bout.Spec.FENCE)
+			if sim.sky:
+				venue.visible = !value
+				RenderingServer.global_shader_parameter_set(&"summit_light", !value)
 			wear.fence_radius = sim.fence_radius
 			for item in wear.debris:
 				item.body.fence_radius = sim.fence_radius
 var fine: bool
 var suit
+var director
+var decision_time = 0.
 var boom = 0.
 var sweep_height = 0.
 
@@ -94,7 +99,10 @@ func _init(camera, audio, stage, pair, inks, match_seed, detailed := true, upgra
 		venue = preload("res://summit.gd").new(fine)
 		add_child(venue)
 		wear.fence_radius = sim.fence_radius
-	for i in 2:
+	if sim.team:
+		director = preload("res://team_view.gd").new()
+		add_child(director)
+	for i in pair.size():
 		var bot = Chassis.new().build(pair[i], inks[i], fine)
 		add_child(bot)
 		bots.append(bot)
@@ -139,10 +147,18 @@ func react(event):
 		elif kind < 3:
 			foley.emit(["kestrel","motor1","mirage"][kind],point,-9.,[1.,1.28,1.01][kind],2)
 		return
+	if event[0] == "out":
+		caption = "KNOCKOUT"
+		banner = 1.1
+		cheer = 1.3
+		if sim.result >= 0:
+			counted_hit = director.falls[event[1]]
+			replay_delay = -1.
+		return
 	if event[0] == "count":
 		var beat = event[2]
 		cheer = maxf(cheer, .17 + beat * .055)
-		if sim.result != -1:
+		if sim.result != -1 and !director:
 			replay_delay = .94
 		return
 	if event[0] == "up":
@@ -162,7 +178,7 @@ func react(event):
 			accent = Color(Spec.fx[style_id])
 			special = event[2].to_upper()
 		return
-	var i = 1 - event[1]
+	var i = event[15] if event.size() > 15 else 1 - event[1]
 	var zone = event[3]
 	var a = sim.fighters[i]
 	var p = event[6]
@@ -220,12 +236,22 @@ func react(event):
 		counted_hit = []
 		cheer = maxf(cheer, .82 + .05 * sim.finishing.landed)
 		return
+	if director and event.size() > 16 and event[16]:
+		special = event[16]
+		special_clock = 1.05
+		accent = Color(director.INKS[event[1]])
+	if director and (event[5] or sim.count):
+		# Don't rewind a live count while the other fighters are trading.
+		replay_delay = -1.
+		return
 	if event[5] and sim.count:
 		counted_hit = []
 		review_on_rise = replay_cooldown <= 0.
 		replay_delay = -1.
 		return
 	var highlight_hit = event[5] or broken or (damage > 17. and zone < 3)
+	if director and event.size() > 16:
+		highlight_hit = highlight_hit or event[16] == "SAVE" or damage >= 7.
 	if suit and event[2] != "BLOCK" and damage > 8.:
 		var pilot = sim.fighters[event[1]]
 		highlight_hit = highlight_hit or event[9] == "Comet" or pilot.sky.fly
@@ -237,7 +263,7 @@ func apply(frame, t):
 	display = frame
 	render_time = frame[0][5]
 	wear.seek(render_time)
-	for i in 2:
+	for i in bots.size():
 		var bot = bots[i]
 		var data = frame[i]
 		bot.position = data[0]
@@ -245,6 +271,8 @@ func apply(frame, t):
 		poses[i] = data[2]
 		bot.pose(data[2], t)
 		bot.damage(data[3], data[4])
+	if director:
+		director.label_bots(bots, frame)
 
 
 # Measure the visible kit against the top and bottom of the broadcast
@@ -282,7 +310,7 @@ func frame_fighters(dt: float, cut_now: bool):
 	var floor_plane = -up + back * slope
 	var high = -INF
 	var low = -INF
-	for i in 2:
+	for i in bots.size():
 		var bot = bots[i]
 		high = maxf(high, crown(bot, helmets[i], ceiling))
 		low = maxf(low, bot.hips.global_position.dot(floor_plane) + .14)
@@ -357,7 +385,7 @@ func replay_cost(side: float) -> float:
 			var dx = screen_x - point.dot(right) * ratio
 			var dy = pip.y - 1.7 - (point.y - 1.7) * ratio
 			cost += 5. * maxf(0., 1. - dx * dx - dy * dy)
-		for i in 2:
+		for i in bots.size():
 			var pose = frame[i][2]
 			var head = pose.hip * (pose.chest * pose.head.origin)
 			head = frame[i][0] - mid + head.rotated(Vector3.UP, frame[i][1]) * bots[i].scale.y
@@ -378,7 +406,7 @@ func select_replay_angle():
 func return_to_arena():
 	tracked_camera = false
 	referee.visible = true
-	if slow >= 0.:
+	if slow >= 0. and !director:
 		select_replay_angle()
 	camera(0.)
 	if exiting > 0.:
@@ -393,7 +421,7 @@ func can_cut() -> bool:
 	if sim.finishing:
 		return false
 	# Keep the release, contact and first beat of recoil in the same shot.
-	for i in 2:
+	for i in bots.size():
 		var a = sim.fighters[i]
 		if a.effect >= 0 or poses[i].effect >= 0 or a.state in ["Throw", "Down", "Clinch"]:
 			return false
@@ -403,6 +431,9 @@ func can_cut() -> bool:
 
 
 func camera(dt):
+	if director:
+		director.compose(self, dt)
+		return
 	var mid = (bots[0].position + bots[1].position) * .5
 	var diff = bots[1].position - bots[0].position
 	var heading = atan2(-diff.z, diff.x)
@@ -555,7 +586,7 @@ func stretcher(dt):
 
 func interpolate(key, next, fraction):
 	var frame = []
-	for i in 2:
+	for i in bots.size():
 		var data = key[i].duplicate()
 		data[0] = data[0].lerp(next[i][0], fraction)
 		data[1] = lerp_angle(data[1], next[i][1], fraction)
@@ -579,7 +610,7 @@ func show_frame(key, next, fraction):
 		):
 			glow.w = lerpf(glow.w, next[5].w, fraction)
 		set_light(glow, key[6])
-	for i in 2:
+	for i in bots.size():
 		fx[i].seek(key[7 + i], next[7 + i], fraction)
 		var burst = key[7+i]
 		if burst and burst[3] and glow.w < .18:
@@ -608,6 +639,23 @@ func set_light(glow, color):
 	venue.surface.set_shader_parameter("flash", glow)
 	venue.surface.set_shader_parameter("flash_color", color)
 	wear.illuminate(glow, color)
+
+
+func begin_replay():
+	highlight = history.duplicate() if counted_hit.is_empty() else counted_hit
+	counted_hit = []
+	if !tracked_camera and !director:
+		var closest = INF
+		for sample in highlight:
+			var poses_at_tick = sample[0]
+			var gap = poses_at_tick[0][0].distance_squared_to(poses_at_tick[1][0])
+			closest = minf(closest, gap)
+		replay_width = smoothstep(1.10, 1.94, sqrt(closest))
+		select_replay_angle()
+	slow = 0.
+	sound.replay = true
+	sound.play("replay", -9., 1., 0., 3)
+	foley.replay_frame(highlight[0][2])
 
 
 func end_replay():
@@ -670,13 +718,24 @@ func update(dt):
 			end_replay()
 			# Avoid a single flash of live camera between the replay
 			# and the evacuation shot. A manual skip uses the next branch.
-			if sim.result != -1:
+			if sim.result != -1 and !director:
 				stretcher(dt)
 		else:
 			var key = highlight[int(slow)]
 			var next = highlight[mini(int(slow) + 1, highlight.size() - 1)]
 			var fraction = fmod(slow, 1.)
 			show_frame(key, next, fraction)
+	elif director and sim.result >= 0:
+		var bell_at = .63 if sim.cause == "KNOCKOUT" else 0.
+		if decision_time <= bell_at and decision_time + dt > bell_at:
+			sound.play("bell", -9.)
+			sound.reaction(1.)
+		decision_time += dt
+		stand_response = maxf(0., 1.4 - decision_time * .59)
+		if decision_time >= 1.12 and !counted_hit.is_empty():
+			begin_replay()
+			show_frame(highlight[0], highlight[0], 0.)
+		completed = decision_time >= 1.9
 	elif sim.result != -1 and replay_delay < 0:
 		stretcher(dt)
 	else:
@@ -700,7 +759,7 @@ func update(dt):
 			# Replay viewing time never advances a rotor or actuator. The
 			# damage trace, replay and first live pose share this same phase.
 			var tick = [key, WALKOUT + sim.clock, foley.take(), drone, cheer, flash, flash_rgb]
-			for i in 2:
+			for i in bots.size():
 				tick.append(fx[i].record(key[i], bots[i].scale.y))
 			if suit:
 				tick.append(sim.sky.snapshot(sim))
@@ -708,27 +767,20 @@ func update(dt):
 			history.append(tick)
 			if history.size() > (129 if sim.finished_by >= 0 else 74):
 				history.pop_front()
-			if sim.count and counted_hit.is_empty() and sim.count.elapsed >= .53 and sim.count.number == 0:
+			if director:
+				director.remember(sim.team, history)
+			elif sim.count and counted_hit.is_empty() and sim.count.elapsed >= .53 and sim.count.number == 0:
 				counted_hit = history.duplicate()
+			if director and sim.result >= 0:
+				break
 			if replay_delay >= 0:
 				replay_delay -= 1. / 60
 				if replay_delay < 0:
-					highlight = history.duplicate() if counted_hit.is_empty() else counted_hit
-					counted_hit = []
-					var closest = INF
-					for sample in highlight:
-						var poses_at_tick = sample[0]
-						var gap = poses_at_tick[0][0].distance_squared_to(poses_at_tick[1][0])
-						closest = minf(closest, gap)
-					replay_width = smoothstep(1.10, 1.94, sqrt(closest))
-					if !tracked_camera:
-						select_replay_angle()
-					slow = 0.
-					sound.replay = true
-					sound.play("replay", -9., 1., 0., 3)
-					foley.replay_frame(highlight[0][2])
+					begin_replay()
 					break
-		if slow >= 0:
+		if director and sim.result >= 0:
+			show_frame(history.back(), history.back(), 0.)
+		elif slow >= 0:
 			show_frame(highlight[0], highlight[0], 0.)
 		elif history.size() > 1 and sim.clock > render_time:
 			# Replay ends on the last complete pose. At high refresh rates
@@ -738,7 +790,7 @@ func update(dt):
 			show_frame(history.back(), history.back(), 0.)
 	if !tracked_camera:
 		camera(dt)
-	for i in 2:
+	for i in bots.size():
 		fx[i].visible = exiting <= 0
 		if exiting <= 0:
 			fx[i].render(bots[i], poses[i], render_time, cam.global_position)

@@ -11,6 +11,7 @@ const Y = Vector3.UP
 const Z = Vector3.BACK
 var visor = ShaderMaterial.new()
 var fans = []
+var sight = Vector3.ZERO
 var flight = Vector3(0, 2.4, -2.36)
 var velocity = Vector3.ZERO
 var flinch = 0.
@@ -126,8 +127,15 @@ func make_fan(side):
 # Keep the entire patrol on the far side of the line between fighters.
 # Integrate once per simulation tick and record the result for slow motion.
 func advance(sim, camera_height: float):
-	var a = sim.fighters[0]
-	var b = sim.fighters[1]
+	var left = sim.team.focus[0] if sim.team else 0
+	var right_id = sim.team.focus[1] if sim.team else 1
+	if sim.team and sim.count:
+		if sim.count.target % 2:
+			right_id = sim.count.target
+		else:
+			left = sim.count.target
+	var a = sim.fighters[left]
+	var b = sim.fighters[right_id]
 	var right = (b.pos - a.pos).slide(Y).normalized()
 	var back = right.cross(Y)
 	var center = (a.pos + b.pos) * .5
@@ -140,7 +148,7 @@ func advance(sim, camera_height: float):
 	flinch = move_toward(flinch, 0., dt * 2.8)
 	for event in sim.events:
 		if event[0] == "hit":
-			watch = event[1] * 2. - 1.
+			watch = (event[1] % 2) * 2. - 1.
 			if event[4] > 11. or event[5]:
 				flinch = 1.
 	watch = lerpf(watch, sin(t * 3.1), dt * 2.4)
@@ -168,21 +176,31 @@ func advance(sim, camera_height: float):
 	var cruise = 3.04 + (maxf(a.height, b.height) - 1.) * 1.36
 	cruise -= (camera_height - 1.6) * .27 + .16 * checking
 	target.y = lerpf(cruise, 1.64 - .37 * checking, dip) + .086 * sin(t * 3.67) + .07 * flinch
+	if sim.team:
+		# Stay overhead when additional fighters enter Pip's path.
+		for bot in sim.fighters:
+			if flight.slide(Y).distance_squared_to(bot.pos) < 3.24 or target.slide(Y).distance_squared_to(bot.pos) < 3.24:
+				target.y = maxf(target.y, 3.06)
 	velocity += ((target - flight) * 49. - velocity * 13.) * dt
 	flight += velocity.limit_length(5.1) * dt
 	# Rapid changes of position can sweep the camera axis across the patrol.
 	# Keep clear of the active striking area and the fence.
 	var clearance = (flight - center).dot(back)
-	if clearance > -.97:
+	if !sim.team and clearance > -.97:
 		flight -= back * (clearance + .97)
 	var horizontal = flight.slide(Y)
 	flight += horizontal.limit_length(sim.fence_radius - .62) - horizontal
 	bank = lerpf(bank, clampf(-velocity.dot(right) * .082, -.32, .32), dt * 8.)
+	if sim.team:
+		# Smooth the look direction across changes of subject. Keep the
+		# exact gaze in the snapshot so replays don't follow live targets.
+		var look = (center - flight).slide(Y).normalized()
+		sight = sight.lerp(look, dt * 7.)
 	var pulse = 0.
 	if sim.count and sim.count.number > 0:
 		var age = sim.count.elapsed - sim.count.number
 		pulse = 1. - smoothstep(.04, .42, age)
-	return [flight, bank, watch, flinch, checking, pulse]
+	return [flight, bank, watch, flinch, checking, pulse, sight]
 
 
 func animate(t, roll, gaze, hit, inspect, grin, tilt, pulse = 0.):
@@ -209,6 +227,8 @@ func patrol(a, b, fraction, t, bots):
 	var inspect = lerpf(a[4], b[4], fraction)
 	var gaze = lerpf(a[2], b[2], fraction)
 	var dir = toward.normalized().lerp(axis.cross(Y), .56) + axis * gaze * .18
+	if bots.size() == 4:
+		dir = a[6].lerp(b[6], fraction)
 	rotation.y = atan2(dir.x, dir.z)
 	animate(
 		t, lerpf(a[1], b[1], fraction), gaze, lerpf(a[3], b[3], fraction), inspect, 0., .11 + inspect * .28, lerpf(a[5], b[5], fraction)

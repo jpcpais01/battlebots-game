@@ -1,5 +1,13 @@
 # Playtest record
 
+## 0.30.0 — Team Fight and Skybreak AR
+
+- Four actors share one fixed-step simulation. AI can switch rivals, press from a second angle or break a teammate free. Earliest swept contact can change the recipient or stop on friendly armor. The first elimination leaves the other fighters active. Separate counts share Pip’s voice. No aerial modules, singles finisher sequence or stretcher in doubles. One simultaneous clinch is supported. A third fighter can interrupt it.
+- Godot 4.7.2, disposable profiles. In tests/teams.gd seeds 43–50 alternate arena and AR bounds. All eight fights reached every attacker-to-rival pairing, with 28–51 target changes per bout. Six ended by knockout and two by decision. Recorded 72 team combo tags, eight saves, two unintended rival contacts and 416 hits during other bots’ counts. Checked rescue, aggregate scoring and the same eight-second trace at 30, 60 and 120 Hz. After adding momentum-based clashes the first four all ended by knockout, so the suite now uses eight seeds plus a direct points test.
+- tests/team_replay.gd passed an Eco elimination including the first count-out, last hit replay and restoration. tests/team_view.gd passed roster, tap targets, damage report, calls, replay, payout, rematch, tracked team and aerial placement, liftoff, tracking loss, return and arena fallback. Inspected 1280×720 GLES output on Mesa llvmpipe. Four action samples had 269–275 draws and 238–243k primitives. The local 14.8-second movie was recorded during development before the final clash and replay adjustments.
+- Passed contact, grappling, referee, count, audio, commentary, entrances, career, AR, patch notes and Skybreak checks, including six full singles flight bouts. The two rendered mode picker tests emitted an intermittent two-instance ObjectDB warning on engine exit. No script errors in the passing runs.
+- Verified games.battlebots.pit 0.30.0 (67), ARM64, 16 KiB alignment and v2/v3 signatures with the 0.29.0 certificate. Reused the 0.29.0 native Android host and AR bridge, updated the manifest versions and checked all 229 game entries against the fresh export. APK SHA-256 `8d2e95f6315735f8e59942407b2574d7ae6ddf9a76a51abfad494caf44e93784`. Tracking packets were synthetic. Installation, live AR and phone performance remain untested.
+
 ## 0.29.0 — Ringside voices
 
 - Replaced all three booth voices and Pip. Packed 181 English calls and ten count beats. Compared 0.28.0 and 0.29.0 sound banks by cue. Only pip1 through pip10 changed. The new numbers including their room tails last 0.62 to 0.77 seconds. Added a hold on new commentary while Pip speaks, a history of 38 calls and occasional event-specific replies.

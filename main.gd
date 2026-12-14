@@ -48,6 +48,8 @@ var round_no = 0
 var match_type = ""
 var boost = 0
 var foe = 1
+var roster = []
+var lineup = []
 var bout
 var paused = false
 var payout = 0
@@ -327,6 +329,20 @@ func set_owned(maker):
 	return count
 
 
+func draw_teams():
+	var pool = range(Spec.names.size())
+	pool.erase(bot_name)
+	pool.shuffle()
+	roster = [bot_name, pool[0], pool[1], pool[2]]
+	lineup = [parts.duplicate()]
+	# Distinct factory silhouettes even when the player's build is mixed.
+	var factories = Spec.FACTORIES.duplicate()
+	factories.erase(parts[1])
+	factories.shuffle()
+	for i in 3:
+		lineup.append(Spec.rival_kit(parts, factories[i]))
+
+
 func start(kind, in_room = false):
 	view_origin = "world" if kind == "cup" else "home"
 	match_type = kind
@@ -343,11 +359,19 @@ func start(kind, in_room = false):
 		if foe == bot_name:
 			foe = (foe + 1) % Spec.names.size()
 	arena.set_event(
-		Spec.venues[cup] if kind == "cup" else "1 V 1",
+		Spec.venues[cup] if kind == "cup" else "2 V 2" if kind == "team" else "1 V 1",
 		["28b2e8", "e56d21", "df2950", "1dbd92", "714eef"][cup] if kind == "cup" else "41729d"
 	)
 	rng_seed = randi()
-	bout = Broadcast.new(cam, audio, arena, [parts, opponent], [paint, ink], rng_seed, full_detail, boost if kind == "sky" else -1)
+	var kits = [parts, opponent]
+	var inks = [paint, ink]
+	if kind == "team":
+		if lineup.is_empty() or lineup[0] != parts or roster[0] != bot_name:
+			draw_teams()
+		kits = lineup
+		inks = [paint, 4, 1 if paint != 1 else 3, 2]
+		foe = roster[1]
+	bout = Broadcast.new(cam, audio, arena, kits, inks, rng_seed, full_detail, boost if kind == "sky" else -1)
 	bout.sim.finishers[0] = finisher
 	bout.bots[0].apply_skin(skins.equipped)
 	add_child(bout)
@@ -362,7 +386,7 @@ func start(kind, in_room = false):
 		lighting.visible = false
 		audio.pause_match(true)
 		ar.open(ar_light)
-	elif kind != "sky":
+	elif kind not in ["sky", "team"]:
 		bout.open_gates()
 	bout.update(0.)
 	if !in_room:
@@ -385,7 +409,7 @@ func close_ar():
 	ar_tracking = false
 	cam.set_perspective(36., .05, 4000.)
 	bout.visible = true
-	arena.visible = true
+	arena.visible = !bout.suit
 	lighting.visible = true
 	bout.return_to_arena()
 
@@ -460,7 +484,7 @@ func back():
 		hud.close_notes()
 		return
 	if choosing:
-		choosing = "quick" if choosing == "sky" else ""
+		choosing = "quick" if choosing in ["sky", "team"] else ""
 		return
 	if ar and ar.matching:
 		ar.illumination.override_light = ar.previous_light
@@ -629,6 +653,11 @@ func action(id):
 		"fight", "again", "cup":
 			fade = .32
 			choosing = "quick" if id == "fight" else match_type if id == "again" else "cup"
+		"team", "shuffle":
+			if choosing in ["quick", "team"]:
+				draw_teams()
+				choosing = "team"
+				fade = .22
 		"sky":
 			if choosing == "quick":
 				choosing = "sky"
@@ -636,12 +665,12 @@ func action(id):
 		"boost":
 			if choosing == "sky" and idx in [0,1,2]:
 				boost = idx
-		"deploy":
+		"deploy", "sky_ar":
 			if choosing == "sky":
 				save()
-				start("sky")
+				start("sky", id == "sky_ar")
 		"normal", "augmented":
-			if choosing in ["quick", "cup"]:
+			if choosing in ["quick", "cup", "team"]:
 				if choosing == "cup":
 					round_no = runs[cup]
 				start(choosing, id == "augmented")
@@ -758,7 +787,9 @@ func action(id):
 				rebuild()
 			save()
 		"coach":
-			if !bout or bout.entrance or bout.sim.count or bout.sim.fighters[0].down > .18 or bout.sim.fighters[0].rest > .1:
+			if !bout or bout.entrance or paused or bout.slow >= 0. or bout.sim.result >= 0:
+				return
+			if !bout.sim.team and (bout.sim.count or bout.sim.fighters[0].down > .18 or bout.sim.fighters[0].rest > .1):
 				return
 			bout.sim.call_coach(["Attack", "Defend", "Head"][idx])
 			audio.play(["attack", "defend", "head"][idx], -11., 1., 0., 3)

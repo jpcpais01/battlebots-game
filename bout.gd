@@ -47,6 +47,11 @@ var finishing: Finisher
 var finish_rng = RandomNumberGenerator.new()
 var finished_by = -1
 var fighters = []
+# Even slots share the player's corner. Keep intent distinct from the body
+# actually intercepted by a sweep, including throughout follow-through.
+var targets = [1, 0, 3, 2]
+var team
+var held_index = -1
 const StandingCount = preload("res://standing_count.gd")
 var count: StandingCount
 var recovery_rng = RandomNumberGenerator.new()
@@ -73,6 +78,9 @@ var execution = RandomNumberGenerator.new()
 
 
 func _init(pair, game_seed, upgrade = -1):
+	assert(pair.size() == 2 or (pair.size() == 4 and upgrade < 0))
+	if pair.size() == 4:
+		team = preload("res://teams.gd").new(game_seed)
 	if upgrade >= 0:
 		sky = preload("res://sky_duel.gd").new(game_seed, upgrade)
 		fence_radius = sky.RADIUS
@@ -83,7 +91,7 @@ func _init(pair, game_seed, upgrade = -1):
 	outcomes.seed = game_seed ^ 0x7d6a53
 	steps.seed = game_seed ^ 0x37a6
 	execution.seed = game_seed ^ 0x7531ca
-	for i in 2:
+	for i in pair.size():
 		var kit = pair[i]
 		var stats = Spec.stats(kit)
 		var hp = []
@@ -210,6 +218,9 @@ func _init(pair, game_seed, upgrade = -1):
 			"exit": 0.,
 			"recover": 0.
 		}
+		if team:
+			a.pos = Vector3(-2.16 if i % 2 == 0 else 2.16, 0., -1.32 if i < 2 else 1.32)
+			a.yaw = (PI * .5 if i % 2 == 0 else -PI * .5) + (.17 if i >= 2 else -.17) * (1 if i % 2 == 0 else -1)
 		if sky:
 			sky.equip(a, i)
 		fighters.append(a)
@@ -350,12 +361,14 @@ func choose(i, d):
 	if sky and sky.think(self, i, d):
 		return
 	var a = fighters[i]
-	var b = fighters[1 - i]
+	var b = fighters[targets[i]]
 	var s = a.stats
-	var active = i == 0 and seconds < until
+	if team and team.prepare(self, i, d):
+		return
+	var active = i % 2 == 0 and seconds < until
 	var aggression = 1.22 if active and advice == "Attack" else 1.
 	var defense = 1.28 if active and advice == "Defend" else 1.
-	var threat = MOVES.has(b.state) and !b.connected and b.clock < b.entry + b.exit
+	var threat = targets[targets[i]] == i and MOVES.has(b.state) and !b.connected and b.clock < b.entry + b.exit
 	var danger = .114 + (.38 if threat else 0.) + (.115 if a.hp < 42 else 0.) + .19 * (1. - a.balance)
 	danger += .21 * a.strain
 	var answer = a.counter > 0
@@ -392,7 +405,7 @@ func choose(i, d):
 		# Catch the moving chassis before choosing another committed attack.
 		option = "Block"
 		length = .16
-	elif count or b.down > .1 or b.rest > 0:
+	elif (count and !team) or b.down > .1 or b.rest > 0:
 		option = "Circle"
 	elif (
 		!threat and !answer and gap < 2.48
@@ -563,7 +576,7 @@ func choose(i, d):
 
 func attack(i, option, head_call = false):
 	var a = fighters[i]
-	var b = fighters[1 - i]
+	var b = fighters[targets[i]]
 	if !can_execute(a, option):
 		return
 	var m = MOVES[option]
@@ -931,7 +944,7 @@ func recoil_step(a, dt: float):
 
 func motion(i, dt):
 	var a = fighters[i]
-	var b = fighters[1 - i]
+	var b = fighters[targets[i]]
 	var delta = b.pos - a.pos
 	var d = delta.length()
 	var dir = delta.normalized()
@@ -955,7 +968,7 @@ func motion(i, dt):
 		a.cool[j] -= dt
 	a.strain = move_toward(a.strain, 0., dt * .34)
 	if a.state == "Down":
-		a.fall.advance(a, dt, result < 0 and (!count or count.rising))
+		a.fall.advance(a, dt, result < 0 and (team.recover(i) if team else (!count or count.rising)))
 	var busy = finishing != null or a.stun > 0 or a.held or a.down > 0 or result != -1 or i == grip
 	if sky and a.sky.fly and a.state == "Stagger":
 		busy = true
@@ -968,14 +981,14 @@ func motion(i, dt):
 			a.balance = minf(1., a.balance + dt * recovery)
 		# Read a windup once, with a sensor delay. Committed attacks cannot
 		# be cancelled into a perfect block after the fact.
-		if a.state in ["Step", "Circle", "Angle", "Feint"] and b.strikes > a.seen and MOVES.has(b.state) and d < 2.35:
+		if targets[targets[i]] == i and a.state in ["Step", "Circle", "Angle", "Feint"] and b.strikes > a.seen and MOVES.has(b.state) and d < 2.35:
 			if b.clock >= [.136, .084, .173, .108, 0., .121, .098][a.kit[0]]:
 				a.seen = b.strikes
 				if b.clock < b.entry and rand.randf() < .62:
 					a.duration = a.clock
 		# A probing hand can draw a guard after the same head sensor
 		# delay. One read per feint, and no reaction mid-commitment.
-		if a.state in ["Step", "Circle", "Angle"] and b.state == "Feint" and b.feint_at > a.seen_feint:
+		if targets[targets[i]] == i and a.state in ["Step", "Circle", "Angle"] and b.state == "Feint" and b.feint_at > a.seen_feint:
 			if b.clock >= [.136, .084, .173, .108, 0., .121, .098][a.kit[0]]:
 				a.seen_feint = b.feint_at
 				if d < 2.15 and steps.randf() < .47:
@@ -1078,7 +1091,7 @@ func motion(i, dt):
 		elif a.state == "Circle":
 			walk = clampf((d - 2.21) * 2.5, -1.21, .68)
 			circle = 1.38 * a.orbit
-			if count:
+			if count and !team:
 				# Yield the floor, then wait near the neutral side instead
 				# of orbiting the downed bot or starting a combination.
 				walk = clampf((d - 2.96) * 2.8, -1.56, 0.)
@@ -1094,7 +1107,7 @@ func motion(i, dt):
 	# the existing commitment window during the actual strike.
 	var error = angle_difference(a.yaw, atan2(dir.x, dir.z))
 	var turn = clampf(error * 13., -4.85, 4.85)
-	var turning = tracking or grip >= 0
+	var turning = tracking or a.held or a.grabbed
 	if a.down > 0. and a.air == 0.:
 		var brake = 3.2 if a.down_time < a.fall_span else 16.
 		a.turn_rate = move_toward(a.turn_rate, 0., brake * dt)
@@ -1107,6 +1120,8 @@ func motion(i, dt):
 	var desired = (
 		(dir * walk + dir.cross(Y) * circle) * (.55 + a.stats[1] * .006) * (1. if a.broken[5] < 0 else .57)
 	)
+	if team and !busy and !moving:
+		desired = team.steer(self, i, desired, dir, d)
 	if moving and !busy and a.clock >= a.entry and a.clock < a.entry + a.exit and !a.connected:
 		if a.stroke == Vector3.ZERO:
 			a.launch = Basis(Y, a.yaw).z
@@ -1153,14 +1168,20 @@ func motion(i, dt):
 
 
 func constrain(dt = 1. / 60.):
-	var a = fighters[0]
-	var b = fighters[1]
+	if team:
+		team.space(self, dt)
+	else:
+		constrain_pair(fighters[0], fighters[1], dt, grip >= 0)
+	confine()
+
+
+func constrain_pair(a, b, dt, tied):
 	var delta = b.pos - a.pos
 	var d = delta.length()
 	var dir = delta.normalized() if d > .0001 else Vector3.RIGHT
 	var grapple = a.state in GRABS or b.state in GRABS
 	var min_gap = 1.207 if grapple else 1.598
-	for actor in fighters:
+	for actor in [a, b]:
 		if actor.state in INSIDE:
 			# Relax the engagement buffer, never pull either fighter into range.
 			var fold = smoothstep(0., actor.entry, actor.clock)
@@ -1174,7 +1195,7 @@ func constrain(dt = 1. / 60.):
 			var entry = smoothstep(.03, actor.entry, actor.clock)
 			var release = smoothstep(actor.entry + actor.exit, actor.duration, actor.clock)
 			min_gap = minf(min_gap, 1.598 - .52 * entry * (1. - release))
-	if grip >= 0:
+	if tied:
 		var leader = fighters[grip]
 		var phase = minf(1., grip_time / grip_span)
 		# Close on a shared center of mass. Pull and turn with a bounded
@@ -1198,7 +1219,7 @@ func constrain(dt = 1. / 60.):
 	# After a tie-up or a body check the stance widens only as quickly
 	# as the roots actually move apart. Let each chassis accelerate
 	# out of the pocket according to its mass.
-	if min_gap > clearance and d < min_gap and grip < 0:
+	if min_gap > clearance and d < min_gap and !tied:
 		var opening = (b.vel - a.vel).dot(dir)
 		var pace = minf(1.96, (min_gap - d) * 9.)
 		var change = clampf(pace - opening, 0., 12. * dt)
@@ -1219,6 +1240,9 @@ func constrain(dt = 1. / 60.):
 		var impulse = maxf(0., (a.vel - b.vel).dot(dir)) / inv_mass
 		a.vel -= dir * impulse / a.mass
 		b.vel += dir * impulse / b.mass
+
+
+func confine():
 	for body in fighters:
 		var helmet = Vector3.ZERO
 		if body.down > 0.:
@@ -1273,9 +1297,9 @@ func flame_contact(a,b,k):
 	return result_hit
 
 
-func collision(i, dt):
+func collision(i, dt, receiver = -1):
 	var a = fighters[i]
-	var b = fighters[1 - i]
+	var b = fighters[targets[i] if receiver < 0 else receiver]
 	# After first contact only the visual front follows moving armor.
 	if a.connected and a.effect == Spec.FLARE_FX and a.pose.jet > 0.:
 		flame_contact(a,b,striking_slot(a))
@@ -1537,27 +1561,33 @@ func strike_mass(a, slot):
 	return drive
 
 
-func clash_strikes(hits, dt):
+func clash_strikes(hits, dt, left = 0, right = 1):
 	# Both sweeps saw the same pair of attacking limbs. Resolve the pair
 	# once. The strike bringing more normal momentum carries through.
 	var pressure = []
 	for i in 2:
-		var a = fighters[i]
+		var a = fighters[left if i == 0 else right]
 		var slot = hits[i][5]
 		var advance = (a.vol[0][slot] - a.prev[0][slot]).dot(hits[i][2])
 		pressure.append(strike_mass(a, slot) * advance)
-	var first = int(pressure[1] > pressure[0])
-	var other = 1 - first
+	var winner = int(pressure[1] > pressure[0])
+	var first = right if winner else left
+	var other = left if winner else right
+	if team:
+		team.receiver[other] = first
 	var b = fighters[other]
 	b.connected = true
 	b.chain = 0
-	stop_strike(b, fighters[first], hits[other], dt, true)
-	impact(first, hits[first], dt, true)
+	stop_strike(b, fighters[first], hits[1 - winner], dt, true)
+	impact(first, hits[winner], dt, true, null, other)
 
 
-func catch_grip(i):
+func catch_grip(i, victim):
 	var a = fighters[i]
-	var b = fighters[1 - i]
+	var b = fighters[victim]
+	held_index = victim
+	targets[i] = victim
+	targets[victim] = i
 	grip = i
 	grip_time = 0.
 	grip_span = .37 if a.state == "Clinch" else clampf(.414 * sqrt(b.mass / a.mass), .36, .49)
@@ -1569,7 +1599,7 @@ func catch_grip(i):
 
 func resolve_grip(dt):
 	var a = fighters[grip]
-	var b = fighters[1 - grip]
+	var b = fighters[held_index]
 	var weight = smoothstep(0., .133, grip_time)
 	Rig.bind_arms(a, b, weight, true)
 	Rig.bind_arms(b, a, weight, false)
@@ -1598,11 +1628,18 @@ func resolve_grip(dt):
 	else:
 		a.chain = 0
 		b.counter = .36
+	release_grip()
+
+
+func release_grip():
+	var a = fighters[grip]
+	var b = fighters[held_index]
 	a.grabbed = false
 	b.held = false
 	grip = -1
+	held_index = -1
 	# Carry the paired pose into follow-through without freezing the feet.
-	for actor in fighters:
+	for actor in [a, b]:
 		if actor.state == "Down":
 			continue
 		actor.blend_from = actor.pose
@@ -1610,9 +1647,12 @@ func resolve_grip(dt):
 		actor.blend_start = actor.clock
 
 
-func impact(i, hit, dt, clash = false, bolt = null):
+func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
+	if victim < 0:
+		victim = targets[i]
 	var a = fighters[i]
-	var b = fighters[1 - i]
+	var b = fighters[victim]
+	var danger = team and targets[victim] == (i ^ 2) and b.state in MOVES and !b.connected and b.clock < b.entry + b.exit
 	# A launched Comet can arrive after its owner starts another
 	# action. Keep that action and its contact window independent.
 	var remote = bolt != null
@@ -1649,7 +1689,7 @@ func impact(i, hit, dt, clash = false, bolt = null):
 		var tangent = travel.slide(n) / maxf(1., travel.length())
 		n = (n + tangent * drag).normalized()
 	if grab and grip < 0:
-		catch_grip(i)
+		catch_grip(i, victim)
 		return
 	# The shoulder plate is exposed even with the hands up. Only an
 	# elbow, forearm or glove intercepting in front of the torso can block.
@@ -1831,7 +1871,7 @@ func impact(i, hit, dt, clash = false, bolt = null):
 	# Test the pre-impact reserve once. The sequence cannot trigger
 	# itself, interrupt a count or borrow a missing assembly.
 	var trigger = false
-	if clean and !remote and !finishing and !count and (!sky or (!a.sky.fly and !b.sky.fly)) and b.down == 0. and result < 0:
+	if !team and clean and !remote and !finishing and !count and (!sky or (!a.sky.fly and !b.sky.fly)) and b.down == 0. and result < 0:
 		var odds = Finisher.chance(b.hp, zone, force)
 		trigger = odds > 0. and Finisher.available(self, a, finishers[i]) and finish_rng.randf() < odds
 	var roll = outcomes.randf()
@@ -1964,7 +2004,11 @@ func impact(i, hit, dt, clash = false, bolt = null):
 		b.stun = 1.746
 		transition(b, "Down", 1.77)
 		if !grab and !finale:
-			count = StandingCount.new(1 - i, b, move, zone, force, critical)
+			var timer = StandingCount.new(victim, b, move, zone, force, critical)
+			if team:
+				team.counts[victim] = timer
+			else:
+				count = timer
 		b.energy = minf(100., b.energy + 21.)
 	elif fails and zone >= 3 and (zone == 5 or (
 		b.state in MOVES and (!can_execute(b, b.state, int(b.side > 0))
@@ -1989,18 +2033,20 @@ func impact(i, hit, dt, clash = false, bolt = null):
 		label = "COUNTER"
 	events.append([
 		"hit", i, label, zone, damage, knocked, p, effect, impulse, move, hit[4], -hit[2],
-		travel, carried, left
+		travel, carried, left, victim
 	])
+	if team:
+		team.contact(self, i, victim, damage, knocked, danger)
 	if trigger:
 		finishing = Finisher.new(self, i, finishers[i])
 
 
 func tick(dt):
 	advance(dt)
-	for i in 2:
+	for i in fighters.size():
 		var a = fighters[i]
 		if !a.follow.is_empty():
-			separate_links(a, fighters[1 - i], dt)
+			separate_links(a, fighters[team.receiver[i] if team else targets[i]], dt)
 		# Orient only after contact and paired constraints are final.
 		# A settled fall can reuse its rest dictionary across many ticks.
 		if a.down > 0.:
@@ -2015,7 +2061,9 @@ func advance(dt):
 		seconds = minf(90., seconds + dt)
 		if finishing:
 			finishing.advance(self, dt)
-		if count:
+		if team:
+			team.think(self, dt)
+		elif count:
 			var bot = fighters[count.target]
 			if count.advance(bot, dt, recovery_rng):
 				events.append(["count", count.target, count.number])
@@ -2026,7 +2074,7 @@ func advance(dt):
 					cause = "KNOCKOUT"
 	if sky:
 		sky.advance(self, dt)
-	for i in 2:
+	for i in fighters.size():
 		motion(i, dt)
 	if grip >= 0:
 		grip_time += dt
@@ -2037,6 +2085,9 @@ func advance(dt):
 		a.pose = sample(a, dt)
 		a.vol = Rig.shapes(a)
 	if result != -1:
+		return
+	if team:
+		team.resolve(self, dt)
 		return
 	if count:
 		# Protect the entire stand-up, including the last few degrees
@@ -2094,11 +2145,15 @@ func resolve_strikes(dt):
 			var second = collision(1 - first, dt)
 			if !second.is_empty():
 				impact(1 - first, second, dt)
+	whiffs(dt)
+
+
+func whiffs(dt):
 	# A whiff leaves an opening during recovery, not after it. A timed
 	# slip can come back early, but a committed strike still has to finish.
-	for i in 2:
+	for i in fighters.size():
 		var a = fighters[i]
-		var b = fighters[1 - i]
+		var b = fighters[targets[i]]
 		if !MOVES.has(a.state) or a.connected or a.held or a.grabbed:
 			continue
 		var past = a.clock - (a.entry + a.exit)
@@ -2135,7 +2190,8 @@ func frame():
 				clock,
 				a.hp,
 				a.energy,
-				a.mounts.duplicate()
+				a.mounts.duplicate(),
+				team.status(out.size()) if team else 0
 			]
 		)
 	return out
