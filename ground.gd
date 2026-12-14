@@ -101,6 +101,9 @@ func mirror(p: Vector3):
 
 # The four columns carry world-space spheres for key-light occlusion. The
 # same globals reach the cloned wear materials without updating each mesh.
+const BLOCKERS = [&"fighter_a", &"fighter_b", &"fighter_c", &"fighter_d"]
+const ENAMEL = [&"enamel_a", &"enamel_b", &"enamel_c", &"enamel_d"]
+static var active_slots := 4
 const NO_BLOCKERS = Projection(Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO)
 
 
@@ -230,10 +233,7 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 	eye = cam.global_position
 	used = 0
 	count = 0
-	var first_ink = Vector3.ZERO
-	var second_ink = Vector3.ZERO
-	var first = NO_BLOCKERS
-	var second = NO_BLOCKERS
+	var slot := 0
 	for bot in actors:
 		if !bot.visible:
 			continue
@@ -251,12 +251,9 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 		if !eco and bot.shields[1].visible:
 			ink = Vector3(color.r, color.g, color.b)
 			ink *= ink
-		if bot == actors[0]:
-			first = body
-			first_ink = ink
-		else:
-			second = body
-			second_ink = ink
+		RenderingServer.global_shader_parameter_set(BLOCKERS[slot], body)
+		RenderingServer.global_shader_parameter_set(ENAMEL[slot], ink)
+		slot += 1
 		if carrier:
 			carrier_shadow(carrier, eco, projected)
 			continue
@@ -312,16 +309,21 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 					cast(knee, ankle, .128 * scale1)
 				band(knee, knee, .186 * scale1, .58 * (1. - smoothstep(.13, .39, knee.y)), .31)
 				footprint(limb, scale1, bot.parts[5], color, eco)
-	RenderingServer.global_shader_parameter_set(&"enamel_a", first_ink)
-	RenderingServer.global_shader_parameter_set(&"enamel_b", second_ink)
-	RenderingServer.global_shader_parameter_set(&"fighter_a", first)
-	RenderingServer.global_shader_parameter_set(&"fighter_b", second)
+	# Shader globals outlive a fight. Clear the unused slots on a mode change.
+	trim_slots(slot)
 	if referee and referee.visible and !projected:
 		var p = referee.position
 		band(p - Vector3.RIGHT * .12, p + Vector3.RIGHT * .12, .25 + p.y * .084, .16, .08)
 	loose_shadows(debris, eco, projected)
 	multimesh.visible_instance_count = used
 	lamps.multimesh.visible_instance_count = count
+
+
+func trim_slots(slot):
+	for index in range(slot, active_slots):
+		RenderingServer.global_shader_parameter_set(BLOCKERS[index], NO_BLOCKERS)
+		RenderingServer.global_shader_parameter_set(ENAMEL[index], Vector3.ZERO)
+	active_slots = slot
 
 
 func build_lamps():

@@ -84,7 +84,8 @@ func include_mesh(part: MeshInstance3D):
 
 func include_rig(rig: Node3D):
 	if rig and rig.visible:
-		for part in rig.find_children("*", "MeshInstance3D", true, false):
+		var parts = rig.shadow_parts() if rig.has_method("shadow_parts") else rig.find_children("*", "MeshInstance3D", true, false)
+		for part in parts:
 			include_mesh(part)
 
 

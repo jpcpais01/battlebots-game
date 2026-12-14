@@ -1,5 +1,29 @@
 # Playtest record
 
+## 1.0.0 — At ringside
+
+### Motion and contact
+
+- Baseline 2cf810c. An interrupted Cyclone Kick in seed 712 moved the boot 53.4 cm between physics ticks. The new handoff gathers the leg while maintaining the bend of the knee. The same interruption now peaks at 18.1 cm. In an eight-seed probe, boot steps over 21 cm fell from 207 to 116. Large displacements can still occur during fast strikes.
+- The helmet tracks the opponent through body turns and reacts to impact with a damped neck joint. Standing bots brake against the fallen torso and attached legs without moving the downed fighter by its root. The live pose, swept contacts and replay share the rig.
+- Godot 4.7.2 on Linux, disposable profiles. Passed 20 seeded knockdown drills, 24 combination bouts, 30/60/120 Hz footwork, grappling, limb loss, momentum, defense, finishers and counts. No planted toe moved over 1 mm in 30,438 samples. One of 215 scored contact trials exceeded 5 cm of proxy overlap, a Rocket Knee at 6.29 cm. The solver still allows some compression.
+- The first 200-bout check could never score Solar Flare because random kits exclude the experimental glove. The test now equips it on 15 player kits and verifies zero impulse for heat, positive impulse for physical contact and credit by underlying move even on counters. Normal AI equipment rolls are unchanged. The rerun covered all 24 techniques. Corner wins 93 and 107, average 69.75 s, 99 count-outs, 59 finishers, 42 decisions, 956 recoverable knockdowns and 304 broken parts.
+- In the 72 original factory pairings Forge, Kite, Bastion and Vector won 21, 4, 32 and 15 fights respectively. Factory balance remains uneven.
+- Team seeds 43–50 reached every attacker-to-rival pairing. Five KOs, three decisions, 58 combinations, nine saves and 374 exchanges during a count. Seed 43 went to a decision after the contact change. Seed 45 covers the final KO, intervening count, replay focus and return to the live clock. All six Skybreak simulation bouts passed.
+
+### Broadcast and presentation
+
+- A launch uppercut originally put a helmet at 11.9% of screen height. The camera now starts easing back on the wind-up. The unchanged framing limits passed across 27,885 frames including 4,225 replay frames. Extreme vertical bounds were 14.22% and 84.91%. All 976 recorded effects ticks matched at 30 and 120 Hz.
+- Team replays retain the two participants in the actual contact. Live framing anticipates movement. All four fighters contribute to local reflections and shading. A rendered slot permutation test exposed reflected paint crossing the ring. Distance falloff corrected it. The comparison and team-to-duel reset passed, along with caster changes on skin swaps, armor loss and rewind.
+- Inspected repeated damage on the shoulder and helmet through arm loss. Compared seeded 1280 × 720 scenes in the garage, on the beach, in the city, at the globe and across all three fight modes. Inspected a slowed kick exchange and a full team decision scorecard. Added bevel filtering, spectator phone lights, refracted highlights in shallow water and new markings and ridge lighting for Skybreak.
+- Checked all 54,432 idle and guard builds, 127 baked assemblies, all 20 skin draws and rendered previews, battle paint, 64 input targets, 68 patch notes, graphics migration, purchases, coaching, walkouts, both AR mode pickers, 128 sound cues and twelve commentary bouts. Profile recovery tests covered a missing primary save and an invalid kit. A save created with the extracted 0.30.0 payload loaded correctly in 1.0.0, persisted a new balance and reopened with its hybrid kit, skin, finisher, cup progress and Eco mode intact. Recovering the previous generation can lose the most recent transaction.
+
+### Performance and package
+
+- Cached the invariant collision layout and the shadow mesh lists. Each contact sweep still has independent positions. For a stationary Kite pose, median CPU time per Rig.shapes call went from 24.59 to 7.28 microseconds across 13 alternating batches of 5,000 after warmup. This isolates geometry work.
+- On the 960 × 540 Mesa llvmpipe software renderer with two CPUs, the median over 48 frames after 16 warmup frames went from 476.3 to 469.5 ms Full and 66.2 to 56.3 ms Eco. The 90th percentile went from 517.5 to 528.1 ms Full and 90.7 to 63.9 ms Eco. The renderer issued one more draw call in each mode (194 Full and 144 Eco). This short run cannot establish a frame rate gain on a phone.
+- Verified games.battlebots.pit 1.0.0 (68), ARM64, 16 KiB alignment and APK v2/v3 with the 0.30.0 signer. Kept the native 0.30.0 host and AR bridge, updated the manifest versions and compared all 229 game entries to the fresh Godot export, including both audio banks. Booted the extracted APK game payload under desktop Godot and ran Quick, Team and Skybreak. An immediate test shutdown reported resources in use. Allowing audio cleanup before exit gave a clean run. AR placement, orbit, tracking loss and illumination used simulated inputs. No physical phone installation, thermal, GPU or real-world tracking measurements.
+
 ## 0.30.0 — Team Fight and Skybreak AR
 
 - Four actors share one fixed-step simulation. AI can switch rivals, press from a second angle or break a teammate free. Earliest swept contact can change the recipient or stop on friendly armor. The first elimination leaves the other fighters active. Separate counts share Pip’s voice. No aerial modules, singles finisher sequence or stretcher in doubles. One simultaneous clinch is supported. A third fighter can interrupt it.

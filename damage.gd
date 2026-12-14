@@ -421,6 +421,8 @@ func record(bot, hit, remaining, broken, when, world):
 		detach(world, bot, zone, side, when, contact, carried, hit[11], hit[8])
 	elif grade > .53 and remaining > 0. and force > .28:
 		tip = torn_edge(mesh, point, axis, zone, false, bot.paint, tangent, bot.fine, electric, severity)
+	if tip:
+		bot.caster_parts.clear()
 	# Retain a second, spatially separate split. An unrelated glancing
 	# contact on the same batched shell must not repair an open seam.
 	var splits = previous.splits.duplicate() if previous else []

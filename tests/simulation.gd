@@ -6,6 +6,7 @@ const Spec = preload("res://spec.gd")
 func _init():
 	seed(42877)
 	var landed = {}
+	var moves = {}
 	var wins = [0, 0]
 	var seconds = 0.
 	var decisions = 0
@@ -17,6 +18,10 @@ func _init():
 	var shortest = 90.
 	for n in 200:
 		var pair = [Spec.standard if n % 2 == 0 else Spec.random_kit(), Spec.random_kit()]
+		# A player can equip the experimental fist. It is intentionally
+		# absent from the random factory pool and has no other sockets.
+		if n % 14 == 1:
+			pair[0][4] = Spec.FLARE
 		var sim = Bout.new(pair, n)
 		var frames = 0
 		while sim.result == -1:
@@ -27,8 +32,14 @@ func _init():
 			assert(frames <= 6050 and (frames <= 5402 or sim.count or sim.finishing or sim.result >= 0))
 			for event in sim.events:
 				if event[0] == "hit":
+					# Counters and knockdowns replace the HUD label, but the
+					# source technique is retained separately in the hit.
+					var move = event[9]
+					assert(event[6].is_finite() and event[4] > 0.)
+					# Heat damages plating without a mechanical impulse.
+					assert(event[8] == 0. if move == "Solar Flare" else event[8] > 0.)
+					moves[move] = moves.get(move, 0) + 1
 					var label = event[2]
-					assert(event[6].is_finite() and event[8] > 0. and event[4] > 0.)
 					landed[label] = landed.get(label, 0) + 1
 					if sim.finished_by >= 0:
 						assert(event[5] and sim.result == event[1] and !sim.count)
@@ -60,8 +71,9 @@ func _init():
 		shortest = minf(sim.seconds, shortest)
 		longest = maxf(sim.seconds, longest)
 		decisions += int(sim.cause == "DECISION")
-	for label in Bout.MOVES.keys():
-		assert(landed.has(label.to_upper()))
+	print("Scoring techniques ", moves)
+	for move in Bout.MOVES:
+		assert(moves.has(move), "No scored hit for " + move)
 	for label in ["BLOCK", "COUNTER", "KNOCKDOWN"]:
 		assert(landed.has(label))
 	print(

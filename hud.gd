@@ -1076,6 +1076,19 @@ func team_report(i, cy):
 		txt("×" if frame[4][j]>=0 else str(roundi(100.*ratios[j])),px+(dx-100)*.5-12,py,16,condition_color(ratios[j]),2,2)
 
 
+func loss_trail(i, hp, x, y, span, height):
+	# Read the loss trail at the replay cursor, never from a future impact.
+	var b = game.bout
+	var timeline = b.highlight if b.slow >= 0 else b.history
+	var cursor = int(b.slow) if b.slow >= 0 else timeline.size() - 1
+	if cursor <= 0:
+		return
+	var old = timeline[maxi(0, cursor - 16)][0][i][6]
+	var loss = maxf(0., old / 155. - hp) * span
+	if loss > 0:
+		rect(x + span * hp if i % 2 == 0 else x + span * (1. - hp) - loss, y, loss, height, Color("fff5cb"))
+
+
 func team_strip(i, top):
 	var frame = game.bout.display[i]
 	var tint = fighter_color(i)
@@ -1098,7 +1111,11 @@ func team_strip(i, top):
 	txt(label,left+span*(1-right),y+16,16,color,2*(1-right),2)
 	rect(left,y+31,span,6,Color("2a4259"))
 	if count >= 0:
-		rect(left+span*(1.-hp)*right,y+31,span*hp,6,tint)
+		loss_trail(i, hp, left, y+31, span, 6)
+		var start = left+span*(1.-hp)*right
+		if hp > 0:
+			fade(start, y+31, span*hp, 6, tint.lightened(.14), tint.darkened(.24), true)
+			rect(start, y+31, span*hp, 1, tint.lightened(.43))
 		var energy = frame[7]*.01
 		rect(left+span*(1.-energy)*right,y+41,span*energy,2,WHITE)
 	for j in 1+int(i/2):
@@ -1124,15 +1141,8 @@ func score_strip(i, top):
 	txt(condition_label(hp), inner, top + 20, 18, col if hp > .25 else CRITICAL, 2 - i*2, 2, true)
 	var y = top + 37
 	rect(x, y, dx, 8, Color("344658"))
-	# Read the loss trail at the replay cursor, never from a future impact.
-	var timeline = b.highlight if b.slow >= 0 else b.history
-	var cursor = int(b.slow) if b.slow >= 0 else timeline.size() - 1
 	var fill = dx * hp
-	if cursor > 0:
-		var old = timeline[maxi(0, cursor - 16)][0][i][6]
-		var loss = maxf(0., old / 155. - hp) * dx
-		if loss > 0:
-			rect(x + fill if !i else x + dx - fill - loss, y, loss, 8, Color("fff5cb"))
+	loss_trail(i, hp, x, y, dx, 8)
 	if fill > 0:
 		var start = x if !i else x + dx - fill
 		fade(start, y, fill, 8, col.lightened(.12), col.darkened(.27), true)
@@ -1432,15 +1442,47 @@ func live():
 		coaching(y)
 
 
+func damage_timeline(y):
+	# All rounds have the same time scale. Aggregate both teammates in the
+	# appropriate corner and normalize once, so heights are comparable.
+	var chart = game.bout.damage_chart
+	var peak := 1.
+	for damage in chart:
+		peak = maxf(peak, maxf(damage.x, damage.y))
+	var x = mid - 348.
+	var duration = minf(90., game.bout.sim.seconds)
+	var cursor = duration * reveal()
+	txt("DAMAGE DEALT", x + 245, y - 45, 16, WHITE, 1, 2)
+	txt("0 s", x, y - 45, 15, DIM)
+	txt("90 s", x + 490, y - 45, 15, DIM, 2)
+	rect(x, y, 490., 1., LINE)
+	rect(x, y, cursor * 490. / 90., 1., WHITE)
+	for j in 7:
+		rect(x + j * 490. / 6., y - 4, 1., 9., DIM)
+	for j in mini(chart.size(), ceili(cursor)):
+		var pos = x + j * 490. / 90.
+		for side in 2:
+			var value = chart[j][side]
+			if value <= 0.:
+				continue
+			var height = maxf(3., 25. * value / peak)
+			var col = fighter_color(side)
+			rect(pos, y - height - 1 if !side else y + 2, 4., height, col)
+	rect(x + 516, y - 41, 1, 62, LINE)
+	txt("EARNINGS", x + 609, y - 40, 16, DIM, 1, 2)
+	icon("credit", x + 563, y + 1, 30, GOLD)
+	txt("+" + str(game.payout), x + 630, y + 1, 27, GOLD, 1, 2, true)
+
+
 func results():
 	rect(0, 0, w, h, Color("020915bc"))
 	var sim = game.bout.sim
 	var won = sim.result == 0
 	var cup = game.match_type == "cup"
 	var next = cup and won and game.round_no < 3
-	var top = h * .5 - 275
+	var top = h * .5 - 307
 	var accent = SKY if won else ORANGE
-	surface(mid - 406, top, 812, 550, Color("14283bf9"), Color("06101bf9"), 23.)
+	surface(mid - 406, top, 812, 614, Color("14283bf9"), Color("06101bf9"), 23.)
 	stripe(mid - 125, top, 250, 5, accent)
 	var event = "2V2    /    TEAM FIGHT" if sim.team else "SKYBREAK" if sim.sky else "QUICK FIGHT"
 	if cup:
@@ -1491,14 +1533,13 @@ func results():
 			rect(x, y - 4, 190, 8, Color("243649"))
 			rect(x + 190 - dx if !i else x, y - 4, dx, 8, fighter_color(i))
 	rect(mid - 350, top + 386, 700, 1, LINE)
-	icon("credit", mid - 54, top + 433, 32, GOLD)
-	txt("+" + str(game.payout), mid + 22, top + 433, 29, GOLD, 1, 2, true)
-	button("back", "WORLD TOUR" if cup else "HOME", mid - 354, top + 463, 329, 65)
+	damage_timeline(top + 467)
+	button("back", "WORLD TOUR" if cup else "HOME", mid - 354, top + 527, 329, 65)
 	button(
 		"again" if next or !cup else "cup",
 		"NEXT BOUT" if next else "NEW CUP" if cup else "FIGHT AGAIN",
 		mid - 8,
-		top + 463,
+		top + 527,
 		362,
 		65,
 		true,

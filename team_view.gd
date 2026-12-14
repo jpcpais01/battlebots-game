@@ -11,6 +11,19 @@ var elevation := .42
 var scan := 0.
 var replay := false
 var falls = [[], [], [], []]
+var dropped_by = [-1, -1, -1, -1]
+var focus_mask := 0
+
+
+func focus(victim):
+	# A count can outlive several changes of target. Use the actual pair
+	# from contact, even when another exchange happened during the count.
+	var striker = dropped_by[victim]
+	focus_mask = (1 << victim) | (1 << striker) if striker >= 0 else 0
+
+
+func featured(i):
+	return !replay or !focus_mask or (focus_mask & (1 << i)) != 0
 
 
 func remember(team, history):
@@ -62,7 +75,10 @@ func overlap(b, angle, pitch):
 			if !replay:
 				delta += (b.sim.fighters[i].vel - b.sim.fighters[j].vel).limit_length(2.6) * .31
 			var gap = Vector2(delta.dot(axis), delta.dot(depth) * sin(pitch) * .49).length()
-			penalty += pow(maxf(0., 1.18 - gap), 2.)
+			# Keep the action side-on and look around third-party silhouettes.
+			var both = featured(i) and featured(j)
+			if both or featured(i) or featured(j):
+				penalty += pow(maxf(0., 1.18 - gap), 2.) * (2.6 if both and replay else 1.)
 	return penalty
 
 
@@ -95,7 +111,11 @@ func compose(b, dt):
 	for i in 4:
 		if b.display[i][9] < 0:
 			continue
+		if !featured(i):
+			continue
 		center += b.bots[i].position
+		if !replay:
+			center += b.sim.fighters[i].vel.limit_length(2.8) * .115
 		weight += 1.
 	center = center / maxf(1., weight) + Vector3.UP * 1.18
 	aim = aim.lerp(center, 1. if reset else 1. - exp(-dt * 5.))
@@ -104,9 +124,12 @@ func compose(b, dt):
 	var vertical = tan(deg_to_rad(cam.fov * .5))
 	var horizontal = vertical * size.x / maxf(1.,size.y) * .93
 	vertical *= 1. - 2. * b.frame_margin
-	var fit = 5.6
+	var fit = 5.05 if replay else 5.6
+	var anticipated = fit
 	for i in 4:
 		if b.display[i][9] < 0:
+			continue
+		if !featured(i):
 			continue
 		var bot = b.bots[i]
 		var offset = bot.position - aim
@@ -115,8 +138,18 @@ func compose(b, dt):
 		var low = offset.dot(back) + (.16 - offset.dot(up)) / vertical
 		var wide = offset.dot(back) + (absf(offset.dot(axis)) + .93) / horizontal
 		fit = maxf(fit, maxf(wide, maxf(high, low)))
+		# Ease out ahead of a running fighter. Keep current bounds as a hard
+		# minimum for launches and throws; close back in more gradually.
+		if !replay:
+			var lead = b.sim.fighters[i].vel.limit_length(4.) * .21
+			var projected = offset + lead
+			var edge = projected.dot(back) + (absf(projected.dot(axis)) + .93) / horizontal
+			var lift = lead.dot(up) / vertical
+			anticipated = maxf(anticipated, maxf(edge, maxf(high + lift, low - lift) + lead.dot(back)))
 	fit += b.delay * .68
-	distance = maxf(fit, lerpf(distance, fit, 1. if reset else 1. - exp(-dt * 2.6)))
+	var target = maxf(fit, anticipated)
+	var rate = 6.4 if target > distance else 2.15
+	distance = maxf(fit, lerpf(distance, target, 1. if reset else 1. - exp(-dt * rate)))
 	cam.position = aim + back * distance
 	cam.look_at(aim)
 	b.venue.sight(cam, b.stand_response, b.render_time - b.delay + b.decision_time)

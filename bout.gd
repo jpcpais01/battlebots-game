@@ -828,6 +828,8 @@ func sample(a, dt = 0.):
 	if sky and a.down == 0.:
 		sky.pose(a, p)
 	var pose = Rig.solve(a.kit, p, clock)
+	if a.down == 0. and a.state in KICKS and a.connected and dt > 0. and a.clock > Rig.swing_end(a):
+		Rig.gather(a, pose, dt)
 	if !a.blend_from.is_empty():
 		var age = a.clock - a.blend_start
 		if age >= a.blend_time:
@@ -948,6 +950,10 @@ func motion(i, dt):
 	var delta = b.pos - a.pos
 	var d = delta.length()
 	var dir = delta.normalized()
+	if a.down <= 0.:
+		var ray = Basis(Y, -a.yaw) * (b.vol[0][0] - a.vol[0][0])
+		var lock = .85 if a.stun <= 0. and a.state != "Head ram" else .28
+		a.body.track(ray, dt, lock)
 	a.clock += dt
 	if a.broken[5] >= 0:
 		a.limp = move_toward(a.limp, 1., dt * 5.2)
@@ -1175,7 +1181,44 @@ func constrain(dt = 1. / 60.):
 	confine()
 
 
+# A fallen chassis no longer occupies a standing cylinder. Project the
+# shoulders, pelvis and intact treads onto the mat. The remaining fighter
+# can circle the wreck but cannot scoot it along with an invisible spacer.
+func floor_contact(prone, walker, dt):
+	if walker.down > 0. or walker.air > .52:
+		return
+	var edge = walker.pos - prone.pos
+	if edge.length_squared() > 10.24:
+		return
+	var normal = edge.normalized() if edge.length_squared() > .0001 else Vector3.RIGHT
+	var separation = minf(1.16, 1.03 * prone.height) - edge.length()
+	if prone.down > .48:
+		var root = prone.vol[0][2]
+		for k in [0, 11, 20]:
+			if prone.vol[1][k] <= 0.:
+				continue
+			var axis = (prone.vol[0][k] - root).slide(Y)
+			var delta = (walker.pos - root).slide(Y)
+			delta -= axis * clampf(delta.dot(axis) / maxf(.001, axis.length_squared()), 0., 1.)
+			var radius = .43 * walker.height + (.38 if k == 0 else .19) * prone.height
+			var depth = radius - delta.length()
+			if depth > separation and delta.length_squared() > .0001:
+				separation = depth
+				normal = delta.normalized()
+	if separation > -.16:
+		# Brake the closing component only. Save tangential momentum.
+		var closing = maxf(0., -walker.vel.dot(normal))
+		var brake = smoothstep(-.16, .0, separation)
+		walker.vel += normal * closing * brake
+		walker.pos += normal * clampf(separation, 0., dt * 2.64)
+
+
 func constrain_pair(a, b, dt, tied):
+	if !tied and (a.state == "Down" or b.state == "Down"):
+		var prone = a if a.state == "Down" else b
+		floor_contact(prone, b if a.state == "Down" else a, dt)
+		clearance = minf(1.598, a.pos.distance_to(b.pos))
+		return
 	var delta = b.pos - a.pos
 	var d = delta.length()
 	var dir = delta.normalized() if d > .0001 else Vector3.RIGHT
@@ -1223,15 +1266,8 @@ func constrain_pair(a, b, dt, tied):
 		var opening = (b.vel - a.vel).dot(dir)
 		var pace = minf(1.96, (min_gap - d) * 9.)
 		var change = clampf(pace - opening, 0., 12. * dt)
-		if a.down > 0. or b.down > 0.:
-			# A retreating fighter cannot push a fallen opponent away.
-			if b.down > 0.:
-				a.vel -= dir * change
-			else:
-				b.vel += dir * change
-		else:
-			a.vel -= dir * (change / (a.mass * inv_mass))
-			b.vel += dir * (change / (b.mass * inv_mass))
+		a.vel -= dir * (change / (a.mass * inv_mass))
+		b.vel += dir * (change / (b.mass * inv_mass))
 	clearance = minf(min_gap, maxf(clearance, d))
 	if d < clearance:
 		var c = dir * (clearance - d) / inv_mass
@@ -1944,6 +1980,12 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 	# Gloves and a braced guard cushion more of that leading edge.
 	var shock = direction * minf(12., recoil * 7.) * response
 	var direct = .12 if block or clash else (.41 if zone == 0 else .30)
+	if !knocked and !grab:
+		var local = Basis(Y, -b.yaw)
+		var blow = local * shock
+		var eccentric = (local * (p - b.vol[0][0])).cross(blow)
+		var snap = Vector3(blow.z - .46 * blow.y, eccentric.y * 1.65, -blow.x)
+		b.body.angular += snap.limit_length(12.) * (.93 if zone == 0 else -.42)
 	b.impact_vel += shock * direct
 	b.transmitted += shock * (1. - direct)
 	var prior_sink = b.sink_speed

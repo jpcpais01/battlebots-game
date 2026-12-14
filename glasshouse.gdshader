@@ -55,7 +55,14 @@ void fragment(){
 		float facing=1.-abs(dot(n,v));
 		vec3 glass=COLOR.rgb*(.37+.417*depth+.18*light);
 		glass=mix(glass,sky,.18+.36*depth+.29*facing);
-		glass*=.79+.41*panel.g;
+		// Darken the recessed floors behind reflective panes. A second,
+		// displaced edge reads as glazing at grazing angles.
+		float backlight=smoothstep(.22,.74,panel.b);
+		float bay=1.-smoothstep(.37,.84,panel.r);
+		glass*=.69+.51*panel.g;
+		glass+=vec3(.19,.097,.04)*bay*backlight*(1.-facing);
+		glass+=vec3(.076,.124,.15)*bay*facing*facing;
+		glass*=1.-.16*shadow*bay;
 		glass+=warm*(panel.b*1.1+gleam*(.26+.37*panel.g));
 		c=mix(glass,vec3(.018,.064,.125),panel.r*.83);
 		c+=vec3(.73,.88,.99)*smoothstep(.73,1.,panel.r)*(.24+.27*light);
@@ -71,7 +78,7 @@ void fragment(){
 	// Low sunlight bleeds around the water-facing edges of the towers.
 	float scatter=pow(max(0.,dot(-v,normalize(vec3(-.108,.097,-1.)))),95.);
 	c+=vec3(.39,.187,.062)*scatter*depth;
-	float haze=.046+.79*smoothstep(20.,63.,distance_to_view);
+	float haze=.029+.79*smoothstep(22.,64.,distance_to_view);
 	vec3 air=mix(vec3(.659,.843,.988),vec3(1.,.804,.61),pow(max(0.,dot(-v,normalize(vec3(-.1,.132,-1.)))),40.));
 	ALBEDO=mix(c,air,haze);
 }

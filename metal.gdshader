@@ -26,6 +26,10 @@ global uniform float room_contrast;
 #include "res://ar_field.gdshaderinc"
 global uniform mat4 fighter_a;
 global uniform mat4 fighter_b;
+global uniform mat4 fighter_c;
+global uniform mat4 fighter_d;
+global uniform vec3 enamel_c;
+global uniform vec3 enamel_d;
 global uniform vec3 enamel_a;
 global uniform vec3 enamel_b;
 varying vec4 nearby;
@@ -44,6 +48,15 @@ float shadow(vec3 p,vec4 sphere,vec3 source){
 	return axial*lateral*sphere.w/(.001+sphere.w+.29*max(0.,h));
 }
 
+// Limit reflected paint to the local exchange. The studio map already
+// integrates distant color, and a wide cone should not tint a rival
+// ten metres away. Squared distance keeps this out of the pixel loop.
+float paint_bounce(vec3 p, vec4 chest, vec3 ray){
+	vec3 delta=chest.xyz-p;
+	float local=1.-smoothstep(5.76,17.64,dot(delta,delta));
+	return local*shadow(p,chest,ray);
+}
+
 float shade(vec3 p,mat4 body,vec3 source){
 	float core=max(shadow(p,body[0],source),shadow(p,body[1],source));
 	float guard=max(shadow(p,body[2],source),shadow(p,body[3],source));
@@ -60,14 +73,24 @@ void vertex(){
 	visibility=1.;
 	if(fighter_a[0].w>0.) visibility-=.91*shade(wp,fighter_a,source);
 	if(fighter_b[0].w>0.) visibility=min(visibility,1.-.91*shade(wp,fighter_b,source));
-	// Reuse the two torso volumes as broad local reflectors. Sample the
+	if(fighter_c[0].w>0.) visibility=min(visibility,1.-.91*shade(wp,fighter_c,source));
+	if(fighter_d[0].w>0.) visibility=min(visibility,1.-.91*shade(wp,fighter_d,source));
+	// Reuse the torso volumes as broad local reflectors. Sample the
 	// reflection cone per vertex. No additional render pass or probe.
 	nearby=vec4(0.);
 	if(!economy && (fighter_a[0].w>0. || fighter_b[0].w>0.)){
 		vec3 ray=reflect(normalize(wp-CAMERA_POSITION_WORLD),normalize(wn));
-		float a=shadow(wp,fighter_a[0],ray);
-		float b=shadow(wp,fighter_b[0],ray);
-		nearby=vec4(enamel_a*a+enamel_b*b,min(1.,a+b));
+		float a=paint_bounce(wp,fighter_a[0],ray);
+		float b=paint_bounce(wp,fighter_b[0],ray);
+		vec3 ink=enamel_a*a+enamel_b*b;
+		float total=a+b;
+		if(fighter_c[0].w>0.){
+			float c=paint_bounce(wp,fighter_c[0],ray);
+			float d=paint_bounce(wp,fighter_d[0],ray);
+			ink+=enamel_c*c+enamel_d*d;
+			total+=c+d;
+		}
+		nearby=vec4(ink/max(1.,total),min(1.,total));
 	}
 }
 
@@ -208,6 +231,11 @@ void fragment(){
 	float rough=3.62-1.11*paint-1.97*bare-.41*glass+1.26*cast
 			+.27*powder+1.06*matte-1.04*pearl-.62*anodized;
 	rough=clamp(rough-.91*gloss+grain*1.28-finish.a*.94+.73*recess-1.09*lip,.65,5.);
+	// Widen the reflection cone where a single pixel covers a large arc
+	// of a bevel or dent. Retain sharp softboxes on broad polished faces.
+	vec3 dx=dFdx(n), dy=dFdy(n);
+	float spread=min(1.,5.*(dot(dx,dx)+dot(dy,dy)));
+	rough=min(5.,rough+spread*1.35);
 	vec3 spec=environment(r,rough);
 	float ar=room_key.w;
 	// Follow the same light ray from each visible fragment to the measured
@@ -299,7 +327,7 @@ void fragment(){
 		// Curved clearcoat gets a broad softbox and a tighter hotspot
 		// from the warm bank. Suppress the brightest glints on rough metal.
 		float hot=lobe*lobe;
-		float gleam=hot*hot*hot*hot;
+		float gleam=mix(hot*hot*hot*hot,hot*.22,spread);
 		c+=(.13*hot+.92*gleam)*direct*visibility*(1.-.78*matte);
 		c*=cavity*(.61+.39*visibility)*(1.-.925*recess);
 		c+=lip*(spec*.19+vec3(.12,.16,.22));

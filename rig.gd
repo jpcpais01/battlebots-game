@@ -1211,6 +1211,13 @@ static func solve(kit, p, time):
 		),
 		Vector3(0, Spec.neck[body], [.064, .037, .086, .013, 0., .062, .051][body])
 	)
+	if drive:
+		# Rotate around the center of the helmet bearing. The sweep and
+		# rendered head always use the same local pivot.
+		var bearing = Vector3(0., .047, .046)
+		var at = head * bearing
+		head.basis = Basis.from_euler(drive.look.value + drive.shock) * head.basis
+		head.origin = at - head.basis * bearing
 	if action == "Head ram":
 		head.basis = Basis(X, .37 * thrust - .14 * inside) * head.basis
 		head.origin.z += .074 * thrust
@@ -1643,6 +1650,39 @@ static func solve(kit, p, time):
 	return frame
 
 
+# On a checked kick, the solved ankle may be well off the motor's
+# requested path. Gather from the last real contact instead of jumping to
+# the unopposed animation when a guard clears the boot.
+static func gather(a, pose, dt: float):
+	var time = reset_time(a) - a.clock
+	if time < .012:
+		return
+	var j = int(a.side > 0)
+	var k = 4 + 8 * j
+	var hip: Vector3 = pose[k]
+	var goal: Vector3 = pose[k + 2]
+	var old: Vector3 = a.pose[k + 2]
+	var length = .595 * Spec.leg_scale[a.kit[5]]
+	var rate = 10.4 * length / .595
+	var step = (goal - old).limit_length(rate * dt)
+	var foot = goal.lerp(old + step, smoothstep(.012, .094, time))
+	var ray = foot - hip
+	foot = hip + ray.limit_length(length * 1.994)
+	var axis = (foot - hip).normalized()
+	var prev = (old - a.pose[k]).normalized()
+	var carry = Quaternion(prev, axis) * (a.pose[k + 1] - a.pose[k])
+	var pole = carry.slide(axis).normalized()
+	var aim = (pose[k + 1] - hip).slide(axis).normalized()
+	var turn = pole.signed_angle_to(aim, axis)
+	var cap = lerpf(PI, 13. * dt, smoothstep(.01, .09, time))
+	pole = pole.rotated(axis, clampf(turn, -cap, cap))
+	pose[k + 1] = joint(hip, foot, pole, length)
+	pose[k + 2] = foot
+	if a.motor.has("pos") and time > .09:
+		a.motor.pos += foot - goal
+		a.motor.velocity = a.motor.velocity.limit_length(rate)
+
+
 # A stagger or combination blends poses in body space, but support
 # stays in world space. Keep the sockets on the turning chassis and
 # re-seat the hips before solving the hinges around the blended paths.
@@ -1796,64 +1836,71 @@ static func mix_pose(pose, other, fraction, anchored = false, free_leg = -1):
 
 # Compound hit volumes are centered on the same solved joints as the meshes.
 # Each slot is stable across frames, even after a piece is detached.
+# Radii, zone and side labels only change when an assembly comes off.
+# Keep the layout on the fighter. Each sweep gets a fresh set of centers,
+# including retries after contact. Never edit a previous tick's geometry.
+static func layout(a, mask):
+	var radii = PackedFloat32Array([
+		[.19, .175, .217, .18, 0., .192, .181][a.kit[0]],
+		[.276, .24, .307, .223, 0., .286, .258][a.kit[1]], .192])
+	var zones = PackedInt32Array([0,1,2])
+	var sides = PackedInt32Array([-1,-1,-1])
+	for j in 2:
+		var arm = Integrity.attached(a.broken, 3, j)
+		var fist = Integrity.attached(a.broken, 4, j)
+		var leg = Integrity.attached(a.broken, 5, j)
+		var r = Spec.leg_size[a.kit[5]]
+		radii.append_array(PackedFloat32Array([
+			[.17, .149, .198, .145, 0., .179, .156][a.kit[1]],
+			[.153, .14, .181, .143, 0., .164, .148][a.kit[3]] if arm else 0.,
+			.095 if arm else 0., .116 if arm else 0.,
+			Spec.glove_size[a.kit[4]] if fist else .052 if arm else 0.,
+			r if leg else 0., r + .034 if leg else 0., r if leg else 0., .136 if leg else 0.]))
+		zones.append_array(PackedInt32Array([1,3,3,3,4 if fist else 3,5,5,5,5]))
+		sides.append_array(PackedInt32Array([-1,j,j,j,j,j,j,j,j]))
+	for k in radii.size():
+		radii[k] *= a.height
+	return [mask, radii, zones, sides, a.height, a.kit.duplicate()]
+
+
 static func shapes(a):
 	var pose = a.pose
 	var root = Transform3D(Basis(Y, a.yaw).scaled(Vector3.ONE * a.height), a.pos + Y * a.air)
 	var hips = root * pose.hip
 	var chest = hips * pose.chest
 	var skull = chest * pose.head
-	var radii = PackedFloat32Array()
+	var mask = a.broken[3] * 9 + a.broken[4] * 3 + a.broken[5]
+	var data = a.get("geometry")
+	if !data or data[0] != mask or data[4] != a.height or data[5] != a.kit:
+		data = layout(a, mask)
+		a.geometry = data
 	var points = PackedVector3Array()
-	var zones = PackedInt32Array()
-	var limbs = PackedInt32Array()
-	var volumes = [points, radii, zones, limbs]
-	add(volumes, skull * Vector3(0, .047, .046), [.19, .175, .217, .18, 0., .192, .181][a.kit[0]], 0)
-	add(volumes, chest * Vector3(0, .375, .047), [.276, .24, .307, .223, 0., .286, .258][a.kit[1]], 1)
-	add(volumes, hips * Vector3(0, .205, .05), .192, 2)
+	points.resize(21)
+	points[0] = skull * Vector3(0, .047, .046)
+	points[1] = chest * Vector3(0, .375, .047)
+	points[2] = hips * Vector3(0, .205, .05)
 	for j in 2:
 		var k = j * 8
+		var idx = 3 + j * 9
 		var s = j * 2 - 1
-		var arm = Integrity.attached(a.broken, 3, j)
-		var fist = Integrity.attached(a.broken, 4, j)
-		var leg = Integrity.attached(a.broken, 5, j)
-		var r = Spec.leg_size[a.kit[5]]
-		var wrist = Basis.from_euler(pose[k + 3])
-		var piston = pose.ram if pose.side == s else 0.
-		add(
-			volumes,
-			chest * Vector3(Spec.span[a.kit[1]] * .53 * s, .367, .043),
-			[.17, .149, .198, .145, 0., .179, .156][a.kit[1]],
-			1
-		)
-		add(volumes, root * pose[k], [.153, .14, .181, .143, 0., .164, .148][a.kit[3]] if arm else 0., 3, j)
-		add(volumes, root * pose[k + 1], .095 if arm else 0., 3, j)
-		add(volumes, root * pose[k + 1].lerp(pose[k + 2], .53), .116 if arm else 0., 3, j)
-		if fist:
-			add(volumes, root * (pose[k + 2] + wrist * Z * (.063 + piston)), Spec.glove_size[a.kit[4]], 4, j)
-		else:
-			# The small exposed wrist bearing is also the contact a bot
-			# posts on to stand up. No knuckle offset or piston reach.
-			add(volumes, root * pose[k + 2], .052 if arm else 0., 3, j)
-		add(volumes, root * pose[k + 4].lerp(pose[k + 5], .53), r if leg else 0., 5, j)
-		add(volumes, root * (pose[k + 5] + Z * .062), r + .034 if leg else 0., 5, j)
-		add(volumes, root * pose[k + 5].lerp(pose[k + 6], .52), r if leg else 0., 5, j)
-		var boot = Basis.from_euler(pose[k + 7])
+		points[idx] = chest * Vector3(Spec.span[a.kit[1]] * .53 * s, .367, .043)
+		points[idx+1] = root * pose[k]
+		points[idx+2] = root * pose[k+1]
+		points[idx+3] = root * pose[k+1].lerp(pose[k+2], .53)
+		var hand = pose[k+2]
+		if data[2][idx+4] == 4:
+			var piston = pose.ram if pose.side == s else 0.
+			hand += Basis.from_euler(pose[k+3]).z * (.063 + piston)
+		points[idx+4] = root * hand
+		points[idx+5] = root * pose[k+4].lerp(pose[k+5], .53)
+		points[idx+6] = root * (pose[k+5] + Z * .062)
+		points[idx+7] = root * pose[k+5].lerp(pose[k+6], .52)
+		var boot = Basis.from_euler(pose[k+7])
 		var contact = boot.z * .14
 		if a.kit[5] == 3 and boot.z.y > .59:
-			# Roll onto the Vector heel cup as the toes point up. Derive
-			# it from orientation so a stagger cannot snap it back to toe.
 			contact -= boot.z * (.207 * smoothstep(.59, .92, boot.z.y))
-		add(volumes, root * (pose[k + 6] + contact), .136 if leg else 0., 5, j)
-	for k in radii.size():
-		radii[k] *= a.height
-	return volumes
-
-
-static func add(vol, pos, r, zone, side = -1):
-	vol[0].append(pos)
-	vol[1].append(r)
-	vol[2].append(zone)
-	vol[3].append(side)
+		points[idx+8] = root * (pose[k+6] + contact)
+	return [points, data[1], data[2], data[3]]
 
 
 # Exact first time of intersection of two linearly swept spheres. Work in

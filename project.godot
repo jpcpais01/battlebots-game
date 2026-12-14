@@ -71,3 +71,19 @@ fighter_b={
 "type": "mat4",
 "value": Projection(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 }
+enamel_c={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+fighter_c={
+"type": "mat4",
+"value": Projection(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+}
+enamel_d={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+fighter_d={
+"type": "mat4",
+"value": Projection(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+}

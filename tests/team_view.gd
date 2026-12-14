@@ -101,6 +101,10 @@ func test():
 	await tap("sky_ar")
 	await check_room(false)
 	print("PASS team controls, coaching, replay, decision, rematch, tracked modes and fallback")
+	game.go("home")
+	game.queue_free()
+	await process_frame
+	await create_timer(.25).timeout
 	quit()
 
 

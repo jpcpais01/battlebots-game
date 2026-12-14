@@ -37,6 +37,9 @@ var counted_hit = []
 var review_on_rise := false
 var history = []
 var slow = -1.
+# One pair of damage totals per second of regulation. Unlike the
+# rolling replay buffer this survives counts, skips and the final bell.
+var damage_chart := PackedVector2Array()
 var replay_width = 0.
 var replay_side := -1.
 var replay_lift := 0.
@@ -152,6 +155,7 @@ func react(event):
 		banner = 1.1
 		cheer = 1.3
 		if sim.result >= 0:
+			director.focus(event[1])
 			counted_hit = director.falls[event[1]]
 			replay_delay = -1.
 		return
@@ -200,6 +204,14 @@ func react(event):
 			Spec.fx[Spec.FX_OWNER[event[7]]], sim.clock, event[7]
 		)
 	var damage = event[4]
+	var second := clampi(int(sim.seconds), 0, 89)
+	if damage_chart.size() <= second:
+		damage_chart.resize(second + 1)
+	var bar := damage_chart[second]
+	bar[event[1] % 2] += damage
+	damage_chart[second] = bar
+	if director and event[5]:
+		director.dropped_by[i] = event[1]
 	var light = Color(Spec.fx[Spec.FX_OWNER[event[7]]]) if event[7] >= 0 else Color("ff9f4e")
 	if finale:
 		light = Color(Bout.Finisher.COLORS[sim.finished_by])
@@ -256,6 +268,8 @@ func react(event):
 		var pilot = sim.fighters[event[1]]
 		highlight_hit = highlight_hit or event[9] == "Comet" or pilot.sky.fly
 	if sim.result != -1 or (highlight_hit and replay_cooldown <= 0 and replay_delay < 0):
+		if director:
+			director.focus_mask = (1 << event[1]) | (1 << i)
 		replay_delay = maxf(replay_delay, a.fall_span + a.fall.settle_time if event[5] else .35)
 
 
@@ -338,6 +352,14 @@ func frame_fighters(dt: float, cut_now: bool):
 		low += .055
 	var lift = clampf((high - low) * .5, minf(0., -low), maxf(0., high))
 	var retreat = maxf(0., (high + low) * .5 / slope)
+	# On a launch the apex can arrive sooner than the dolly can move.
+	# Reserve space during the wind-up according to the incoming vertical
+	# impulse, then let the actual posed bounds take over on contact.
+	if sim.finishing and sim.finishing.final_blow() and slow < 0.:
+		var driver = sim.fighters[sim.finishing.owner]
+		var vertical = maxf(0., Bout.Finisher.EXIT[sim.finishing.index].z)
+		var rise = vertical * vertical / 19.62
+		retreat += rise * smoothstep(0., driver.entry, driver.clock)
 	# Release spare room slowly between strikes. Start a new shot already
 	# framed, including when replay is skipped.
 	var last = framing
@@ -349,7 +371,7 @@ func frame_fighters(dt: float, cut_now: bool):
 	framing.x = lerpf(framing.x, lift, 1. if cut_now else 1. - exp(-dt * follow))
 	# A fast rising knee can outrun the eased pan. Use free space at
 	# the other edge of the shot before the lens has finished pulling back.
-	var slack = slope * framing.y + .054
+	var slack = slope * framing.y + (.054 if suit else .028)
 	var center = (high - low) * .5
 	framing.x = clampf(framing.x, minf(center, high - slack), maxf(center, slack - low))
 	if !cut_now:
@@ -423,7 +445,7 @@ func can_cut() -> bool:
 	# Keep the release, contact and first beat of recoil in the same shot.
 	for i in bots.size():
 		var a = sim.fighters[i]
-		if a.effect >= 0 or poses[i].effect >= 0 or a.state in ["Throw", "Down", "Clinch"]:
+		if a.effect >= 0 or poses[i].get("effect", -1) >= 0 or a.state in ["Throw", "Down", "Clinch"]:
 			return false
 		if Bout.MOVES.has(a.state) and a.clock <= a.entry + a.exit + .095:
 			return false
@@ -478,6 +500,12 @@ func camera(dt):
 		# Establish the base distance before accounting for the posed kit.
 		radius *= maxf(1., maxf(bots[0].scale.y, bots[1].scale.y) * .995)
 		radius += .19 if slow < 0 else .13
+		if !suit:
+			# Leave travel for a recoiling head or a thrown boot. Damp rapid
+			# closures so the camera never chases the body into contact.
+			var reset = boom <= 0. or dt <= 0. or (4 if slow >= 0. else style) != previous_shot
+			boom = lerpf(boom, radius, 1. if reset else 1. - exp(-dt * (10. if radius > boom else 4.7)))
+			radius = maxf(radius, boom)
 	if delay > 0. and !tracked_camera:
 		# Open above the rail, then settle into the live two-shot.
 		var wide = smoothstep(.1, WALKOUT, delay)

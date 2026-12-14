@@ -35,6 +35,9 @@ class Drive:
 			value = actual
 
 
+var look := Drive.new()
+var shock := Vector3.ZERO
+var angular := Vector3.ZERO
 var center := Drive.new()
 var belt := Drive.new()
 var spine := Drive.new()
@@ -45,7 +48,33 @@ var dt := 0.
 var response := 1.
 
 
+# Track the rival independently of the chest, including before the feet
+# turn on a target change. A hit can momentarily overpower the neck drive.
+func track(ray: Vector3, dt_seconds: float, gain: float):
+	var yaw = clampf(atan2(ray.x, ray.z), -.74, .74)
+	var pitch = clampf(-atan2(ray.y, maxf(.2, ray.slide(Vector3.UP).length())), -.63, .49)
+	look.advance(Vector3(pitch, yaw, 0.) * gain, dt_seconds, 15., 4.9, 56.)
+	if angular == Vector3.ZERO and shock == Vector3.ZERO:
+		return
+	# Closed form of a damped torsion spring. Fast initial deflection,
+	# one small overshoot and a quiet return to the tracking position.
+	var decay = exp(-12. * dt_seconds)
+	var c = decay * cos(17. * dt_seconds)
+	var s = decay * sin(17. * dt_seconds) / 17.
+	var offset = shock
+	shock = ((c + 12. * s) * offset + s * angular).limit_length(.34)
+	angular = (c - 12. * s) * angular - 433. * s * offset
+	if angular.length_squared() + 433. * shock.length_squared() < .00001:
+		shock = Vector3.ZERO
+		angular = Vector3.ZERO
+
+
 func reset():
+	look.value = Vector3.ZERO
+	look.velocity = Vector3.ZERO
+	look.last = Vector3.ZERO
+	shock = Vector3.ZERO
+	angular = Vector3.ZERO
 	center.primed = false
 	belt.primed = false
 	spine.primed = false

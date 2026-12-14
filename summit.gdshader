@@ -17,5 +17,17 @@ void fragment(){
 	vec3 sky = textureLod(horizon,uv,0.).rgb;
 	sky = mix(sky,vec3(.11,.34,.57),smoothstep(.59,.87,v));
 	sky = mix(sky,vec3(.68,.77,.84),smoothstep(.44,1.08,-v));
+	// Keep the high snow fields cool in shade and light the west ridge
+	// with the same low sun as the platform. Preserve distant haze.
+	float west = max(0.,dot(d,normalize(vec3(-.94,.39,-.35))));
+	float ridge = 1.-smoothstep(.06,.41,abs(v));
+	vec3 depth = (sky-vec3(.69,.73,.77))*1.41+vec3(.58,.68,.78);
+	sky = mix(sky,depth, ridge*.78);
+	float corona = west*west;
+	corona *= corona;
+	corona *= corona;
+	float halo = corona*corona;
+	sky += vec3(.34,.20,.068)*(corona*.48 + halo*halo);
+	sky += vec3(1.,.88,.59)*smoothstep(.99962,.99985,west);
 	ALBEDO = sky;
 }

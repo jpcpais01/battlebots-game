@@ -72,6 +72,8 @@ var ar_tracking = false
 var view_origin = "home"
 
 const SAVE = "user://career.cfg"
+const BACKUP = "user://career.previous"
+var valid_save := false
 
 
 func _ready():
@@ -87,10 +89,13 @@ func _ready():
 	)
 	voice.learned.connect(func(): audio.play("call", -12))
 	var cfg = ConfigFile.new()
-	if cfg.load(SAVE) == OK:
+	valid_save = read_profile(cfg, SAVE)
+	if valid_save or read_profile(cfg, BACKUP):
 		for key in cfg.get_section_keys("pilot"):
 			if key in fields:
-				set(key, cfg.get_value("pilot", key))
+				var value = cfg.get_value("pilot", key)
+				if valid_field(key, value):
+					set(key, value)
 		# Older saves stored the entire preset as a single resolution scale.
 		scale_3d = .77 if scale_3d == .77 else 1.
 		var native = scale_3d == 1.
@@ -150,12 +155,66 @@ const fields = [
 ]
 
 
+func valid_field(key, value):
+	var initial = get(key)
+	if typeof(initial) != typeof(value):
+		return false
+	match key:
+		"parts", "owned", "runs", "cups":
+			if value.size() != initial.size():
+				return false
+			for i in value.size():
+				if typeof(value[i]) != TYPE_INT or value[i] < 0:
+					return false
+				if key == "parts" and value[i] not in (Spec.GLOVES if i == 4 else Spec.FACTORIES):
+					return false
+				if key == "runs" and value[i] > 2:
+					return false
+		"bot_name":
+			return value >= 0 and value < Spec.names.size()
+		"cup":
+			return value >= 0 and value < Spec.cups.size()
+		"paint":
+			return value >= 0 and value < Spec.paints.size()
+		"coins", "wins", "fights":
+			return value >= 0
+	return true
+
+
+func read_profile(cfg, path):
+	cfg.clear()
+	if cfg.load(path) != OK or !cfg.has_section("pilot"):
+		return false
+	# Legacy partial profiles are valid. A malformed kit, however, cannot
+	# safely index the assembly tables. Prefer the previous complete save.
+	return !cfg.has_section_key("pilot", "parts") or valid_field("parts", cfg.get_value("pilot", "parts"))
+
+
 func save():
 	var cfg = ConfigFile.new()
 	for key in fields:
 		cfg.set_value("pilot", key, get(key))
 	skins.store(cfg)
-	return cfg.save(SAVE)
+	# Keep the current generation readable until the entire replacement
+	# has been written. Never rotate a corrupt profile over a good backup.
+	var pending = SAVE + ".new"
+	var error = cfg.save(pending)
+	if error != OK:
+		return error
+	if FileAccess.get_file_as_string(pending) != cfg.encode_to_text():
+		return ERR_FILE_CANT_WRITE
+	var dir = DirAccess.open("user://")
+	if valid_save and FileAccess.file_exists(SAVE):
+		error = dir.copy(SAVE, BACKUP + ".new")
+		if error != OK:
+			return error
+		error = dir.rename(BACKUP + ".new", BACKUP)
+		if error != OK:
+			return error
+	error = dir.rename(pending, SAVE)
+	if error == OK:
+		valid_save = true
+	return error
 
 
 func graphics_preset():
@@ -272,6 +331,8 @@ func go(next):
 	RenderingServer.global_shader_parameter_set(&"summit_light", summit)
 	arena.visible = page in ["fight", "result"] and !summit
 	lighting.visible = garage.visible or arena.visible or page == "skins" or summit
+	if !lighting.visible:
+		lighting.trim_slots(0)
 	if !arena.visible:
 		Chassis.Forge.alloy.set_shader_parameter("flash", Vector4.ZERO)
 	globe.visible = page == "world"

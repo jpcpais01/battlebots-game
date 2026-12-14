@@ -249,19 +249,6 @@ func space(sim, dt):
 			var b = sim.fighters[j]
 			var key = 4*i + j
 			var tied = (i == sim.grip and j == sim.held_index) or (j == sim.grip and i == sim.held_index)
-			if a.state == "Down" or b.state == "Down":
-				# Never displace a resting wreck to make room for a walker.
-				spacing[key] = 1.18
-				if a.state == b.state:
-					continue
-				var prone = a if a.state == "Down" else b
-				var walker = b if a.state == "Down" else a
-				var edge = walker.pos - prone.pos
-				if edge.length_squared() < 1.30:
-					var n = edge.normalized()
-					walker.vel -= n * minf(0., walker.vel.dot(n))
-					walker.pos += n * minf(dt * 3., 1.15 - edge.length())
-				continue
 			sim.clearance = spacing[key]
 			sim.constrain_pair(a, b, dt, tied)
 			spacing[key] = sim.clearance

@@ -31,6 +31,15 @@ void fragment(){
 	float spec = max(0.,dot(normalize(eye+sun),vec3(0.,1.,0.)));
 	c += vec3(.54,.39,.22)*pow(spec,14.)*(.44+g.r*.48);
 	c += vec3(.27,.29,.30)*pow(max(0.,1.-eye.y),3.);
+	// Flush graphite landing plates with countersunk locks. Reuse the
+	// joint coordinates to avoid another surface texture or mesh pass.
+	float slot = max(abs(seam.x-.564)-.081,abs(seam.y-.686)-.012);
+	float recess = 1.-smoothstep(-aa,aa,slot);
+	c *= 1.-recess*.65;
+	c += vec3(.16,.19,.21)*line(edge-.025,.004,aa)*(.32+.68*panel);
+	float inlay = line(r-2.95,.148,aa)+line(oct-7.31,.261,aa);
+	c *= 1.-.49*inlay;
+	c += vec3(.111,.145,.16)*line(r-2.78,.008,aa);
 	float lane = line(oct-7.91,.191,aa)+line(oct-6.93,.035,aa);
 	c = mix(c,vec3(.084,.139,.184),lane);
 	float ticks = abs(fract(a*(144./TAU)+.5)-.5);
@@ -45,6 +54,13 @@ void fragment(){
 	float band = line(oct-7.29,.064,aa)+line(oct-7.13,.011,aa);
 	c = mix(c,vec3(1.,.51,.163),band*(.79+.18*g.r));
 	c += vec3(.37,.86,1.)*line(oct-7.93,.023,aa)*(.49+.35*sin(beat*3.+a*8.));
+	// Four radial approach guides, inset amber markers at either end.
+	vec2 q = vec2(min(abs(p.x),abs(p.y)),max(abs(p.x),abs(p.y)));
+	float approach = smoothstep(3.12,3.2,q.y)*(1.-smoothstep(6.6,6.7,q.y));
+	float mark = line(q.x-.273,.022,aa)*approach;
+	c = mix(c,vec3(.87,.91,.94),mark*.63);
+	float chevron = line(abs(q.y-4.91)+q.x*.54-1.42,.066,aa);
+	c = mix(c,vec3(1.,.53,.174),chevron*(1.-smoothstep(.19,.21,q.x)));
 	vec3 delta=wp-flash.xyz;
 	c+=flash_color*flash.w/(.35+dot(delta,delta));
 	ALBEDO = c;

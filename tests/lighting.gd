@@ -60,6 +60,27 @@ func check_pixels():
 				reflected += 1
 	print("Reflected samples ", reflected)
 	assert(reflected > 20)
+	# Move the same two lit bodies to each pair of team slots. Put the
+	# other pair beyond the view and outside the shadow/reflection cones.
+	var reserves = []
+	for side in [-1, 1]:
+		var spare = Chassis.new()
+		root.add_child(spare)
+		spare.build([0, 0, 0, 0, 0, 0], 0)
+		spare.position = Vector3(12. * side, 0., 0.)
+		reserves.append(spare)
+	for order in [reserves + bots, [bots[1], bots[0], reserves[0], reserves[1]]]:
+		deck.redraw(cam, order)
+		var team = await read_frame()
+		for y in range(0, lit.get_height(), 5):
+			for x in range(0, lit.get_width(), 5):
+				var delta = shaded.get_pixel(x, y) - team.get_pixel(x, y)
+				assert(absf(delta.r) + absf(delta.g) + absf(delta.b) < .02)
+	for spare in reserves:
+		spare.free()
+	var duel = await capture(false)
+	assert(duel.get_data() == shaded.get_data())
+	print("PASS all four shadow and reflection slots, team to duel reset")
 	deck.visible = true
 	return true
 
@@ -235,6 +256,14 @@ func check_casters():
 	assert(light.used == total)
 	debris.free()
 	part.visible = true
+	var bot = bots[0]
+	var before = bot.shadow_parts().size()
+	bot.apply_skin(3)
+	deck.redraw(cam, bots)
+	assert(bot.crest and bot.shadow_parts().size() == before + 1 and light.used == total + 1)
+	bot.apply_skin(0)
+	deck.redraw(cam, bots)
+	assert(light.used == total)
 	print("PASS shared caster geometry, damage rewind, detached armor and camera independence")
 
 

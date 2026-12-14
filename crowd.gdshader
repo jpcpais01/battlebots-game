@@ -53,7 +53,12 @@ void vertex(){
 	// Travelling light catches raised hands and shoulders across a section.
 	tint+=lamp*head*follow*(.086+.19*reaction);
 	tint+=wave*mix(vec3(.045,.31,.53),vec3(.59,.15,.04),warm)*(.33+.56*head);
-	flash=COLOR.a*smoothstep(.9,1.,sin(clock*2.7+phase*37.))*(.98+.86*response+.56*far_seat);
+	// Phones rise section by section on the sound of the count.
+	// Use the replay clock, keeping each seat stable through a rewind.
+	float screen=smoothstep(.41,.98,sin(clock*1.17+phase*37.));
+	float capture=smoothstep(.74,1.,sin(clock*3.1+phase*17.-row*.43));
+	flash=COLOR.a*(screen*.76+capture*(.47+wave+response))* (1.+far_seat*.67);
+	tint+=flash*vec3(.038,.107,.185)*head;
 }
 void fragment(){
 	vec4 fan=texture(figures,UV);
@@ -61,6 +66,6 @@ void fragment(){
 	ALPHA_SCISSOR_THRESHOLD=.43;
 	vec2 phone=fract(UV*8.)-vec2(.476,.648);
 	float d=dot(phone,phone);
-	float point=max(0.,1.-d*332.)+.183/(1.+143.*d);
+	float point=max(0.,1.-d*212.)+.28/(1.+104.*d);
 	ALBEDO=vec3(.009,.017,.031)+fan.rgb*tint+vec3(.59,.83,1.)*point*flash;
 }

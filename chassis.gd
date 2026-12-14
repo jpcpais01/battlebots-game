@@ -65,12 +65,24 @@ func build(spec, ink, detailed := true):
 	return self
 
 
+# Hierarchy searches allocate a new array and walk every attachment.
+# Only a new skin or a torn plate changes a combat rig's mesh list.
+var caster_parts := []
+
+
+func shadow_parts():
+	if caster_parts.is_empty():
+		caster_parts = find_children("*", "MeshInstance3D", true, false)
+	return caster_parts
+
+
 # One material per wrapped bot, shared by every armored assembly. On
 # mobile GLES this avoids allocating an instance-uniform slot for every
 # moving panel, including unwrapped opponents and detached parts.
 func apply_skin(id: int):
 	if id == skin_id:
 		return
+	caster_parts.clear()
 	if crest:
 		crest.free()
 		crest = null

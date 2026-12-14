@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["1.0.0", "At ringside", "Watch a kick fold back off a block, a helmet turn with a hit and a fallen bot make room on the mat. In Team Fight the replay camera follows the two bots behind a decisive hit. See when each corner dealt damage on the new results chart. Look for changes to armor reflections, the crowd, the cove and the Skybreak deck."],
 	["0.30.0", "Team fight", "Choose 2v2 under Play. Shuffle your teammate and rivals, then fight together in the arena or AR. Both blue bots hear your calls. Keep an eye on each count while the action continues. Eliminate both rivals or win on combined points. Skybreak now has its own AR launch for aerial duels."],
 	["0.29.0", "Ringside voices", "Nathaniel calls the action, Jamal breaks down the exchanges and Jax weighs in with the numbers. All thirteen specials have dedicated calls. Listen for Pip’s new count. The booth leaves more room for the hits and the crowd."],
 	["0.28.0", "Sable and Relay", "Meet two new manufacturers in Garage → Factory Sets. Sable Mantis twists guards open with Crosscut and sweeps planted legs with Reap Kick. Relay Current recovers energy with Lift Hook and drops an Axe Heel onto the body. Mix their twelve parts with your collection. Look for factory marks on the armor and part cards. During counts, watch bots shift their weight and struggle to their feet."],

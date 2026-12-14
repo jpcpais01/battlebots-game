@@ -140,6 +140,15 @@ void fragment(){
 			sea*=vec3(1.)-shelf*vec3(.58,.37,.22);
 			sea*=.94+.14*stone.r+resolved*(.25*height+.21*slope.y);
 			sea+=resolved*shore*ridge*vec3(-.084,.089,.057);
+			// Shallow-water caustics move with both ripple trains. Fade
+			// at the reef and where the camera can no longer resolve them.
+			if(!economy){
+				float ray_a=abs(height+.34*slope.x-.071);
+				float ray_b=abs(bubbles+.46*slope.y-.43);
+				float streak=1.-smoothstep(.003,.051,min(ray_a,ray_b));
+				float trans=resolved*(1.-reef)*smoothstep(.7,2.4,edge);
+				sea+=vec3(.15,.16,.098)*trans*(streak-.32)*(1.-.64*shelf);
+			}
 			sea+=vec3(.225,.247,.177)*fine.b*shore*(.46+.76*height);
 			vec3 bounce;
 			// The same azimuth strip drives both the mountain reflections and
