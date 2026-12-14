@@ -206,8 +206,8 @@ func loose_shadows(debris, eco, projected):
 			band(a, b, r * 1.35, .76 * low, .32)
 
 
-func redraw(cam, actors, showroom = false, eco = false, referee = null, room = null, carrier = null, debris = []):
-	slope = KEY
+func redraw(cam, actors, showroom = false, eco = false, referee = null, room = null, carrier = null, debris = [], summit = false):
+	slope = Vector3(.563, 0., 1.134) if summit else KEY
 	density = 1. if eco else .49
 	spread = .102 if eco else .046
 	floor_light = room

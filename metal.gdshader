@@ -17,6 +17,8 @@ varying vec3 lp;
 varying vec3 wn;
 
 global uniform bool economy;
+global uniform bool summit_light;
+const vec3 SUMMIT_KEY = vec3(-.349,.62,-.703);
 global uniform vec3 room_light;
 global uniform vec4 room_key;
 global uniform mat4 room_fill;
@@ -53,7 +55,7 @@ void vertex(){
 	VERTEX=crushed(lp);
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 	wn=MODEL_NORMAL_MATRIX*NORMAL;
-	vec3 source=KEY;
+	vec3 source=summit_light ? SUMMIT_KEY : KEY;
 	if(room_key.w>0.) source=room_key.xyz;
 	visibility=1.;
 	if(fighter_a[0].w>0.) visibility-=.91*shade(wp,fighter_a,source);
@@ -214,7 +216,7 @@ void fragment(){
 	if(ar>0. && room_beam.w>.001){
 		sunlit=ground_light(wp.xz+room_beam.xy*max(0.,wp.y));
 	}
-	vec3 source=mix(KEY,room_key.xyz,ar);
+	vec3 source=summit_light ? SUMMIT_KEY : mix(KEY,room_key.xyz,ar);
 	float key=max(0.,dot(n,source))*visibility*sunlit;
 	float soft=max(0.,dot(n,vec3(.75,.16,.64)));
 	vec3 c;
@@ -350,6 +352,12 @@ void fragment(){
 		if(deep_dent.w>0.) c=scuff(c,lp,deep_dent,deep_axis,deep_shear,spec,key,0.,brittle);
 		if(prior_dent.w>0.) c=scuff(c,lp,prior_dent,prior_axis,prior_shear,spec,key,0.,brittle);
 		c=scuff(c,lp,dent,axis_grade,shear,spec,key,residual_heat,brittle);
+	}
+	if(summit_light){
+		float horizon=smoothstep(-.24,.21,r.y);
+		vec3 daylight=mix(vec3(.21,.32,.41),vec3(.62,.85,1.),horizon);
+		float sheen=pow(max(0.,dot(r,SUMMIT_KEY)),28.);
+		c=c*vec3(1.04,1.02,.98)+daylight*(.045+.15*fresnel+.066*bare)+vec3(1.,.69,.32)*sheen*.66;
 	}
 	vec3 delta=flash.xyz-wp;
 	// Only the plates facing a nearby impact catch its strongest light.

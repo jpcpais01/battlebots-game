@@ -1,0 +1,170 @@
+extends "res://drive_fx.gd"
+# One additive batch for both suits and all live wakes. The clip stores
+# emitter strength and positions, so pausing or seeking needs no simulation.
+const Forge = preload("res://forge.gd")
+const Duel = preload("res://sky_duel.gd")
+var wings = []
+var pods = []
+var bolts = []
+var engines = []
+var frames = []
+var trails = []
+
+
+func fit(actors, focus, detailed):
+	for i in 2:
+		var bot = actors[i]
+		var accent = Duel.TINT[focus[i]]
+		var pack = Forge.new()
+		pack.box(Vector3(0,.27,-.294),Vector3(.58,.42,.196),"26313b",.053)
+		for j in 2:
+			var s = j*2-1
+			var pivot = Vector3(s*.23,.41,-.398)
+			pack.box(pivot,Vector3(.21,.32,.195),"a4b7c8",.047)
+			var wing = Forge.new()
+			# A double spar carries the outer vane back to its pivot.
+			wing.rod(Z*.12,-Z*.105,.131,"26313b",12)
+			wing.rod(-Z*.107,-Z*.127,.084,accent,12,true)
+			wing.plate([-.062*s,-.093, .074*s,.116, 1.064*s,.449, .652*s,.092, .19*s,-.129],-.018,.099,"26313b")
+			wing.plate([.038*s,.07, .194*s,.203, 1.208*s,.505,.629*s,.157,.22*s,.036],.049,.077,"d8e6e9")
+			wing.plate([.188*s,.063,.723*s,.219,.46*s,.02,.17*s,-.103],-.066,.053,"81919f")
+			for face in [-1,1]:
+				var offset = .129 if face > 0 else -.074
+				wing.rod(Vector3(.19*s,.149,offset),Vector3(.88*s,.369,offset),.021,accent,6,true)
+				wing.rod(Vector3(.17*s,.063,offset),Vector3(.38*s,.127,offset),.032,"26313b",6)
+			var fin = wing.finish(bot.chest)
+			fin.position = pivot
+			wings.append(fin)
+			var c = Vector3(.233*s,.094,-.416)
+			pack.rod(c-Y*.088,c+Y*.23,.13,"26313b",12,false,.097)
+			pack.rod(c-Y*.09,c-Y*.012,.141,"81919f",12,false,.122)
+			pack.rod(c-Y*.093,c,.101,"71faff",12,true)
+			if detailed:
+				for k in 3:
+					pack.rod(c+Y*(.022+k*.051),c+Y*(.045+k*.051),.129,"403c39",12)
+			var mount = Forge.new()
+			mount.box(Vector3.ZERO,Vector3(.249,.203,.47),"26313b",.032)
+			mount.box(Y*.062,Vector3(.258,.114,.392),"e1ece9",.025)
+			mount.box(Y*.123,Vector3(.064,.012,.331),accent,0.,Vector3.ZERO,1.,true)
+			for k in [-1,1]:
+				var bore = Z*.228 + Vector3(.059*k,-.012,0)
+				mount.rod(bore,bore+Z*.038,.057,"080c12",8)
+				mount.rod(bore,bore+Z*.042,.036,"ff9033",8,true)
+			var pod = mount.finish(bot.chest)
+			pod.position = Vector3(.43*s,.57,-.16)
+			pods.append(pod)
+			var heel = Forge.new()
+			heel.box(Vector3(.099*s,-.307,-.084),Vector3(.108,.32,.172),"26313b",.023,Vector3(.28,0,0))
+			for k in 3:
+				heel.box(Vector3(.156*s,-.21-.071*k,-.06-.021*k),Vector3(.017,.036,.145),"bc94ff",.006,Vector3(-.26,0,0),1.,true)
+			engines.append(heel.finish(bot.limbs[j][4]))
+		pack.finish(bot.chest)
+		var comet = Forge.new()
+		comet.rod(-Z*.21,Z*.12,.079,"26313b",10)
+		comet.rod(Z*.12,Z*.235,.078,"ffad53",10,true,.014)
+		for k in 4:
+			comet.trans = Transform3D(Basis(Z,k*PI*.5),Vector3.ZERO)
+			comet.box(Vector3(0,.078,-.084),Vector3(.03,.095,.244),"e1ece9",.008,Vector3(-.26,0,0))
+		var core = comet.finish(self)
+		core.visible = false
+		bolts.append(core)
+		var light = Hall.mist(self,Vector3.ZERO,"ff8839ee",1.56,1.56)
+		light.visible = false
+		trails.append(light)
+	frames = [Vector4.ZERO, Vector4.ZERO]
+
+
+func playback(first, second, weight):
+	frames = first.duplicate()
+	for i in 2:
+		frames[i] = first[i].lerp(second[i],weight)
+	for j in range(2,first.size()):
+		var bolt = first[j]
+		for k in range(2,second.size()):
+			if second[k][0] == bolt[0]:
+				var trace = bolt[2].duplicate()
+				trace.append(trace[-1].lerp(second[k][2][-1],weight))
+				frames[j] = [bolt[0],bolt[1],trace]
+
+
+func show_suits(actors, clock, camera, departing):
+	beam.clear_surfaces()
+	for i in 2:
+		bolts[i].visible = false
+		trails[i].visible = false
+	var active = !departing and (frames.size()>2 or frames[0] != Vector4.ZERO or frames[1] != Vector4.ZERO)
+	if active:
+		beam.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 2:
+		var bot = actors[i]
+		var f = frames[i] if active else Vector4.ZERO
+		for j in 2:
+			var k = i*2+j
+			var side = j*2-1
+			var fold = 1.-smoothstep(.24,.83,bot.hips.global_basis.y.normalized().y)
+			wings[k].rotation = Vector3(-.34,side*(.91-.25*f.w),side*(.62-.91*f.w-.23*f.x))
+			wings[k].scale = Vector3.ONE*(.67+.33*f.w-.51*fold)
+			pods[k].visible = bot.limbs[j][0].visible and bot.shields[1].visible
+			pods[k].rotation.x = lerpf(-.45,-.04,f.y)
+			engines[k].visible = bot.limbs[j][4].visible
+			if f.x > 0.:
+				var p = bot.chest.to_global(Vector3(side*.233,-.004,-.416))
+				var end = p - bot.chest.global_basis.y * f.x*(1.67+.13*sin(clock*71.+i))
+				end.y = maxf(.012,end.y)
+				var width = (end-p).cross(camera-p).normalized()
+				var hot = Color(.24,.91,1.,.86*f.x)
+				var cold = Color(.06,.53,1.,0.)
+				for edge in [-1,1]:
+					var prev = p
+					var span = width*.096*edge
+					for q in 6:
+						var u = (q+1)/6.
+						var plume = p.lerp(end,u) + width*.024*sin(51.*clock+q)*u
+						var flare = width*edge*(.098+.096*sin(PI*u)+.026*sin(71.*clock+q))
+						var c = hot.lerp(cold,u)
+						vertex(prev,hot.lerp(cold,u-.1667))
+						vertex(prev+span,cold)
+						vertex(plume+flare,cold)
+						vertex(prev,hot.lerp(cold,u-.1667))
+						vertex(plume+flare,cold)
+						vertex(plume,c)
+						prev = plume
+						span = flare
+				streak(p,p.lerp(end,.64),camera,.099,Color("adfaff"),f.x)
+			if f.y > 0. and pods[k].visible:
+				var p = pods[k].to_global(Z*.28)
+				streak(p,p+pods[k].global_basis.z*.38*f.y,camera,.174,Color("ff9422"),f.y)
+			if f.z > 0. and engines[k].visible:
+				var p = engines[k].to_global(Vector3(0,-.3,-.129))
+				var d = bot.global_basis.z - bot.global_basis.x * side*.18
+				for n in 3:
+					streak(p+Y*.086*n,p+Y*.086*n-d*f.z*(.8+.16*n),camera,.067,Color("ae87ff"),f.z)
+	if !active:
+		return
+	for k in range(2,frames.size()):
+		var trace = frames[k][2]
+		if trace.size() < 2:
+			continue
+		var owner = frames[k][1]
+		var p = trace[-1]
+		var axis = (p-trace[maxi(0,trace.size()-3)]).normalized()
+		if axis.length_squared() < .9:
+			continue
+		var dart = bolts[owner]
+		dart.visible = true
+		dart.position = p
+		dart.basis = Basis.looking_at(axis,Y,true)
+		var glow = trails[owner]
+		glow.visible = true
+		glow.position = p-axis*.21
+		streak(glow.position,p-axis*.94,camera,.17,Color("ff7425"),1.)
+		for n in range(1,trace.size()):
+			var power = n / float(trace.size())
+			var width = (trace[n]-trace[n-1]).cross(camera-trace[n]).normalized()
+			var w = .032+.094*(1.-power)
+			strip(trace[n-1],trace[n],width*w,Color(1.,.36,.1,.44*power))
+			strip(trace[n-1],trace[n],width*.021,Color(1.,.83,.43,power))
+			streak(trace[n],trace[n-1]+Y*.19*(1.-power),camera,.112,Color("ffb380"),.24*power)
+	# Even the exact first tick of a projectile can have a zero-length trace.
+	strip(Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,Color.TRANSPARENT)
+	beam.surface_end()

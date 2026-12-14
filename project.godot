@@ -23,6 +23,10 @@ textures/vram_compression/import_etc2_astc=true
 [audio]
 driver/enable_input=true
 [shader_globals]
+summit_light={
+"type": "bool",
+"value": false
+}
 room_key={
 "type": "vec4",
 "value": Vector4(-0.396, 0.867, 0.301, 0)

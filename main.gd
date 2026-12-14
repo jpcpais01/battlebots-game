@@ -46,6 +46,7 @@ var cups = [0, 0, 0, 0, 0]
 var cup = 0
 var round_no = 0
 var match_type = ""
+var boost = 0
 var foe = 1
 var bout
 var paused = false
@@ -97,6 +98,8 @@ func _ready():
 			smoothing = native
 		if !cfg.has_section_key("pilot", "ar_light") or typeof(ar_light) != TYPE_INT or !LightMode.values().has(ar_light):
 			ar_light = LightMode.FULL if native else LightMode.SOFT
+		if typeof(boost) != TYPE_INT or boost < 0 or boost > 2:
+			boost = 0
 		skins.restore(cfg)
 		if typeof(finisher) != TYPE_INT or finisher < 0 or finisher >= Finisher.NAMES.size():
 			finisher = 0
@@ -123,6 +126,7 @@ func _ready():
 
 const fields = [
 	"finisher",
+	"boost",
 	"beach",
 	"commentary",
 	"paint",
@@ -262,8 +266,10 @@ func go(next):
 	paused = false
 	var holiday = page == "home" and beach
 	garage.visible = !holiday and page in ["home", "garage", "shop", "settings", "graphics", "voice"]
-	arena.visible = page in ["fight", "result"]
-	lighting.visible = garage.visible or arena.visible or page == "skins"
+	var summit = page in ["fight","result"] and match_type == "sky"
+	RenderingServer.global_shader_parameter_set(&"summit_light", summit)
+	arena.visible = page in ["fight", "result"] and !summit
+	lighting.visible = garage.visible or arena.visible or page == "skins" or summit
 	if !arena.visible:
 		Chassis.Forge.alloy.set_shader_parameter("flash", Vector4.ZERO)
 	globe.visible = page == "world"
@@ -338,7 +344,7 @@ func start(kind, in_room = false):
 		["28b2e8", "e56d21", "df2950", "1dbd92", "714eef"][cup] if kind == "cup" else "41729d"
 	)
 	rng_seed = randi()
-	bout = Broadcast.new(cam, audio, arena, [parts, opponent], [paint, ink], rng_seed, full_detail)
+	bout = Broadcast.new(cam, audio, arena, [parts, opponent], [paint, ink], rng_seed, full_detail, boost if kind == "sky" else -1)
 	bout.sim.finishers[0] = finisher
 	bout.bots[0].apply_skin(skins.equipped)
 	add_child(bout)
@@ -448,7 +454,7 @@ func back():
 		hud.close_notes()
 		return
 	if choosing:
-		choosing = ""
+		choosing = "quick" if choosing == "sky" else ""
 		return
 	if ar and ar.matching:
 		ar.illumination.override_light = ar.previous_light
@@ -615,8 +621,19 @@ func action(id):
 		"fight", "again", "cup":
 			fade = .32
 			choosing = "quick" if id == "fight" else match_type if id == "again" else "cup"
+		"sky":
+			if choosing == "quick":
+				choosing = "sky"
+				fade = .22
+		"boost":
+			if choosing == "sky" and idx in [0,1,2]:
+				boost = idx
+		"deploy":
+			if choosing == "sky":
+				save()
+				start("sky")
 		"normal", "augmented":
-			if choosing:
+			if choosing in ["quick", "cup"]:
 				if choosing == "cup":
 					round_no = runs[cup]
 				start(choosing, id == "augmented")
@@ -818,7 +835,7 @@ func _process(dt):
 		lighting.redraw(cam, [hero], true, !full_detail)
 	elif ar and bout.visible:
 		lighting.redraw(cam, bout.bots, false, !full_detail, null, ar.illumination, bout.stretch, bout.wear.debris)
-	elif arena.visible and bout and !paused:
-		lighting.redraw(cam, bout.bots, false, !full_detail, bout.referee, null, bout.stretch, bout.wear.debris)
+	elif bout and !paused and (arena.visible or (bout.suit and page in ["fight","result"])):
+		lighting.redraw(cam, bout.bots, false, !full_detail, bout.referee, null, bout.stretch, bout.wear.debris, bout.suit != null)
 	if redraw:
 		hud.queue_redraw()

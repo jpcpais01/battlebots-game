@@ -71,16 +71,24 @@ var tracked_camera = false:
 			for item in wear.debris:
 				item.body.fence_radius = sim.fence_radius
 var fine: bool
+var suit
 
 
-func _init(camera, audio, stage, pair, inks, match_seed, detailed := true):
+func _init(camera, audio, stage, pair, inks, match_seed, detailed := true, upgrade := -1):
 	fine = detailed
 	referee = preload("res://referee.gd").new(fine)
 	cam = camera
 	sound = audio
 	foley = preload("res://ring_audio.gd").new(audio, cam)
 	venue = stage
-	sim = Bout.new(pair, match_seed)
+	sim = Bout.new(pair, match_seed, upgrade)
+	if sim.sky:
+		sound.clips["kestrel"] = load("res://kestrel.wav")
+		sound.clips["comet"] = load("res://comet.wav")
+		sound.clips["mirage"] = load("res://mirage.wav")
+		venue = preload("res://summit.gd").new(fine)
+		add_child(venue)
+		wear.fence_radius = sim.fence_radius
 	for i in 2:
 		var bot = Chassis.new().build(pair[i], inks[i], fine)
 		add_child(bot)
@@ -91,6 +99,10 @@ func _init(camera, audio, stage, pair, inks, match_seed, detailed := true):
 		fx.append(drive)
 		poses.append({})
 		loss.append([false, false, false, false, false, false])
+	if sim.sky:
+		suit = preload("res://sky_rig.gd").new()
+		add_child(suit)
+		suit.fit(bots, sim.sky.boost, fine)
 	set_light(Vector4.ZERO, Vector3.ZERO)
 	impacts.eco = !fine
 	add_child(impacts)
@@ -98,6 +110,21 @@ func _init(camera, audio, stage, pair, inks, match_seed, detailed := true):
 
 
 func react(event):
+	if event[0] == "sky":
+		var kind = event[2]
+		var point = event[3]
+		if kind < 3:
+			special = ["LIFTOFF", "COMET", "MIRAGE"][kind]
+			special_clock = .73
+			accent = Color(sim.sky.TINT[kind])
+		if kind == 3:
+			fx[event[1]].shock(point+Vector3.UP*.047, Vector3.UP, "8ae6ff", sim.clock, 6)
+			foley.emit(sound.variant("land"),point,-10.,.79,2)
+		elif kind == 4:
+			foley.emit("comet",point,-7.,1.03,2)
+		elif kind < 3:
+			foley.emit(["kestrel","motor1","mirage"][kind],point,-9.,[1.,1.28,1.01][kind],2)
+		return
 	if event[0] == "count":
 		var beat = event[2]
 		cheer = maxf(cheer, .17 + beat * .055)
@@ -132,6 +159,9 @@ func react(event):
 		fx[event[1]].shock(point, Vector3.UP if kind == 6 else -event[11],
 			Bout.Finisher.COLORS[sim.finished_by], sim.clock, kind)
 		cheer = 1.5
+	elif event[9] == "Comet":
+		fx[event[1]].shock(p, event[11], "ff8625", sim.clock, 0)
+		foley.emit("drive6",p,-13.,1.13,2)
 	elif event[7] >= 0:
 		var flat = event[7] == 6
 		fx[event[1]].shock(
@@ -182,6 +212,9 @@ func react(event):
 		replay_delay = -1.
 		return
 	var highlight_hit = event[5] or broken or (damage > 17. and zone < 3)
+	if suit and event[2] != "BLOCK" and damage > 8.:
+		var pilot = sim.fighters[event[1]]
+		highlight_hit = highlight_hit or event[9] == "Comet" or pilot.sky.fly
 	if sim.result != -1 or (highlight_hit and replay_cooldown <= 0 and replay_delay < 0):
 		replay_delay = maxf(replay_delay, a.fall_span + a.fall.settle_time if event[5] else .35)
 
@@ -333,6 +366,8 @@ func return_to_arena():
 
 
 func can_cut() -> bool:
+	if suit and (sim.sky.shots or sim.fighters[0].sky.fly or sim.fighters[1].sky.fly):
+		return false
 	if sim.finishing:
 		return false
 	# Keep the release, contact and first beat of recoil in the same shot.
@@ -395,6 +430,16 @@ func camera(dt):
 		var wide = smoothstep(.1, WALKOUT, delay)
 		radius += 2.85 * wide
 		h += 3.15 * wide
+	if suit and exiting <= 0.:
+		# Widen into the climb, then look back across the rim on descent.
+		var lift = absf(diff.y)
+		var air = smoothstep(.08,1.8,lift)
+		radius = maxf(radius,4.35+dist*.97)+lift*.93
+		h = lerpf(h, .85 if style%2==0 else 2.71,air)
+		if delay > 0.:
+			var opening = smoothstep(.0,WALKOUT,delay)
+			h += opening*2.15
+			angle -= opening*1.14
 	cam.fov = 36.
 	cam.position = mid + Vector3(sin(angle) * radius, h, cos(angle) * radius)
 	var aim = mid + Vector3.UP * (1.31 if exiting == 0 else .87)
@@ -513,6 +558,8 @@ func show_frame(key, next, fraction):
 				var point = fire[0]+fire[1]*(minf(.72,fire[6])*fire[2]*fire[5])
 				var intensity = strength*(.68+.093*sin(render_time*47.))
 				set_light(Vector4(point.x,point.y,point.z,intensity),Vector3(1.,.276,.046))
+	if suit:
+		suit.playback(key[9], next[9], fraction)
 	referee.patrol(key[3], next[3], fraction, render_time, bots)
 
 
@@ -594,6 +641,8 @@ func update(dt):
 			var tick = [key, WALKOUT + sim.clock, foley.take(), drone, cheer, flash, flash_rgb]
 			for i in 2:
 				tick.append(fx[i].record(key[i], bots[i].scale.y))
+			if suit:
+				tick.append(sim.sky.snapshot(sim))
 			history.append(tick)
 			if history.size() > (129 if sim.finished_by >= 0 else 74):
 				history.pop_front()
@@ -631,6 +680,8 @@ func update(dt):
 		fx[i].visible = exiting <= 0
 		if exiting <= 0:
 			fx[i].render(bots[i], poses[i], render_time, cam.global_position)
+	if suit:
+		suit.show_suits(bots, render_time, cam.global_position, exiting > 0.)
 	if history.is_empty() and !tracked_camera:
 		referee.introduce(delay, cam)
 	if exiting > 0.:

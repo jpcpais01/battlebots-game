@@ -810,8 +810,83 @@ func pause_screen():
 const VIEWS = [preload("res://ringside.png"), preload("res://tabletop.png")]
 
 
+const Flight = preload("res://sky_duel.gd")
+const ALPINE = preload("res://skybreak.jpg")
+
+
+func launch_picker():
+	var adjust = game.choosing == "sky"
+	modal("SKYBREAK" if adjust else "QUICK FIGHT", 1084, 578)
+	var y = h*.5-166
+	var x = mid-508
+	if adjust:
+		overline("SUMMIT    /    OPEN AIR",mid+246, y-70, GOLD)
+		draw_texture_rect_region(ALPINE,Rect2(x,y,447,306),Rect2(154,22,988,676))
+		fade(x,y+187,447,119,Color("03111d00"),Color("03111df5"),true)
+		title("CHOOSE A BOOST",x+19,y+274,30,WHITE,0,395,.91,true)
+		var info = ["Launch and dive into counter range", "Fire arcing missiles from the shoulder", "Burst sideways to evade a strike"]
+		for i in 3:
+			var id = "boost/" + str(i)
+			var left = x + 468
+			var row = y + i*106
+			var col = Color(Flight.TINT[i])
+			var chosen = i == game.boost
+			var hot = hover == id or pressed == id
+			region(id,left,row,548,94)
+			surface(left,row,548,94, Color("132537").lerp(col, .24 if chosen else .105 if hot else 0.), DARK)
+			rect(left,row+9,4,76,col if chosen else LINE)
+			var px = left+52
+			var py = row+46
+			if i == 0:
+				for side in [-1,1]:
+					for k in 3:
+						path([px+side*5,py+k*7-4,px+side*(31-k*6),py-19+k*10],col,4.)
+			elif i == 1:
+				for k in 3:
+					path([px-23+k*10, py+11+k*5, px+3+k*10, py-18+k*5],col,4.)
+					draw_circle(Vector2(px+3+k*10,py-18+k*5),4.,col)
+			else:
+				for k in 3:
+					path([px-23+k*17,py-15,px-10+k*17,py,px-23+k*17,py+15],col,4.)
+			title(["KESTREL  /  FLIGHT CORE","COMET  /  MISSILE PODS","MIRAGE  /  LEG JETS"][i],left+98,row+30,22,col)
+			txt(info[i],left+98,row+64,18,WHITE)
+			draw_arc(Vector2(left+512,py),11.,0.,TAU,32,col if chosen else DIM,2.,true)
+			if chosen:
+				draw_circle(Vector2(left+512,py),6.,col)
+		txt("All three parts are fitted for this fight.",x+2,y+354,19,WHITE)
+		txt("Your boosted part recharges 36% sooner.",x+2,y+384,18,DIM)
+		button("deploy","LAUNCH FIGHT",x+609,y+330,407,74,true,"play")
+		return
+	for i in 3:
+		var id = ["normal","sky","augmented"][i]
+		var col = [ORANGE,GOLD,SKY][i]
+		var left = x + i*344
+		var hot = hover == id or pressed == id
+		region(id,left,y,328,322)
+		var image = [VIEWS[0],ALPINE,VIEWS[1]][i]
+		var width = image.get_height()*1.512
+		draw_texture_rect_region(image,Rect2(left,y,328,217),
+				Rect2((image.get_width()-width)*.5,0,width,image.get_height()))
+		fade(left,y+138,328,79,Color("07142600"),Color("081522"),true)
+		fade(left,y+217,328,105,Color("081522"),Color("20364a" if hot else "10202e"),true)
+		if i == 1:
+			rect(left+16,y+14,105,28,Color("071321e8"))
+			txt("OPEN AIR",left+68,y+28,14,GOLD,1,2)
+		title(["NORMAL","SKYBREAK","AUGMENTED REALITY"][i],left+18,y+231,26,col,0,256,.93,true)
+		txt(["Arena broadcast","Flight, missiles and evasion","Fight on a real surface"][i],left+18,y+276,18,WHITE)
+		icon("next",left+298,y+231,24,col)
+		rect(left,y+319,328,3,col)
+		if hot:
+			draw_rect(Rect2(left,y,328,322),col,false,2.)
+	txt("AR uses your rear camera and Google Play Services for AR (ARCore).",mid,y+358,17,WHITE,1)
+	txt("Google’s Privacy Policy applies. Choose a safe area away from traffic.",mid,y+388,17,DIM,1)
+
+
 func view_picker():
 	regions.clear()
+	if game.choosing in ["quick", "sky"]:
+		launch_picker()
+		return
 	modal("CHOOSE YOUR VIEW", 1012, 552)
 	var y = h * .5 - 150
 	for i in 2:
@@ -987,14 +1062,14 @@ func clock_plate(top):
 	var b = game.bout
 	var sim = b.sim
 	var remain = ceili(90. - minf(b.render_time, sim.seconds))
-	var info = "" if game.match_type == "quick" else "BOUT " + str(game.round_no + 1)
+	var info = "" if game.match_type != "cup" else "BOUT " + str(game.round_no + 1)
 	var tint = DIM
 	var opacity = 1.
 	if b.slow >= 0:
 		info = "REPLAY  ×0.4"
 		tint = ORANGE
 	elif b.delay > 0.:
-		info = "QUICK FIGHT" if game.match_type == "quick" else Spec.cups[game.cup].to_upper()
+		info = "SKYBREAK" if game.match_type == "sky" else "QUICK FIGHT" if game.match_type == "quick" else Spec.cups[game.cup].to_upper()
 		opacity = smoothstep(0., .18, b.delay)
 	elif sim.finishing:
 		info = Finisher.NAMES[sim.finishing.index].to_upper()

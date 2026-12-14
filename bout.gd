@@ -38,6 +38,7 @@ const GRABS = ["Clinch", "Throw"]
 const Finisher = preload("res://finisher.gd")
 var finishers = [0, 0]
 var fence_radius := Spec.FENCE
+var sky
 var finishing: Finisher
 var finish_rng = RandomNumberGenerator.new()
 var finished_by = -1
@@ -67,7 +68,10 @@ var steps = RandomNumberGenerator.new()
 var execution = RandomNumberGenerator.new()
 
 
-func _init(pair, game_seed):
+func _init(pair, game_seed, upgrade = -1):
+	if upgrade >= 0:
+		sky = preload("res://sky_duel.gd").new(game_seed, upgrade)
+		fence_radius = sky.RADIUS
 	rand.seed = game_seed
 	finish_rng.seed = game_seed ^ 0x47cf1
 	finishers[1] = posmod(game_seed, Finisher.NAMES.size())
@@ -202,6 +206,8 @@ func _init(pair, game_seed):
 			"exit": 0.,
 			"recover": 0.
 		}
+		if sky:
+			sky.equip(a, i)
 		fighters.append(a)
 		Rig.plant(a, 0.)
 		a.pose = sample(a)
@@ -337,6 +343,8 @@ func can_execute(a, move, side = -1):
 
 
 func choose(i, d):
+	if sky and sky.think(self, i, d):
+		return
 	var a = fighters[i]
 	var b = fighters[1 - i]
 	var s = a.stats
@@ -786,7 +794,11 @@ func sample(a, dt = 0.):
 		p.body = a.body
 		a.body.dt = dt
 		a.body.response = clampf(sqrt(135. / a.mass) * (.89 + .11 * a.balance), .82, 1.12)
+	if sky and a.down == 0.:
+		sky.pose(a, p)
 	var pose = Rig.solve(a.kit, p, clock)
+	if sky and (a.sky.fly or a.sky.blur > 0.):
+		sky.tuck(a, pose)
 	if !a.blend_from.is_empty():
 		var age = a.clock - a.blend_start
 		if age >= a.blend_time:
@@ -927,6 +939,8 @@ func motion(i, dt):
 	if a.state == "Down":
 		a.fall.advance(a, dt, result < 0 and (!count or count.rising))
 	var busy = finishing != null or a.stun > 0 or a.held or a.down > 0 or result != -1 or i == grip
+	if sky and a.sky.fly and a.state == "Stagger":
+		busy = true
 	var moving = MOVES.has(a.state)
 	if !busy:
 		var regen = (4.4 if moving else 14.6) * (1. if a.parts[2] > 0 else .68)
@@ -1096,7 +1110,9 @@ func motion(i, dt):
 		a.drive = Vector3.ZERO
 		a.fall.coast(a, dt)
 	else:
-		if a.air == 0.:
+		if sky and a.state == "Veer":
+			a.drive = Vector3.ZERO
+		elif a.air == 0.:
 			traction(a, desired, busy and !finishing, dt)
 		else:
 			a.drive = Vector3.ZERO
@@ -1243,7 +1259,7 @@ func collision(i, dt):
 	# After first contact only the visual front follows moving armor.
 	if a.connected and a.effect == Spec.FLARE_FX and a.pose.jet > 0.:
 		flame_contact(a,b,striking_slot(a))
-	if !MOVES.has(a.state) or a.connected or a.held or b.down > .175 or b.air > .04:
+	if !MOVES.has(a.state) or a.connected or a.held or b.down > .175 or (b.air > .04 and (!sky or a.state in GRABS)):
 		return []
 	if !can_execute(a, a.state, int(a.side > 0)):
 		return []
@@ -1572,9 +1588,15 @@ func resolve_grip(dt):
 		actor.blend_start = actor.clock
 
 
-func impact(i, hit, dt, clash = false):
+func impact(i, hit, dt, clash = false, bolt = null):
 	var a = fighters[i]
 	var b = fighters[1 - i]
+	# A launched Comet can arrive after its owner starts another
+	# action. Keep that action and its contact window independent.
+	var remote = bolt != null
+	var move = "Comet" if remote else a.state
+	var effect = -1 if remote else a.effect
+	var counter = !remote and a.is_counter
 	var zone = hit[0]
 	# Refuse stale contacts after a joint fails, including a glove that
 	# has just been replaced by an exposed wrist at the same array index.
@@ -1590,16 +1612,18 @@ func impact(i, hit, dt, clash = false):
 	# carries the local velocity of the link it was torn from.
 	var carried = (b.vol[0][hit[4]] - b.prev[0][hit[4]]) / dt
 	var travel = (a.vol[0][hit[5]] - a.prev[0][hit[5]]) / dt - carried
+	if remote:
+		travel = bolt - carried
 	var speed = minf(13., hit[3])
 	# A glancing strike transfers some tangential momentum along
 	# the plating. Use the actual swept direction, including the motion
 	# of the target. A stationary or perfectly square impact has no drag.
-	var burning = a.effect == Spec.FLARE_FX
-	var grab = a.state in GRABS
+	var burning = effect == Spec.FLARE_FX
+	var grab = move in GRABS
 	if !burning and !clash and !grab:
-		var drag = .23 if a.state in KICKS else .16
-		if a.effect >= 0:
-			drag = [.12, .39, .51, .08, .42, .53, .59, .25][a.effect]
+		var drag = .23 if move in KICKS else .16
+		if effect >= 0:
+			drag = [.12, .39, .51, .08, .42, .53, .59, .25][effect]
 		var tangent = travel.slide(n) / maxf(1., travel.length())
 		n = (n + tangent * drag).normalized()
 	if grab and grip < 0:
@@ -1611,8 +1635,9 @@ func impact(i, hit, dt, clash = false):
 	var in_front = (p - b.pos).dot(Basis(Y, b.yaw).z) > .105 * b.height
 	var brace = lerpf(b.prev_guard, b.guard, hit[6])
 	var block = !clash and !grab and guard_link and in_front and brace > .37
-	a.connected = true
-	if !grab and !burning:
+	if !remote:
+		a.connected = true
+	if !remote and !grab and !burning:
 		stop_strike(a, b, hit, dt, clash, block)
 	# Resolve about the moving mass centers of the two assemblies.
 	# Off-axis hits can turn the target at the contact point. That adds
@@ -1623,7 +1648,7 @@ func impact(i, hit, dt, clash = false):
 	var brace_b = brace_at(b, target, n)
 	var arm = p - target
 	var radius = yaw_radius_squared(b)
-	var drive = strike_mass(a, hit[5])
+	var drive = 16. if remote else strike_mass(a, hit[5])
 	var target_mass = strike_mass(b, hit[4]) if clash else b.mass
 	if !clash and !grab:
 		drive *= .9 + .13 * brace_a
@@ -1634,7 +1659,7 @@ func impact(i, hit, dt, clash = false):
 	var absorb = .25 if block else 1.
 	if block and b.kit[3] == 2:
 		absorb = .14
-	if block and a.state == "Pile Driver":
+	if block and move == "Pile Driver":
 		absorb = .91
 	var damage = clampf(.012 * impulse * sqrt(speed) * 2.31, 1., 27.) * (1.31 - b.stats[2] * .0044)
 	if burning:
@@ -1643,21 +1668,21 @@ func impact(i, hit, dt, clash = false):
 		b.energy = maxf(0.,b.energy-(2. if block else 7.))
 	if clash:
 		damage *= .43
-	elif a.is_counter:
+	elif counter:
 		damage *= 1.18
-	if a.state == "Arc Flash":
+	if move == "Arc Flash":
 		b.energy = maxf(0., b.energy - (12. if block else 27.))
 		b.shock = .56
-	if a.state == "Quake Stomp":
+	if move == "Quake Stomp":
 		b.balance = maxf(0., b.balance - .56 * smoothstep(0., 7., speed))
 	if grab:
 		b.energy = maxf(0., b.energy - 13)
-		damage = 5. if a.state == "Clinch" else 13. * a.mass / b.mass
+		damage = 5. if move == "Clinch" else 13. * a.mass / b.mass
 		var line = (b.pos - a.pos).normalized()
-		var turn = -.63 if a.state == "Throw" else .32
+		var turn = -.63 if move == "Throw" else .32
 		push = (line + line.cross(Y) * a.side * turn).normalized()
 		var speed_out = 1.78
-		if a.state == "Throw":
+		if move == "Throw":
 			# Extend through the grip, adding to the velocity built in
 			# the pivot. A planted, fresh chassis can do more work.
 			speed_out = 3.32 + .55 * a.balance + .48 * a.energy / 100.
@@ -1690,7 +1715,7 @@ func impact(i, hit, dt, clash = false):
 	damage *= absorb * .84
 	if b.kit[2] == 2:
 		impulse *= .9
-	if a.state == "Comet Heel":
+	if move == "Comet Heel":
 		impulse *= 1.24
 	var finale = finishing != null and finishing.final_blow()
 	if finishing:
@@ -1702,27 +1727,28 @@ func impact(i, hit, dt, clash = false):
 			damage *= .52
 			impulse *= .31 if finishing.index == Finisher.REDLINE else .55
 	var recoil = minf(3.47, impulse / b.mass) * (lerpf(.72, .33, brace_b) if block else 1.)
-	if a.state == "Shoulder drive" and !clash:
+	if move == "Shoulder drive" and !clash:
 		# The broad plate transfers more momentum through a guard than
 		# a glove does. Guard still protects the defender from damage.
 		if block:
 			recoil *= 1.94
 		b.balance = maxf(0., b.balance - .19 * minf(1., recoil))
 		damage *= .74
-	elif a.state == "Head ram":
+	elif move == "Head ram":
 		a.transmitted -= n * minf(3.6, impulse / a.mass * 2.1)
 		a.balance = maxf(0., a.balance - .12 * recoil)
 	# Apply one impulse at the shared contact. The horizontal exchange
 	# is equal and opposite. The vertical component loads the suspension.
 	var exchange = push * impulse if grab else n * (recoil * b.mass)
 	b.vel += exchange.slide(Y) / b.mass
-	a.vel -= exchange.slide(Y) / a.mass
+	if !remote:
+		a.vel -= exchange.slide(Y) / a.mass
 	var torque = arm.cross(exchange) / b.mass
 	b.spin_vel += clampf(torque.y / radius, -5., 5.)
 	var tip = torque.cross(Y) / b.height
 	var upset = (.12 * recoil + .122 * tip.length()) * lerpf(1.48, .91, brace_b)
 	b.balance = maxf(0., b.balance - upset)
-	if !grab and !burning:
+	if !remote and !grab and !burning:
 		# The striking arm absorbs part of the reaction as it folds.
 		# A glancing blow can still wrench the shoulder past its balance.
 		var reaction = (source - p).cross(exchange) / a.mass
@@ -1732,8 +1758,9 @@ func impact(i, hit, dt, clash = false):
 		a.transmitted += (reaction.cross(Y) * (2.6 * give / a.height)).limit_length(2.7)
 		a.balance = maxf(0., a.balance - .032 * absf(spin) * (1. - brace_a))
 	a.hits += int(!block and !clash)
-	a.chain = 0 if block or clash else mini(3, a.chain + 1)
-	if a.state in PUNCHES:
+	if !remote:
+		a.chain = 0 if block or clash else mini(3, a.chain + 1)
+	if move in PUNCHES:
 		# Short interceptions call for space on the next approach.
 		# A clean extension lets the learned offset decay.
 		var room = clampf((.6 - a.strike_stop) * .57, -.08, .23)
@@ -1758,12 +1785,12 @@ func impact(i, hit, dt, clash = false):
 	# Test the pre-impact reserve once. The sequence cannot trigger
 	# itself, interrupt a count or borrow a missing assembly.
 	var trigger = false
-	if clean and !finishing and !count and b.down == 0. and result < 0:
+	if clean and !remote and !finishing and !count and (!sky or !b.sky.fly) and b.down == 0. and result < 0:
 		var odds = Finisher.chance(b.hp, zone, force)
 		trigger = odds > 0. and Finisher.available(self, a, finishers[i]) and finish_rng.randf() < odds
 	var roll = outcomes.randf()
 	var critical = roll < ko
-	var knocked = a.state == "Throw" or roll < ko + (1. - ko) * drop
+	var knocked = move == "Throw" or roll < ko + (1. - ko) * drop
 	# A joint can fail independently of a fall. Preserve one working
 	# limb per pair so an injured fighter can still move or strike.
 	var fails = (
@@ -1791,13 +1818,20 @@ func impact(i, hit, dt, clash = false):
 		b.mass_rate = Vector3.ZERO
 		if b.guard_side == side and zone == 3:
 			b.guard_side = -1
+	if sky and b.sky.fly and b.air > 0.:
+		# A hit takes thrust away. The pilot has to land before
+		# entering the ground-based count and recovery solver.
+		b.sky.vy = minf(b.sky.vy, .18)
+		knocked = false
+		if !block:
+			transition(b, "Stagger", 1.1)
 	if trigger or finishing:
 		knocked = finale
 	var load = damage * Integrity.TRANSFER[zone]
 	if block or clash:
 		load *= .22
 	elif grab:
-		load = damage * (.18 if a.state == "Clinch" else .62)
+		load = damage * (.18 if move == "Clinch" else .62)
 	if clean:
 		b.strain = minf(1., b.strain + force * Integrity.TRANSFER[zone] * .88)
 	b.hp = Integrity.remaining(b.hp, load, Integrity.CAPACITY)
@@ -1835,15 +1869,17 @@ func impact(i, hit, dt, clash = false):
 		b.unsteady = maxf(b.unsteady, instability)
 		b.sink_speed = minf(4.8, b.sink_speed + crush * recoil * flex / b.height)
 	if knocked:
+		if sky:
+			b.sky.fly = false
 		b.knocks += 1
 		b.rest = 1.47
 		b.down_time = 0.
 		var lift = 0.
-		if a.state == "Throw":
+		if move == "Throw":
 			var rise = (b.vol[0][2].y - b.prev[0][2].y) / dt
 			lift = clampf(2.06 * sqrt(a.mass / b.mass) + .28 * rise, 1.72, 2.72)
 		var knock = exchange
-		if !grab and !finale and !burning:
+		if !remote and !grab and !finale and !burning:
 			# The initial collision uses the effective mass of the
 			# striking link. Once support fails, some of the remaining
 			# closing speed of the drive goes into carrying both bodies
@@ -1880,7 +1916,7 @@ func impact(i, hit, dt, clash = false):
 		b.stun = 1.746
 		transition(b, "Down", 1.77)
 		if !grab and !finale:
-			count = StandingCount.new(1 - i, b, a.state, zone, force, critical)
+			count = StandingCount.new(1 - i, b, move, zone, force, critical)
 		b.energy = minf(100., b.energy + 21.)
 	elif fails and zone >= 3 and (zone == 5 or (
 		b.state in MOVES and (!can_execute(b, b.state, int(b.side > 0))
@@ -1892,19 +1928,19 @@ func impact(i, hit, dt, clash = false):
 		var stagger = .135 + .095 * force + .083 * b.strain
 		b.stun = stagger * .7
 		transition(b, "Stagger", stagger)
-	var label = a.state.to_upper()
+	var label = move.to_upper()
 	if block:
 		label = "BLOCK"
 	elif finale:
 		label = finish_move
-	elif knocked and a.state != "Throw":
+	elif knocked and move != "Throw":
 		label = "KNOCKDOWN"
 	elif clash:
 		label = "CLASH"
-	elif a.is_counter and a.state != "Throw":
+	elif counter and move != "Throw":
 		label = "COUNTER"
 	events.append([
-		"hit", i, label, zone, damage, knocked, p, a.effect, impulse, a.state, hit[4], -hit[2],
+		"hit", i, label, zone, damage, knocked, p, effect, impulse, move, hit[4], -hit[2],
 		travel, carried, left
 	])
 	if trigger:
@@ -1940,6 +1976,8 @@ func advance(dt):
 					finish_zone = count.zone
 					result = 1 - count.target
 					cause = "KNOCKOUT"
+	if sky:
+		sky.advance(self, dt)
 	for i in 2:
 		motion(i, dt)
 	if grip >= 0:
@@ -1971,6 +2009,8 @@ func advance(dt):
 			resolve_grip(dt)
 		else:
 			resolve_strikes(dt)
+		if sky:
+			sky.sweep(self, dt)
 	# Resolve a standing count or committed finisher even after the bell.
 	if seconds >= 90. - .000001 and result == -1 and !count and !finishing:
 		seconds = 90.

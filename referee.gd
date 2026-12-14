@@ -152,6 +152,12 @@ func advance(sim, camera_height: float):
 	var check_side = -1. if a.down > b.down else 1.
 	var side = lerpf(phase * 3.3, check_side * lane, checking)
 	var depth = 2.36 - 1.25 * phase * phase + flinch * .34
+	# Leave the vertical lane open from ignition through touchdown.
+	# Hold the nearer outside lane until the pair returns to the deck.
+	if sim.sky and (a.sky.fly or b.sky.fly) and !sim.count:
+		var outer = -1. if (flight - center).dot(right) < 0. else 1.
+		side = outer * minf(span + 2.45, 5.85)
+		depth = 1.54
 	var target = center + right * side - back * depth
 	var lateral = (flight - center).dot(right)
 	var lead = lateral + velocity.dot(right) * .32
