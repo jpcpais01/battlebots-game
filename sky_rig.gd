@@ -9,9 +9,14 @@ var bolts = []
 var engines = []
 var frames = []
 var trails = []
+var vapor
+var effects = []
+var cinema = 0.
 
 
 func fit(actors, focus, detailed):
+	vapor = preload("res://sky_cloud.gd").new(detailed)
+	add_child(vapor)
 	for i in 2:
 		var bot = actors[i]
 		var accent = Duel.TINT[focus[i]]
@@ -32,6 +37,13 @@ func fit(actors, focus, detailed):
 				var offset = .129 if face > 0 else -.074
 				wing.rod(Vector3(.19*s,.149,offset),Vector3(.88*s,.369,offset),.021,accent,6,true)
 				wing.rod(Vector3(.17*s,.063,offset),Vector3(.38*s,.127,offset),.032,"26313b",6)
+			if detailed:
+				for k in 5:
+					var f = .18+.082*k
+					var z = .127
+					wing.rod(Vector3(s*f,.26*f-.067,z), Vector3(s*(f+.096),.26*f+.038,z),.013,"405468",5)
+				wing.plate([.34*s,.0,.63*s,.12,1.04*s,.219,.62*s,-.013],-.14,.052,"506371")
+				wing.rod(Vector3(.5*s,.136,-.144),Vector3(1.04*s,.219,-.144),.02,"7ffaff",5,true)
 			var fin = wing.finish(bot.chest)
 			fin.position = pivot
 			wings.append(fin)
@@ -71,10 +83,20 @@ func fit(actors, focus, detailed):
 		var light = Hall.mist(self,Vector3.ZERO,"ff8839ee",1.56,1.56)
 		light.visible = false
 		trails.append(light)
+	for i in 2:
+		var twin = bolts[i].duplicate()
+		add_child(twin)
+		bolts.append(twin)
+		var tail = trails[i].duplicate()
+		add_child(tail)
+		trails.append(tail)
 	frames = [Vector4.ZERO, Vector4.ZERO]
 
 
-func playback(first, second, weight):
+func playback(first, second, weight, current, next):
+	effects = current
+	cinema = maxf(current[1][2],current[2][2])
+	cinema = lerpf(cinema,maxf(next[1][2],next[2][2]),weight)
 	frames = first.duplicate()
 	for i in 2:
 		frames[i] = first[i].lerp(second[i],weight)
@@ -89,27 +111,37 @@ func playback(first, second, weight):
 
 func show_suits(actors, clock, camera, departing):
 	beam.clear_surfaces()
-	for i in 2:
+	for i in bolts.size():
 		bolts[i].visible = false
 		trails[i].visible = false
-	var active = !departing and (frames.size()>2 or frames[0] != Vector4.ZERO or frames[1] != Vector4.ZERO)
+	vapor.visible = !departing and !effects.is_empty()
+	var ambient = vapor.visible and (effects[0] or effects[1][0][0].size() > 1 or effects[2][0][0].size() > 1)
+	if vapor.visible:
+		vapor.paint(effects,frames,camera,clock)
+	var active = !departing and (ambient or frames.size()>2 or frames[0] != Vector4.ZERO or frames[1] != Vector4.ZERO)
 	if active:
 		beam.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in 2:
 		var bot = actors[i]
 		var f = frames[i] if active else Vector4.ZERO
+		var bank = effects[i+1][3] if active else 0.
+		var pitch = effects[i+1][2] if active else 0.
+		if active and effects[i+1][0][0].size() > 1:
+			for path in effects[i+1][0]:
+				contrail(path,camera,f.z)
 		for j in 2:
 			var k = i*2+j
 			var side = j*2-1
 			var fold = 1.-smoothstep(.24,.83,bot.hips.global_basis.y.normalized().y)
-			wings[k].rotation = Vector3(-.34,side*(.91-.25*f.w),side*(.62-.91*f.w-.23*f.x))
-			wings[k].scale = Vector3.ONE*(.67+.33*f.w-.51*fold)
+			wings[k].rotation = Vector3(-.34+.57*pitch,side*(.91-.68*f.w+.49*pitch),side*(.62-.94*f.w-.23*f.x)+bank*.55)
+			wings[k].scale = Vector3.ONE*(.67+.52*f.w-.48*fold)
 			pods[k].visible = bot.limbs[j][0].visible and bot.shields[1].visible
 			pods[k].rotation.x = lerpf(-.45,-.04,f.y)
 			engines[k].visible = bot.limbs[j][4].visible
 			if f.x > 0.:
 				var p = bot.chest.to_global(Vector3(side*.233,-.004,-.416))
-				var end = p - bot.chest.global_basis.y * f.x*(1.67+.13*sin(clock*71.+i))
+				var axis = (bot.chest.global_basis.y.normalized()+effects[i+1][1]*.82).normalized()
+				var end = p - axis * f.x*(1.92+.19*sin(clock*71.+i))
 				end.y = maxf(.012,end.y)
 				var width = (end-p).cross(camera-p).normalized()
 				var hot = Color(.24,.91,1.,.86*f.x)
@@ -131,6 +163,11 @@ func show_suits(actors, clock, camera, departing):
 						prev = plume
 						span = flare
 				streak(p,p.lerp(end,.64),camera,.099,Color("adfaff"),f.x)
+				if f.x > .46 and p.y < 2.45:
+					var wash = Vector3(p.x,.032,p.z)
+					for a in 6:
+						var radial = Vector3(sin(a*1.047),0,cos(a*1.047))
+						streak(wash,wash+radial*.89,camera,.15,Color("98efff"),f.x*.42)
 			if f.y > 0. and pods[k].visible:
 				var p = pods[k].to_global(Z*.28)
 				streak(p,p+pods[k].global_basis.z*.38*f.y,camera,.174,Color("ff9422"),f.y)
@@ -141,6 +178,8 @@ func show_suits(actors, clock, camera, departing):
 					streak(p+Y*.086*n,p+Y*.086*n-d*f.z*(.8+.16*n),camera,.067,Color("ae87ff"),f.z)
 	if !active:
 		return
+	for record in effects[0]:
+		blast(record,clock,camera)
 	for k in range(2,frames.size()):
 		var trace = frames[k][2]
 		if trace.size() < 2:
@@ -157,14 +196,56 @@ func show_suits(actors, clock, camera, departing):
 		var glow = trails[owner]
 		glow.visible = true
 		glow.position = p-axis*.21
-		streak(glow.position,p-axis*.94,camera,.17,Color("ff7425"),1.)
+		streak(glow.position,p-axis*1.24,camera,.18,Color("ff7425"),1.)
 		for n in range(1,trace.size()):
 			var power = n / float(trace.size())
 			var width = (trace[n]-trace[n-1]).cross(camera-trace[n]).normalized()
-			var w = .032+.094*(1.-power)
-			strip(trace[n-1],trace[n],width*w,Color(1.,.36,.1,.44*power))
-			strip(trace[n-1],trace[n],width*.021,Color(1.,.83,.43,power))
+			var w = .034+.117*(1.-power)
+			strip(trace[n-1],trace[n],width*w,Color(1.,.26,.04,.57*power*power))
+			strip(trace[n-1],trace[n],width*.021,Color(1.,.84,.46,power*power))
 			streak(trace[n],trace[n-1]+Y*.19*(1.-power),camera,.112,Color("ffb380"),.24*power)
 	# Even the exact first tick of a projectile can have a zero-length trace.
 	strip(Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,Color.TRANSPARENT)
 	beam.surface_end()
+
+func contrail(path,camera,blur):
+	var last = path.size()-1
+	if last < 1:
+		return
+	var hue = Color("57dcff").lerp(Color("ac74ff"),blur)
+	for j in range(1,path.size()):
+		var f = float(j)/last
+		var w = (path[j]-path[j-1]).cross(camera-path[j]).normalized()
+		var opacity = .6*f*minf(1.,last*.18)
+		strip(path[j-1],path[j],w*(.016+.056*(1.-f)),Color(hue,opacity))
+
+
+func blast(record,clock,camera):
+	var age = clock-record[0]
+	if age < 0. or age > .4 or record[3] == 3:
+		return
+	var p = record[1]
+	var axis = record[2]
+	var dust = record[3] == 0
+	var fade = 1.-smoothstep(.01,.32,age)
+	var t = 1.-exp(-age*9.)
+	var heat = Color("7bd9ff") if dust else Color("ff8426")
+	var reach = 2.04 if dust else 1.24
+	circle(p,axis,.11+t*reach,.042*fade,Color(heat,.81*fade))
+	if !dust:
+		var d = (camera-p).normalized()
+		var right = d.cross(Y).normalized()
+		var core = 1.-smoothstep(.025,.175,age)
+		streak(p,p+right*(1.86+t),camera,.133,heat,core)
+		streak(p,p-right*(1.86+t),camera,.133,heat,core)
+	for k in (12 if dust else 20):
+		var ph = k*2.39996
+		var ray = Vector3(cos(ph),.04 if dust else sin(k*4.13),sin(ph))
+		if !dust:
+			ray = (ray+axis*.88).normalized()
+		var vel = ray*(3.74+1.53*sin(float(k)*1.32))
+		var pos = p+vel*t*.36
+		if !dust:
+			pos.y -= 4.9*age*age
+		if pos.y > .012:
+			streak(pos,pos-vel*(.041+.042*fade),camera,.027,heat,fade)

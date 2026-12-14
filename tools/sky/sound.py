@@ -40,3 +40,17 @@ t = np.arange(int(rate*.55))/rate
 gust = (.6*air(80,480)+.23*air(660,1550)+.14*air(6200,9600))
 save('mirage',gust*np.exp(-((t-.155)/.13)**2)+.55*tone(233+146*np.cos(t*10))*np.exp(-6*t)+
      .44*air(360,1190)*np.exp(-abs(t-.346)*38))
+
+# Air compression giving way to turbulent wake as the wings fold.
+t = np.arange(int(rate*.79))/rate
+whoosh = .41*air(86,480)+.31*air(540,2100)+.16*air(4000,7400)
+curve = np.exp(-((t-.45)/.22)**2)
+save('skydive',whoosh*curve+.29*tone(740-597*t+.39*curve)*curve+
+     .63*tone(45+145*curve)*np.exp(-abs(t-.49)*12))
+
+# Short pressure crack, tuned deck panel and a low, diffuse rolling tail.
+t = np.arange(int(rate*1.16))/rate
+rumble = .9*air(42,160)+.38*air(160,520)
+crack = .73*air(1000,6200)*np.exp(-22*t)+.47*air(600,2800)*np.exp(-6*t)
+save('skyburst',rumble*np.exp(-4.3*t)+crack+1.11*tone(46+188*np.exp(-36*t))*np.exp(-8*t)
+     +.22*tone(348+56*np.exp(-70*t))*np.exp(-10*t))

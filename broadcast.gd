@@ -72,6 +72,8 @@ var tracked_camera = false:
 				item.body.fence_radius = sim.fence_radius
 var fine: bool
 var suit
+var boom = 0.
+var sweep_height = 0.
 
 
 func _init(camera, audio, stage, pair, inks, match_seed, detailed := true, upgrade := -1):
@@ -84,6 +86,8 @@ func _init(camera, audio, stage, pair, inks, match_seed, detailed := true, upgra
 	sim = Bout.new(pair, match_seed, upgrade)
 	if sim.sky:
 		sound.clips["kestrel"] = load("res://kestrel.wav")
+		sound.clips["skyburst"] = load("res://skyburst.wav")
+		sound.clips["skydive"] = load("res://skydive.wav")
 		sound.clips["comet"] = load("res://comet.wav")
 		sound.clips["mirage"] = load("res://mirage.wav")
 		venue = preload("res://summit.gd").new(fine)
@@ -117,8 +121,17 @@ func react(event):
 			special = ["LIFTOFF", "COMET", "MIRAGE"][kind]
 			special_clock = .73
 			accent = Color(sim.sky.TINT[kind])
-		if kind == 3:
-			fx[event[1]].shock(point+Vector3.UP*.047, Vector3.UP, "8ae6ff", sim.clock, 6)
+		if kind == 6:
+			foley.emit("skydive",point,-7.,1.02,2)
+			special = "DIVE"
+			special_clock = .52
+			accent = Color("7bd9ff")
+		elif kind == 7:
+			foley.emit("skyburst",point,-9.,.88,2)
+			if flash.w < .11:
+				flash = Vector4(point.x,point.y+.23,point.z,.28)
+				flash_rgb = Vector3(1.,.37,.094)
+		elif kind == 3:
 			foley.emit(sound.variant("land"),point,-10.,.79,2)
 		elif kind == 4:
 			foley.emit("comet",point,-7.,1.03,2)
@@ -161,7 +174,7 @@ func react(event):
 		cheer = 1.5
 	elif event[9] == "Comet":
 		fx[event[1]].shock(p, event[11], "ff8625", sim.clock, 0)
-		foley.emit("drive6",p,-13.,1.13,2)
+		foley.emit("skyburst",p,-6.,1.08,2)
 	elif event[7] >= 0:
 		var flat = event[7] == 6
 		fx[event[1]].shock(
@@ -280,6 +293,11 @@ func frame_fighters(dt: float, cut_now: bool):
 				low = maxf(low, maxf(toe.dot(floor_plane), heel.dot(floor_plane)))
 	# Reserve the visor under the clock, but keep the fighters dominant
 	# on screens that already have a large safe-area inset.
+	if suit:
+		for j in range(2,suit.frames.size()):
+			var tip = suit.frames[j][2][-1]
+			if tip.y < 7.:
+				high = maxf(high,tip.dot(ceiling)+.22)
 	if referee.visible:
 		var visor = referee.position.dot(ceiling) + .127
 		var budget = lerpf(.79, .29, smoothstep(BASE_MARGIN, .205, frame_margin))
@@ -434,8 +452,17 @@ func camera(dt):
 		# Widen into the climb, then look back across the rim on descent.
 		var lift = absf(diff.y)
 		var air = smoothstep(.08,1.8,lift)
-		radius = maxf(radius,4.35+dist*.97)+lift*.93
-		h = lerpf(h, .85 if style%2==0 else 2.71,air)
+		# Slow the dolly on a rapid closure. Keep vertical movement in
+		# the shot instead of riding the fighter's exact altitude.
+		var zoom = maxf(radius,4.1+dist*.83)+lift*.48
+		var reset = boom <= 0. or dt <= 0. or (4 if slow >= 0. else style) != previous_shot
+		boom = lerpf(boom,zoom,1. if reset else 1.-exp(-dt*(9. if zoom>boom else 6.1)))
+		radius = maxf(zoom-.37,boom)
+		sweep_height = lerpf(sweep_height,mid.y,1. if reset else 1.-exp(-dt*6.))
+		mid.y = sweep_height
+		h = lerpf(h,.32 if style%2==0 else 3.14,air)
+		if slow < 0.:
+			angle += clampf(suit.cinema,-.34,.73)*.19*air
 		if delay > 0.:
 			var opening = smoothstep(.0,WALKOUT,delay)
 			h += opening*2.15
@@ -559,7 +586,10 @@ func show_frame(key, next, fraction):
 				var intensity = strength*(.68+.093*sin(render_time*47.))
 				set_light(Vector4(point.x,point.y,point.z,intensity),Vector3(1.,.276,.046))
 	if suit:
-		suit.playback(key[9], next[9], fraction)
+		suit.playback(key[9], next[9], fraction, key[10], next[10])
+		if glow.w < .075 and suit.frames.size() > 2:
+			var p = suit.frames[2][2][-1]
+			set_light(Vector4(p.x,p.y,p.z,.154),Vector3(1.,.42,.09))
 	referee.patrol(key[3], next[3], fraction, render_time, bots)
 
 
@@ -643,6 +673,7 @@ func update(dt):
 				tick.append(fx[i].record(key[i], bots[i].scale.y))
 			if suit:
 				tick.append(sim.sky.snapshot(sim))
+				tick.append(sim.sky.atmosphere(sim))
 			history.append(tick)
 			if history.size() > (129 if sim.finished_by >= 0 else 74):
 				history.pop_front()

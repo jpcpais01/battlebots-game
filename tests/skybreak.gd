@@ -41,12 +41,27 @@ func drills():
 		assert(copy[2][2].size() == 1 and sim.sky.shots.is_empty())
 		assert(sim.fighters[0].hits == int(!dodge))
 		assert((b.hp == 155.) == dodge)
+	# Paired shots must retain distinct traces even when the owner
+	# transitions to a new action while they are in flight.
+	var pair = Bout.new([KITS[0], KITS[1]], 23, 1)
+	pair.sky.fire_drive(pair,0,Duel.POD,Vector3.RIGHT,6.96)
+	pair.fighters[1].sky.next = 2.
+	for j in 33:
+		pair.tick(DT)
+	assert(pair.sky.shots.size() == 2)
+	var clip = pair.sky.snapshot(pair)
+	assert(clip[2][1] != clip[3][1] and clip[2][2][0] != clip[3][2][0])
+	var stamp = clip[2][2][-1]
+	for j in 60:
+		pair.tick(DT)
+	assert(pair.sky.shots.is_empty() and clip[2][2][-1] == stamp)
 	print("PASS module costs, cooldown, wear, committed hit, dodge and snapshot isolation")
 
 
 func bout(n, hz, limit):
 	var sim = Bout.new([KITS[n], KITS[(n+1)%6]], 147+n, n%3)
-	var counts = [0,0,0,0,0,0,0,0]
+	var counts = [0,0,0,0,0,0,0,0,0,0]
+	var dual = 0
 	var peak = 0.
 	var elapsed = 0
 	var ticks = 0
@@ -61,6 +76,9 @@ func bout(n, hz, limit):
 				assert(a.pos.is_finite() and a.air >= 0. and a.air < 6.)
 				assert(a.energy >= 0. and a.energy <= 100.)
 				peak = maxf(peak, a.air)
+				if a.down == 0. and a.state != "Down" and a.broken[5] < 0:
+					for foot in a.feet:
+						assert(foot.distance_to(a.pos) < 1.46)
 				if ticks%13 == 0:
 					for k in 8:
 						var normal = Vector3(sin(k*PI*.25),0,cos(k*PI*.25))
@@ -69,16 +87,22 @@ func bout(n, hz, limit):
 				if e[0] == "sky":
 					counts[e[2]] += 1
 				elif e[0] == "hit":
-					counts[6+int(e[9] == "Comet")] += 1
+					counts[8+int(e[9] == "Comet")] += 1
 				trace.append([ticks, e[0], e[1], e[2]])
-			assert(sim.sky.shots.size() <= 2)
+			assert(sim.sky.shots.size() <= 4)
+			var slots = {}
+			for bolt in sim.sky.shots:
+				assert(!slots.has(bolt.slot) and bolt.trace.size() <= 24)
+				slots[bolt.slot] = true
+			if sim.fighters[0].sky.fly and sim.fighters[1].sky.fly:
+				dual += 1
 	if limit > 6000:
 		assert(sim.result >= 0)
 		if sim.cause == "DECISION":
 			assert(!sim.fighters[0].sky.fly and !sim.fighters[1].sky.fly)
 			assert(sim.sky.shots.is_empty())
-		print("SKY ", n, " ", counts, " peak ", peak, " s ", sim.seconds, " ", sim.cause)
-		assert(peak > .7 and counts[4] > 0 and counts[6] > 0)
+		print("SKY ", n, " ", counts, " peak ", peak, " s ", sim.seconds, " ", sim.cause, " shared airtime ticks ", dual)
+		assert(peak > .7 and counts[4] > 0 and counts[6] > 0 and counts[8] > 0)
 	return [trace, sim.frame()[0][0], sim.fighters[1].hp]
 
 

@@ -57,6 +57,7 @@ func test():
 	assert(game.paused and game.bout.delay == before)
 	game.back()
 	var samples = 0
+	var bursts = 0
 	var high = 1.
 	var low = 0.
 	for detail in [false,true]:
@@ -75,16 +76,21 @@ func test():
 				high = minf(high,y)
 				for side in bot.limbs:
 					low = maxf(low,game.cam.unproject_position(side[5].global_position).y/root.size.y)
-			if tick == 83:
+			if tick in [76, 91, 100, 115]:
+				await paint()
+				print("Skybreak full ", detail, " tick ",tick, " draws ",Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), " primitives ",Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+			if tick == 105:
 				await paint()
 				var now = b.sim.clock
 				b.highlight = b.history.duplicate()
 				b.slow = 0.
-				for step in 49:
+				for step in range(1,b.highlight.size()):
 					b.update(1./24.)
 					var stored = b.highlight[int(b.slow)][9]
 					assert(b.suit.frames[0].is_equal_approx(stored[0]))
 					samples += int(stored.size() > 2)
+					assert(b.suit.effects == b.highlight[int(b.slow)][10])
+					bursts += int(!b.suit.effects[0].is_empty())
 					assert(b.sim.clock == now)
 				b.end_replay()
 				assert(b.suit.frames[0] == b.history.back()[9][0])
@@ -98,7 +104,7 @@ func test():
 		game.action("again")
 		assert(game.choosing == "sky")
 	print("SKY replay samples ",samples," highest head ",high," lowest boot ",low)
-	assert(samples > 4 and high > .065 and low < .97)
+	assert(samples > 10 and bursts > 4 and high > .065 and low < .97)
 	game.start("quick")
 	assert(game.arena.visible and game.bout.sim.sky == null and game.bout.suit == null)
 	game.go("world")

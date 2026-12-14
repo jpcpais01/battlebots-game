@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.26.0", "Air combat", "Skybreak pilots bank, counter-launch and dive into a cross or high kick. Watch for twin Comet shots, smoke curling off the deck and a burst of thrust as a pilot brakes for landing. A late sidestep can leave the attacker wide open."],
 	["0.25.0", "Skybreak", "Choose Play → Skybreak for a fight above the clouds. Boost your flight core, missile pods or leg jets before launch. Watch the pilots dive, dodge and counter on the summit platform. Your garage build stays intact."],
 	["0.24.0", "Impact", "Watch a glove glance off the guard and slide along the armor. Hits snap the defender back, heavy blows carry it farther and low sweeps cut the legs out from under it. A throw now lifts the other bot into the turn."],
 	["0.23.3", "Under sail", "Look across the cove for a navy hull, a sunlit cabin and a life ring on the stern. The striped sails catch the breeze and a pennant flutters above the mast."],

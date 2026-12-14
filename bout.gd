@@ -717,7 +717,7 @@ func sample(a, dt = 0.):
 		var m = MOVES[a.state]
 		var t = a.clock
 		p.move = a.state
-		p.target = inv * (a.aim - a.pos) / a.height
+		p.target = inv * (a.aim - a.pos - Y*a.air) / a.height
 		p.target.z += .064
 		if a.stroke != Vector3.ZERO:
 			# The line travels with the chassis. Getting knocked sideways
@@ -797,8 +797,6 @@ func sample(a, dt = 0.):
 	if sky and a.down == 0.:
 		sky.pose(a, p)
 	var pose = Rig.solve(a.kit, p, clock)
-	if sky and (a.sky.fly or a.sky.blur > 0.):
-		sky.tuck(a, pose)
 	if !a.blend_from.is_empty():
 		var age = a.clock - a.blend_start
 		if age >= a.blend_time:
@@ -819,6 +817,8 @@ func sample(a, dt = 0.):
 			Rig.mix_pose(pose, a.blend_from, blend, a.state != "Down", free_leg)
 			if a.down <= 0.:
 				Rig.settle_legs(pose, a, free_leg)
+	if sky and (a.sky.fly or a.sky.blur > 0.):
+		sky.tuck(a, pose)
 	return pose
 
 
@@ -1093,7 +1093,7 @@ func motion(i, dt):
 		if a.stroke == Vector3.ZERO:
 			a.launch = Basis(Y, a.yaw).z
 			var reach = .118 + .104 * (a.effort - 1.)
-			a.stroke = (a.aim - a.pos) / a.height + a.launch * reach
+			a.stroke = (a.aim - a.pos - Y*a.air) / a.height + a.launch * reach
 		# A lunge pushes along the planted line even if the opponent
 		# circles away. Retain the transverse momentum of the approach.
 		desired = a.launch * desired.length() + a.vel.slide(a.launch) * .78
@@ -1326,7 +1326,7 @@ func stop_strike(a, b, hit, dt, clash = false, block = false):
 		if clash:
 			# Both active surfaces stop at the same swept point.
 			center = hit[1] - hit[2] * a.vol[1][hit[5]]
-		a.motor.contact = inv * (center - a.pos) / a.height
+		a.motor.contact = inv * (center - a.pos - Y*a.air) / a.height
 	elif !a.motor.is_empty():
 		# Back the striking foot up to its actual swept contact. A knee
 		# strike is driven by the thigh and does not use this motor.
@@ -1648,7 +1648,10 @@ func impact(i, hit, dt, clash = false, bolt = null):
 	var brace_b = brace_at(b, target, n)
 	var arm = p - target
 	var radius = yaw_radius_squared(b)
-	var drive = 16. if remote else strike_mass(a, hit[5])
+	var drive = 13. if remote else strike_mass(a, hit[5])
+	if sky and !remote and a.sky.fly and a.sky.commit and a.state == a.sky.attack:
+		# Carry a share of the chassis into a square diving hit.
+		drive += a.mass*.078*smoothstep(1.,7.,a.vel.dot((b.pos-a.pos).normalized()))
 	var target_mass = strike_mass(b, hit[4]) if clash else b.mass
 	if !clash and !grab:
 		drive *= .9 + .13 * brace_a
@@ -1785,7 +1788,7 @@ func impact(i, hit, dt, clash = false, bolt = null):
 	# Test the pre-impact reserve once. The sequence cannot trigger
 	# itself, interrupt a count or borrow a missing assembly.
 	var trigger = false
-	if clean and !remote and !finishing and !count and (!sky or !b.sky.fly) and b.down == 0. and result < 0:
+	if clean and !remote and !finishing and !count and (!sky or (!a.sky.fly and !b.sky.fly)) and b.down == 0. and result < 0:
 		var odds = Finisher.chance(b.hp, zone, force)
 		trigger = odds > 0. and Finisher.available(self, a, finishers[i]) and finish_rng.randf() < odds
 	var roll = outcomes.randf()

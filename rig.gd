@@ -255,7 +255,19 @@ static func single_support(a, dt, rot, center):
 static func plant(a, dt, kicking = false):
 	var rot = Basis(Y, a.yaw)
 	balance(a, dt)
-	rebalance(a, dt, kicking)
+	# Jets unload the contacts. Stale world anchors during a burst or
+	# a fast touchdown would pull the hips back behind the chassis.
+	var sliding = a.has("sky") and a.down == 0. and (
+		a.sky.blur > .045 or a.vel.length_squared() > 10.89 or (a.sky.land > 0. and a.vel.length_squared() > 5.29)
+	)
+	if !sliding and !(a.has("sky") and a.sky.fly):
+		rebalance(a, dt, kicking)
+	else:
+		a.load_error = 0.
+		a.catch_step = V
+		a.reach_back = V
+		a.mass_offset = mass_offset(a,a.vol)
+		a.mass_rate = V
 	var legs = a.kit[5]
 	var stance = Vector3([.31, .246, .396, .238][legs], 0, -[.32, .37, .229, .406][legs])
 	if a.broken[5] >= 0:
@@ -265,7 +277,7 @@ static func plant(a, dt, kicking = false):
 	if a.down > .05 and a.fall and a.fall.rising:
 		# The last stance chosen before the push is now planted.
 		return
-	if a.feet.is_empty() or a.down > .05 or a.air > 0:
+	if a.feet.is_empty() or a.down > .05 or a.air > 0. or sliding:
 		a.feet = [center - spread, center + spread]
 		a.foot_yaw = [a.yaw - .255, a.yaw + .255]
 		a.step = -1
@@ -296,6 +308,13 @@ static func plant(a, dt, kicking = false):
 		a.transfer.y = lone.y
 		a.load_rate.y = 0.
 		return
+	# A sweep can catch a pilot just as a planted kick starts.
+	# Let the loaded tread slip under extreme shear rather than
+	# stretching the leg to reach an anchor metres behind the hip.
+	if a.has("sky") and a.down == 0.:
+		for j in 2:
+			var from_hip = a.feet[j] - center
+			a.feet[j] = center + from_hip.limit_length(.92*a.height)
 	var speed = a.vel.length()
 	var duration = [.231, .188, .248, .214][legs] / (1. + speed * .31)
 	# Open sideways for a shuffle. Preserve the lead/rear stagger on
