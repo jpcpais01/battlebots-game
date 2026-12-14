@@ -132,6 +132,7 @@ func throw_replay(game):
 	game.cup = 3
 	game.round_no = 2
 	game.start("cup")
+	game.action("skip")
 	var bout = game.bout
 	bout.sim = bout.Bout.new([game.parts, bout.bots[1].parts], 16)
 	# Isolate this throw from the AI's choice of opening and from other

@@ -275,6 +275,9 @@ func go(next):
 	globe.visible = page == "world"
 	audio.scene("beach" if holiday else page)
 	if page != "fight" and page != "result" and bout:
+		if bout.entrance:
+			arena.people.set_shader_parameter("tunnels",false)
+			arena.surface.set_shader_parameter("procession",Vector2.ZERO)
 		bout.queue_free()
 		bout = null
 	if page == "skins":
@@ -359,6 +362,8 @@ func start(kind, in_room = false):
 		lighting.visible = false
 		audio.pause_match(true)
 		ar.open(ar_light)
+	elif kind != "sky":
+		bout.open_gates()
 	bout.update(0.)
 	if !in_room:
 		walkout()
@@ -366,7 +371,8 @@ func start(kind, in_room = false):
 
 func walkout():
 	audio.pause_match(false)
-	audio.play("walkout", -9.)
+	if !bout.entrance:
+		audio.play("walkout", -9.)
 	audio.reaction(.68)
 	if voice.enabled:
 		voice.begin(-1)
@@ -470,6 +476,8 @@ func back():
 		"fight":
 			paused = !paused
 			audio.pause_match(paused)
+			if bout.entrance:
+				bout.entrance.score.stream_paused = paused
 			if paused:
 				voice.stop()
 			elif voice.enabled:
@@ -750,12 +758,16 @@ func action(id):
 				rebuild()
 			save()
 		"coach":
-			if !bout or bout.sim.count or bout.sim.fighters[0].down > .18 or bout.sim.fighters[0].rest > .1:
+			if !bout or bout.entrance or bout.sim.count or bout.sim.fighters[0].down > .18 or bout.sim.fighters[0].rest > .1:
 				return
 			bout.sim.call_coach(["Attack", "Defend", "Head"][idx])
 			audio.play(["attack", "defend", "head"][idx], -11., 1., 0., 3)
 		"skip":
-			bout.end_replay()
+			if bout.entrance and !paused:
+				bout.start_round()
+				fade = .22
+			else:
+				bout.end_replay()
 
 
 func _notification(what):
@@ -837,5 +849,7 @@ func _process(dt):
 		lighting.redraw(cam, bout.bots, false, !full_detail, null, ar.illumination, bout.stretch, bout.wear.debris)
 	elif bout and !paused and (arena.visible or (bout.suit and page in ["fight","result"])):
 		lighting.redraw(cam, bout.bots, false, !full_detail, bout.referee, null, bout.stretch, bout.wear.debris, bout.suit != null)
+	if bout and bout.entrance:
+		bout.entrance.score.stream_paused = paused or !audio.enabled
 	if redraw:
 		hud.queue_redraw()

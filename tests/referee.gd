@@ -40,8 +40,10 @@ func test():
 		game._process(1. / 30.)
 		assert(ref.transform.is_finite())
 		if b.delay > 0:
-			var pixel = game.cam.unproject_position(ref.global_position)
-			assert(absf(pixel.x - root.get_visible_rect().size.x * .5) < 1.)
+			assert(ref.visible == (b.entrance.time >= b.entrance.WIDE))
+			if ref.visible:
+				var pixel = game.cam.unproject_position(ref.global_position)
+				assert(absf(pixel.x - root.get_visible_rect().size.x * .5) < root.get_visible_rect().size.x * .12)
 			continue
 		if b.exiting > 0:
 			assert(final_replay and b.previous_shot == 4)
@@ -114,7 +116,7 @@ func extraction(game, maker, hz):
 	game.parts = [maker, maker, maker, maker, maker, maker]
 	game.start("quick")
 	var b = game.bout
-	b.delay = 0.
+	game.action("skip")
 	b.sim.result = 1
 	var bot = b.bots[0]
 	var a = b.sim.fighters[0]

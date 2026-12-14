@@ -29,6 +29,7 @@ func run():
 		if scene == "octagon":
 			seed(3)
 			game.start("quick")
+			game.action("skip")
 			if !mode.is_empty():
 				for step in 145:
 					game._process(1. / 30.)

@@ -146,6 +146,7 @@ func run():
 		game.parts = [maker, maker, maker, maker, maker, maker]
 		game.skins.equipped = [0, 3, 8, 12][maker]
 		game.start("quick")
+		game.action("skip")
 		b = game.bout
 		fighter = b.sim.fighters[0]
 		bot = b.bots[0]

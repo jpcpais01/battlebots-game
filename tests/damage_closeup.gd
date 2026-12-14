@@ -22,6 +22,7 @@ func setup():
 	game.hud.visible = false
 	seed(3)
 	game.start("quick")
+	game.action("skip")
 	b = game.bout
 	b.bots[1].visible = false
 	bot = b.bots[0]

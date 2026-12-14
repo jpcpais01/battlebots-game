@@ -545,6 +545,9 @@ func arena(detailed := true):
 					seat.x + seed_rng.randf_range(-.059, .059))
 				var crowd = sections[posmod(side * 2 - int(x < 0.), 16)]
 				var phase = seed_rng.randf() * TAU
+				# Tag complete figures occupying the two temporary walkout aisles.
+				if side in [2,6] and absf(x) < 2.45 and seat.x < 8.6:
+					phase += TAU * 2.
 				var lean = seed_rng.randf_range(-.128, .128)
 				var size = seed_rng.randf_range(.76, .95)
 				var yaw = angle + x / seat.x + seed_rng.randf_range(-.17, .17)

@@ -22,7 +22,8 @@ void fragment(){
 		float stripe=fract(q.x*10.-q.y*.37-clock*.64);
 		float chase=1.-smoothstep(.015,.22,abs(q.x-.26-.63*fract(clock*.36)));
 		float guard=smoothstep(.36,.6,q.x)*(1.-smoothstep(.82,.93,q.x));
-		float lit=guard*(.11+.53*chase+.17*surge)*smoothstep(.42,.55,stripe);
+		float pulse=1.-smoothstep(.0,.13,abs(q.x-.88+.62*fract(clock*.96)));
+		float lit=guard*(.11+.53*chase+.17*surge+.52*pulse*surge)*smoothstep(.42,.55,stripe);
 		float rim=smoothstep(.72,.96,q.y);
 		ALPHA=.045+.26*rim+lit*(1.-rim);
 	}else if(UV.x>8.5){
@@ -34,7 +35,7 @@ void fragment(){
 		float d=dot(q,q);
 		float ring=1.-smoothstep(.0,1.,d);
 		float streak=(1.-q.x)/(1.+420.*q.y*q.y);
-		ALPHA=ring*(.48/(1.+8.*d)+.35*streak);
+		ALPHA=ring*(1.+.38*surge)*(.48/(1.+8.*d)+.35*streak);
 	}else if(UV.x>1.5){
 		// Filter each bank of wire independently and vary the highlight
 		// near the supports, where the corner lamps graze the weave.

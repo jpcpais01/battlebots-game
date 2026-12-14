@@ -1242,6 +1242,45 @@ func sticker(kind, alpha):
 		draw_arc(Vector2(-14, -10), 8., 3.45, 4.96, 7, gleam, 4., true)
 
 
+func introductions(b, y):
+	var show = b.entrance
+	var t = show.time
+	var right = w - hud_x
+	var label = Spec.venues[game.cup].to_upper() if game.match_type == "cup" else "QUICK FIGHT"
+	fight_panel(hud_x,hud_top+4,236,36,Color("132537db"),Color("060d18ec"))
+	stripe(hud_x,hud_top+4,4,36,ORANGE,0.)
+	txt("LIVE",hud_x+17,hud_top+22,16,ORANGE,0,2)
+	title(label,hud_x+73,hud_top+22,17,WHITE,0,149)
+	if t < show.WIDE:
+		var i = int(t >= show.CUT)
+		var u = t-i*show.CUT
+		var amount = smoothstep(.08,.38,u)*(1.-smoothstep(1.86,show.CUT,u))
+		var x = lerpf(-402.,hud_x,amount)
+		var color = fighter_color(i)
+		var stats = b.bots[i].stats
+		fight_panel(x,y-98,355,114,Color("122942f3"),Color("030913f9"),14.)
+		stripe(x,y-98,5,114,color,0.)
+		stripe(x+5,y-98,247,2,color)
+		txt("BLUE CORNER" if !i else "ORANGE CORNER",x+22,y-78,16,color,0,2)
+		txt("%d KG   /   %d CM" % [stats[4],stats[5]],x+333,y-78,16,WHITE,2,1)
+		title(fighter_name(i),x+20,y-43,42,WHITE,0,293,.88,true)
+		factory_label(b.bots[i].parts,x+22,y-5)
+	elif t < 5.94:
+		var rise = smoothstep(show.WIDE,show.WIDE+.26,t)*(1.-smoothstep(5.58,5.94,t))
+		var top = y+84.-rise*88.
+		fight_panel(mid-266,top-28,532,56,Color("122942ee"),Color("030913f4"))
+		title(fighter_name(0),mid-42,top,27,fighter_color(0),2,204)
+		title("VS",mid,top,18,WHITE,1)
+		title(fighter_name(1),mid+42,top,27,fighter_color(1),0,204)
+	region("skip",right-210,y-35,132,70)
+	fight_panel(right-201,y-22,119,44,Color("102336cf"),Color("050d19c9"))
+	title("SKIP",right-158,y,17,WHITE,1)
+	icon("next",right-111,y,22,ORANGE)
+	region("back",right-70,y-35,70,70)
+	fight_panel(right-50,y-25,50,50,Color("102336dc"),Color("050d19dc"),9.)
+	icon("pause",right-25,y,22,WHITE)
+
+
 func live():
 	if game.ar and game.ar.state != game.AR.State.LOCKED:
 		placement()
@@ -1255,6 +1294,9 @@ func live():
 		return
 	var top = hud_top
 	var y = h - hud_bottom - 35
+	if b.entrance:
+		introductions(b,y)
+		return
 	for i in 2:
 		score_strip(i, top)
 	clock_plate(top)

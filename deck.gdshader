@@ -4,6 +4,7 @@ global uniform bool economy;
 uniform float radius = 4.85;
 uniform bool arena;
 uniform float sway;
+uniform vec2 procession;
 uniform vec4 flash;
 uniform vec3 flash_color;
 uniform sampler2D canvas_map : filter_linear_mipmap,repeat_disable;
@@ -137,6 +138,11 @@ void fragment(){
 			}
 		}
 		surface*=1.-.61*smoothstep(4.38,4.85,oct);
+		if(procession.x>0.){
+			vec2 local=vec2(abs(p.x)-(p.x<0.?procession.x:procession.y),p.y);
+			vec3 tint=p.x<0.?vec3(.085,.62,1.):vec3(1.,.29,.052);
+			surface+=tint*(.32*pool(local,1.64)+.19*pool(vec2(abs(p.y)-1.4,abs(p.x)-radius)*vec2(1.,.28),15.))*(.54+grain);
+		}
 	}
 	ALBEDO=surface;
 }

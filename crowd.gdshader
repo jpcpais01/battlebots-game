@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded,cull_disabled;
 uniform sampler2D figures : filter_linear_mipmap,repeat_disable;
 uniform float cheer;
+uniform bool tunnels;
 uniform float clock;
 uniform vec3 team:source_color;
 varying vec3 tint;
@@ -9,6 +10,10 @@ varying float flash;
 
 void vertex(){
 	float phase=UV2.x;
+	if(phase>10.){
+		if(tunnels) VERTEX.y-=8.;
+		phase-=12.56637061;
+	}
 	float arm=UV2.y;
 	float noise=sin(phase*13.);
 	float surge=sin(clock*(7.+noise*1.7)+phase);
@@ -24,6 +29,11 @@ void vertex(){
 	// Reach above the normal cheer on a last-second recovery.
 	reaction=max(reaction,1.42*smoothstep(.82,1.32,cheer));
 	float response=reaction*(.7+.3*noise)+.095*follow;
+	// A roar travels out from the lower bowl. Fans catch alternating
+	// corner lights along the leading edge, including recorded reactions.
+	float wave=max(0.,cos(sector*1.37-clock*3.4+row*.48));
+	wave=wave*wave*wave*smoothstep(.15,.96,cheer);
+	response+=wave*.49;
 	float rise=response*(.13+.095*surge);
 	VERTEX.y+=sin(clock*3.+phase)*.021+rise;
 	VERTEX.y+=arm*(response*(.28+.13*surge)+.038*sin(phase+clock*4.45));
@@ -42,6 +52,7 @@ void vertex(){
 	tint+=vec3(.018,.04,.083)*far_seat;
 	// Travelling light catches raised hands and shoulders across a section.
 	tint+=lamp*head*follow*(.086+.19*reaction);
+	tint+=wave*mix(vec3(.045,.31,.53),vec3(.59,.15,.04),warm)*(.33+.56*head);
 	flash=COLOR.a*smoothstep(.9,1.,sin(clock*2.7+phase*37.))*(.98+.86*response+.56*far_seat);
 }
 void fragment(){

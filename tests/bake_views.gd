@@ -21,6 +21,7 @@ func bake():
 	game.parts = [0, 0, 0, 0, 0, 0]
 	game.paint = 0
 	game.start("quick")
+	game.action("skip")
 	var b = game.bout
 	b.referee.visible = false
 	for i in 121:

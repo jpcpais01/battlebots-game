@@ -112,7 +112,8 @@ func follow(pair, hz):
 	var last := Vector2.ZERO
 	var recorded = {}
 	var last_tick = 0
-	for t in 110 * hz:
+	# Keep the entire 110-second replay and round budget after both walkouts.
+	for t in (110 + ceili(b.delay)) * hz:
 		game._process(1. / hz)
 		if b.exiting > 0 or game.page != "fight":
 			break

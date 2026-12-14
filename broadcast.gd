@@ -18,6 +18,7 @@ var sound
 var elapsed = 0.
 const WALKOUT = 1.84
 var delay = WALKOUT
+var entrance
 var flash = Vector4.ZERO
 var exiting = 0.
 var accumulator = 0.
@@ -304,6 +305,9 @@ func frame_fighters(dt: float, cut_now: bool):
 		high += clampf(visor - high, 0., budget)
 	high -= cam.position.dot(ceiling)
 	low -= cam.position.dot(floor_plane)
+	# Leave boot clearance for the coach strip during fast recoveries.
+	if !suit:
+		low += .055
 	var lift = clampf((high - low) * .5, minf(0., -low), maxf(0., high))
 	var retreat = maxf(0., (high + low) * .5 / slope)
 	# Release spare room slowly between strikes. Start a new shot already
@@ -618,10 +622,37 @@ func end_replay():
 		sound.play("live", -14.)
 
 
+func open_gates():
+	entrance = preload("res://walkout.gd").new()
+	add_child(entrance)
+	entrance.prepare(self)
+	delay = entrance.DURATION
+
+
+func start_round():
+	delay = 0.
+	entrance.finish(self)
+	entrance.queue_free()
+	entrance = null
+	camera(0.)
+	# Meet the patrol at its actual start. The short AR/Skybreak opener
+	# uses a camera-relative lane that would pop sideways on this shot.
+	referee.position = referee.flight
+	referee.rotation.y = 0.
+	referee.animate(0.,0.,0.,0.,0.,0.,.11)
+
+
 func update(dt):
 	elapsed += dt
 	special_clock -= dt
 	banner -= dt
+	if entrance:
+		if delay > dt:
+			delay -= dt
+			entrance.present(self, dt)
+		else:
+			start_round()
+		return
 	if delay > 0:
 		if delay > 1.47 and delay - dt <= 1.47:
 			sound.play("pip_ready", -13.)
@@ -713,7 +744,7 @@ func update(dt):
 			fx[i].render(bots[i], poses[i], render_time, cam.global_position)
 	if suit:
 		suit.show_suits(bots, render_time, cam.global_position, exiting > 0.)
-	if history.is_empty() and !tracked_camera:
+	if history.is_empty() and !tracked_camera and (delay > 0. or suit or cut <= 0.):
 		referee.introduce(delay, cam)
 	if exiting > 0.:
 		if !tracked_camera:
