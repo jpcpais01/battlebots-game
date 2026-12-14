@@ -192,17 +192,17 @@ func _process(dt):
 	if !enabled:
 		return
 	if can_comment():
-		booth.advance(dt, speaker)
+		booth.advance(dt, speaker, caller.playing)
 	if bell_in > 0.:
 		bell_in -= dt
 		if bell_in <= 0.:
 			play("bell", -9., .83, 0., 3)
 	# Keep the booth audible between syllables, even on a long call.
-	speaker.volume_db = move_toward(speaker.volume_db, -8. if caller.playing else -.5,
+	speaker.volume_db = move_toward(speaker.volume_db, -12. if caller.playing else -.5,
 		dt * (180. if caller.playing else 42.))
 	# Ride the effects pool under the call, never gate a fresh strike.
 	# Restore the crowd slowly so adjacent words don't pump the ambience.
-	var target := 1. if speaker.playing else 0.
+	var target := 1. if speaker.playing or caller.playing else 0.
 	var before := duck
 	duck = move_toward(duck, target, dt * (15. if target > duck else 3.8))
 	if before != duck:

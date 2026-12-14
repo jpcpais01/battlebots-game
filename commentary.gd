@@ -4,7 +4,7 @@ extends RefCounted
 const LEAD = 0
 const ANALYST = 1
 const ROBOT = 2
-const HISTORY = 24
+const HISTORY = 38
 const LATE_RISE = 16
 const EXCLAMATIONS = ["pop0", "pop1", "pop2", "pop3", "pop4", "pop5", "pop6", "pop7",
 	"oh0", "oh1", "oh2", "oh3", "oh4", "oh5"]
@@ -34,6 +34,17 @@ var streak = 0
 var last_blocker = -1
 var behind = [false, false]
 var next_stat = 0.
+var next_exchange = 0.
+var next_drive = 0.
+var count_live = false
+# Replies refer to the specific contact the audience just heard.
+const READS = {
+	"drive0": ["range0"], "drive1": ["arc"], "drive3": ["range0"],
+	"drive6": ["stomp"], "drive8": ["burn"], "drive10": ["lift"],
+	"drive12": ["axe"], "swing0": ["turn0", "turn1"],
+	"swing1": ["turn1", "turn0"], "swing2": ["turn0", "turn1"],
+	"throw0": ["throw3"], "throw1": ["throw3"], "throw2": ["throw3"]
+}
 var next_swing = 0.
 var last_reaction = -10.
 var terminal = false
@@ -73,6 +84,9 @@ func reset():
 	last_blocker = -1
 	behind.fill(false)
 	next_stat = 0.
+	next_exchange = 0.
+	next_drive = 0.
+	count_live = false
 	next_swing = 0.
 	last_reaction = -10.
 	terminal = false
@@ -100,7 +114,11 @@ func offer(keys, role, rank, lifetime = 1.24, delay = .14, count_call = false):
 	# Urgent calls may use the breathing room after a read, never the read itself.
 	if role == ROBOT and time < next_stat and !terminal:
 		return
-	var ready = minf(free_at, speaking_to + .09) if rank >= 9 else free_at
+	var ready = free_at
+	if rank >= 10 or count_call:
+		ready = minf(ready, speaking_to + .1)
+	elif rank == 9:
+		ready = minf(ready, speaking_to + .84)
 	if maxf(time + delay, ready) > time + lifetime:
 		return
 	var priority = rank
@@ -115,7 +133,7 @@ func offer(keys, role, rank, lifetime = 1.24, delay = .14, count_call = false):
 	var start = random.randi_range(0, keys.size() - 1)
 	for i in keys.size():
 		var key = keys[(i + start) % keys.size()]
-		if !voices.has(key) or used.has(key) or key in recent or key == opener or key == finisher:
+		if !voices.has(key) or used.has(key) or key in recent or key == opener or (key == finisher and keys.size() > 1):
 			continue
 		pending = {
 			"key": key, "role": role, "priority": priority, "count_call": count_call,
@@ -124,26 +142,16 @@ func offer(keys, role, rank, lifetime = 1.24, delay = .14, count_call = false):
 		return
 
 
-func watch_count(beat, standing):
-	# Come in just after Pip. Short reactions leave room for the next beat.
-	if standing:
-		if beat >= 8:
-			offer(["rise0", "rise1", "rise2"], LEAD, LATE_RISE, 1.2, .06, true)
-			# If all three get-up calls were used, go straight to disbelief.
-			offer(["shock1", "shock3", "oh0", "oh5"], LEAD, 15, 1.2, .08, true)
-		else:
-			offer(["rise0", "rise1", "rise2"], LEAD, 10, .9, .09, true)
-			offer(["recovery", "recover1", "recover2"], ANALYST, 9, .9, .14, true)
-		return
-	match beat:
-		2:
-			offer(["ground0"], ANALYST, 9, .73, .41, true)
-		5:
-			offer(["danger0", "danger1"], LEAD, 10, .71, .46, true)
-		7:
-			offer(["react0"], ANALYST, 11, .65, .51, true)
-		8:
-			offer(["pop7", "pop0", "pop1", "oh1"], LEAD, 12, .91, .43, true)
+func watch_count(beat):
+	# A rise event fires when the fighter is upright. A recovery roll
+	# alone isn't enough to call it, especially on the last beat.
+	if beat >= 8:
+		offer(["last" + str(beat)], LEAD, LATE_RISE + 1, 1.2, .06, true)
+		offer(["rise0", "rise1", "rise2"], LEAD, LATE_RISE, 1.2, .06, true)
+		offer(["late0", "late1", "late2"], ANALYST, 15, 1.2, .08, true)
+	elif beat > 1 or random.randf() < .4:
+		offer(["rise0", "rise1", "rise2"], LEAD, 10, .9, .09, true)
+		offer(["recovery", "recover1", "recover2"], ANALYST, 9, .9, .14, true)
 
 
 func observe(sim, enabled):
@@ -151,6 +159,7 @@ func observe(sim, enabled):
 		return
 	var a = sim.fighters[0]
 	var b = sim.fighters[1]
+	count_live = sim.count != null
 	if sim.result != -1:
 		terminal = true
 		pending = {}
@@ -158,6 +167,8 @@ func observe(sim, enabled):
 			return
 		# The lead can come in right after the last word of the prior call.
 		free_at = maxf(time, speaking_to + .12)
+		if sim.finished_by >= 0:
+			offer(["finish0"], LEAD, 21, 3.7, .14)
 		if sim.cause == "DECISION":
 			offer(["decision"], LEAD, 20, 3.7)
 		else:
@@ -178,9 +189,10 @@ func observe(sim, enabled):
 		elif event[0] == "up":
 			prior_down[event[1]] = 0.
 			if enabled:
-				watch_count(event[2], true)
-		elif enabled and event[0] == "count" and !sim.count.rising:
-			watch_count(event[2], false)
+				watch_count(event[2])
+		elif event[0] == "count":
+			# Pip owns the count. Don't queue a new voice over the next number.
+			pending = {}
 	if sim.count:
 		return
 	for i in 2:
@@ -198,12 +210,14 @@ func observe(sim, enabled):
 				offer(["swing0", "swing1", "swing2"], LEAD, 9, 1.16)
 	if !enabled or time < next_read or time < free_at - .46:
 		return
-	next_read = time + random.randf_range(1.7, 2.7)
+	next_read = time + random.randf_range(3.2, 5.4)
 	if maxf(a.down, b.down) > .05:
 		return
 	# Re-check gauges and positions just before a read. These windows are
 	# deliberately shorter than calls about durable milestones.
 	var low = minf(a.hp, b.hp)
+	if sim.seconds > 76. and absf(a.hp - b.hp) < 7.:
+		offer(["close0", "close1"], LEAD, 7, .6)
 	if low < 31.:
 		if !used.has("critical") and !used.has("critical1"):
 			offer(["critical", "critical1"], ROBOT, 6, .6)
@@ -216,7 +230,7 @@ func observe(sim, enabled):
 		offer(["close"], ROBOT, 4, .45)
 	if minf(a.energy, b.energy) < 21.:
 		offer(["low_power"], ANALYST, 5, .42)
-	if maxf(a.pos.length(), b.pos.length()) >= 3.:
+	if maxf(a.pos.length(), b.pos.length()) >= sim.fence_radius - sim.Spec.APRON - .75:
 		offer(["pressure", "pressure1"], ANALYST, 4, .46)
 	if sim.seconds < 10.:
 		if a.mass == b.mass:
@@ -267,6 +281,8 @@ func contact(sim, e, enabled):
 				offer(["blocks", "blocks1"], ROBOT, 8, 1.5)
 			if move == "Arc Flash":
 				offer(["arc"], ANALYST, 7)
+			elif move == "Crosscut":
+				offer(["pry"], ANALYST, 7)
 		return
 	var breakthrough = streak >= 2 and last_blocker == 1 - e[1]
 	streak = 0
@@ -289,7 +305,10 @@ func contact(sim, e, enabled):
 	elif e[5]:
 		offer(["down0", "down1", "down2", "down3", "down4", "down5"], LEAD, 10, 1.23, .07)
 	elif e[7] >= 0:
-		offer(["drive" + str(e[7])], LEAD, 9, .88, .08)
+		if time >= next_drive and e[4] >= 4.:
+			offer(["drive" + str(e[7])], LEAD, 9, .88, .08)
+		if move == "Reap Kick" and zone == 5:
+			offer(["reap"], ANALYST, 7, .88)
 	elif tag == "COUNTER":
 		offer(["counter0", "counter1", "counter3", "counter4"], LEAD, 7, .74, .08)
 		offer(["counter2", "counter5"], ANALYST, 5, .93)
@@ -325,15 +344,15 @@ func contact(sim, e, enabled):
 			offer(["fast", "fast1"], ROBOT, 5, .98)
 	# Short spontaneous calls expire almost immediately. Never shout about
 	# a routine jab, a blocked hit, or an impact from several beats ago.
-	if move not in sim.GRABS and time - last_reaction > 4.:
-		if breakthrough or (e[4] >= 15. and random.randf() < .54):
+	if !e[5] and !separated and e[7] < 0 and move not in sim.GRABS and time - last_reaction > 8.:
+		if (breakthrough and e[4] >= 10.) or (e[4] >= 16. and random.randf() < .48):
 			offer(SHOCK, LEAD, 9, .42, .055)
-		elif e[4] >= 10. and random.randf() < .58:
+		elif e[4] >= 12. and random.randf() < .34:
 			offer(EXCLAMATIONS, LEAD, 9, .35, .055)
 
 
 func highlight():
-	if terminal:
+	if terminal or count_live or pending.get("count_call", false):
 		return
 	if !pending.is_empty() and pending.priority < 8:
 		pending = {}
@@ -355,7 +374,7 @@ func evacuate():
 	exit_deadline = time + 3.19
 
 
-func advance(dt, player):
+func advance(dt, player, referee_speaking = false):
 	time += dt
 	if terminal and exit_deadline and outro and pending.is_empty() and time >= free_at:
 		if voices.has(outro) and time + .18 + voices[outro].get_length() < exit_deadline:
@@ -366,7 +385,7 @@ func advance(dt, player):
 	if time > pending.until:
 		pending = {}
 		return
-	if time < pending.at or player.playing:
+	if time < pending.at or player.playing or referee_speaking:
 		return
 	var key = pending.key
 	if exit_deadline and time + voices[key].get_length() > exit_deadline:
@@ -374,6 +393,8 @@ func advance(dt, player):
 		return
 	if key.begins_with("open"):
 		opener = key
+	if key.begins_with("drive"):
+		next_drive = time + 7.5
 	if key.begins_with("swing"):
 		next_swing = time + 10.
 	if key.begins_with("ko"):
@@ -381,29 +402,43 @@ func advance(dt, player):
 	last_role = pending.role
 	turns[last_role] += 1
 	if last_role == ROBOT:
-		next_stat = time + 13.
+		next_stat = time + 18.
 	last_line = key
 	used[key] = true
 	recent.append(key)
 	if recent.size() > HISTORY:
 		recent.pop_front()
 	var count_call = pending.get("count_call", false)
-	var comeback = count_call and pending.priority == LATE_RISE
+	var comeback = count_call and pending.priority >= LATE_RISE
 	pending = {}
 	player.stream = voices[key]
 	player.play()
 	speaking_to = time + player.stream.get_length()
-	free_at = speaking_to + random.randf_range(.88, 1.62)
-	if count_call:
-		if comeback:
-			var response = player.stream.get_length() + .10
-			offer(["shock0", "shock1", "shock3", "oh0", "oh5"], LEAD, 12, response + .31, response, true)
+	free_at = speaking_to + random.randf_range(2.15, 3.65)
+	if terminal:
+		free_at = speaking_to + .55
 		return
-	if key in EXCLAMATIONS or key in SHOCK:
+	if comeback:
+		reply(["late0", "late1", "late2"], true)
+		return
+	var reaction = key in EXCLAMATIONS or key in SHOCK
+	if reaction:
 		last_reaction = time
-		# Answer an actual live exclamation on the other mic. This is a
-		# low-priority slot so a new event can supersede it at any time.
-		if random.randf() < .72:
-			var reply_at = player.stream.get_length() + .13
-			free_at = time + reply_at
-			offer(["react0", "react1", "react2", "react3"], ANALYST, 7, reply_at + .24, reply_at)
+	if count_live or count_call or time < next_exchange:
+		return
+	if reaction and random.randf() < .31:
+		reply(["react0", "react1", "react2", "react3"])
+	elif READS.has(key) and random.randf() < .48:
+		reply(READS[key])
+
+
+func reply(keys, comeback = false):
+	# Allow a natural handoff without shortening the regular cooldown
+	# when no fresh answer is available. Big events can replace the reply.
+	var wait = speaking_to - time + random.randf_range(.21, .43)
+	var resume = free_at
+	free_at = time + wait
+	offer(keys, ANALYST, 7, wait + .24, wait, comeback)
+	free_at = resume
+	if !pending.is_empty():
+		next_exchange = time + 12.

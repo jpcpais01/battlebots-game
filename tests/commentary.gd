@@ -30,11 +30,12 @@ func test():
 	mix.set_process(false)
 	var desk = mix.booth
 	desk.random.seed = 83
-	if desk.voices.size() != 160:
+	if desk.voices.size() != 181:
 		printerr("Incomplete voice bank: ", desk.voices.size())
 		quit(1)
 		return
 	var roles = JSON.parse_string(FileAccess.get_file_as_string("res://tools/commentary.json"))
+	assert(roles.size() == desk.voices.size())
 	for key in roles:
 		assert(desk.voices.has(key))
 		var stream = desk.voices[key]
@@ -44,6 +45,7 @@ func test():
 	check_priority(desk)
 	check_reactions(desk)
 	check_count(desk)
+	check_specials(desk)
 	check_matches(desk, roles)
 	mix.enabled = false
 	await process_frame
@@ -179,11 +181,27 @@ func check_reactions(desk):
 			continue
 		desk.advance(player.stream.get_length(), player)
 		assert(desk.last_line == "pop0")
-		desk.advance(.16, player)
+		desk.advance(.44, player)
 		assert(desk.last_role == desk.ANALYST and desk.last_line.begins_with("react"))
 		answered = true
 		break
 	assert(answered)
+
+
+func check_specials(desk):
+	var sim = Bout.new([Spec.standard, Spec.standard], 37)
+	var player = ClockPlayer.new()
+	for i in Spec.FX_OWNER.size():
+		desk.reset()
+		desk.recent.clear()
+		var slot = 4 if i in Spec.HAND_FX else 5
+		var move = Spec.models[slot][Spec.FX_OWNER[i]]
+		desk.contact(sim, ["hit", 0, "CLEAN", 1, 13., false, Vector3.ZERO, i, 0., move], true)
+		desk.advance(.1, player)
+		assert(desk.last_line == "drive" + str(i))
+		desk.advance(4., player)
+		desk.contact(sim, ["hit", 0, "CLEAN", 1, 13., false, Vector3.ZERO, (i+1)%13, 0., move], true)
+		assert(!desk.pending.get("key", "").begins_with("drive"))
 
 
 func check_matches(desk, roles):
@@ -218,9 +236,10 @@ func check_matches(desk, roles):
 				break
 		assert(sim.result >= 0 and desk.terminal)
 		full += int(!desk.turns.has(0))
+	print("Commentary calls ", counts, " unique ", unique.size(), " all three voices ", full, "/12")
 	assert(full >= 8 and unique.size() >= 55)
 	assert(counts[0] > counts[1] + counts[2] and counts[1] >= 10 and counts[2] >= 8)
-	print("Commentary calls ", counts, " unique ", unique.size(), " all three voices ", full, "/12")
+
 
 func check_count(desk):
 	var player = ClockPlayer.new()
@@ -240,18 +259,17 @@ func check_count(desk):
 			for i in 60:
 				desk.advance(1. / 60., player)
 			assert(!desk.last_line.begins_with("rise") and !desk.last_line.begins_with("ko"))
-		assert(desk.used.has("ground0") and desk.used.has("react0"))
-		assert(desk.used.has("danger0") or desk.used.has("danger1"))
+		assert(desk.used.is_empty() and desk.pending.is_empty())
 		if stood:
 			bot.down = 0.
 			sim.count = null
 			sim.events.assign([["up", 1, 9]])
 			desk.observe(sim, true)
 			desk.advance(.12, player)
-			assert(desk.last_line.begins_with("rise"))
+			assert(desk.last_line == "last9")
 			desk.highlight()
-			desk.advance(player.stream.get_length() + .15, player)
-			assert(desk.last_line in ["shock0", "shock1", "shock3", "oh0", "oh5"])
+			desk.advance(player.stream.get_length() + .44, player)
+			assert(desk.last_role == desk.ANALYST and desk.last_line.begins_with("late"))
 		else:
 			sim.result = 0
 			sim.cause = "KNOCKOUT"
@@ -259,5 +277,7 @@ func check_count(desk):
 			desk.observe(sim, true)
 			desk.advance(.55, player)
 			assert(!desk.last_line.begins_with("ko"))
-			desk.advance(.16, player)
+			desk.advance(.16, player, true)
+			assert(desk.last_line.is_empty())
+			desk.advance(.02, player)
 			assert(desk.last_line.begins_with("ko"))

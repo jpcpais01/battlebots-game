@@ -1,5 +1,12 @@
 # Playtest record
 
+## 0.29.0 — Ringside voices
+
+- Replaced all three booth voices and Pip. Packed 181 English calls and ten count beats. Compared 0.28.0 and 0.29.0 sound banks by cue. Only pip1 through pip10 changed. The new numbers including their room tails last 0.62 to 0.77 seconds. Added a hold on new commentary while Pip speaks, a history of 38 calls and occasional event-specific replies.
+- Godot 4.7.2 with disposable profiles. The same twelve seeded matches went from 324 calls to 237 (146 lead, 66 analyst and 25 statistics). All three spoke in all twelve matches, with 111 distinct lines overall. The commentary suite checked the thirteen special calls, late recovery and follow-up, AR tracking loss, pause, coaching, stale calls, replay and outro.
+- The 128-cue audio test passed including mute, pause, layers and replay. The synthetic voice coach test passed at 30% tempo variation. Standing count cases rose at one, four and nine and stayed down at ten. The 66-entry release history passed touch, scrollbar and Back at 1280 × 720 on desktop Mesa software GLES.
+- Verified games.battlebots.pit 0.29.0 (66), ARM64, 16 KiB alignment and v2/v3 signatures with the 0.28.0 certificate. Reused the previous native Android host and AR bridge, updated the manifest versions and checked all 224 game entries against the new export. APK SHA-256 `00c85d8855f4571e1069e3c3df8534dbe8dda54875337e7f451036581be6212d`. No on-device installation, speaker, live camera or phone performance test.
+
 ## 0.28.0 — Sable, Relay and the standing count
 
 - Added six assemblies each for Sable Mantis and Relay Current. The six full factory lines have individual marks on the robots and in the garage and shop. Kept experimental Forge X at fist index 4. The new IDs are 5 and 6. Rebuilt the panel atlas and per-part occlusion. Garage renders prompted more headroom and fewer repeated badges on Relay.

@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["0.29.0", "Ringside voices", "Nathaniel calls the action, Jamal breaks down the exchanges and Jax weighs in with the numbers. All thirteen specials have dedicated calls. Listen for Pip’s new count. The booth leaves more room for the hits and the crowd."],
 	["0.28.0", "Sable and Relay", "Meet two new manufacturers in Garage → Factory Sets. Sable Mantis twists guards open with Crosscut and sweeps planted legs with Reap Kick. Relay Current recovers energy with Lift Hook and drops an Axe Heel onto the body. Mix their twelve parts with your collection. Look for factory marks on the armor and part cards. During counts, watch bots shift their weight and struggle to their feet."],
 	["0.27.0", "Fight night", "Quick fights and cups open with two walkouts, corner introductions and a glove touch under Pip's watch. Catch the new music, sparks and waves of light in the stands. Tap Skip to go straight to the bell."],
 	["0.26.0", "Air combat", "Skybreak pilots bank, counter-launch and dive into a cross or high kick. Watch for twin Comet shots, smoke curling off the deck and a burst of thrust as a pilot brakes for landing. A late sidestep can leave the attacker wide open."],

@@ -36,59 +36,48 @@ def decode(path):
     return x[max(0, active[0]-960):active[-1]+2640]
 
 
-def robot(x, key):
-    # A low metallic double with a dry center for consonants and numbers.
-    x = signal.resample_poly(x, 107, 100)
-    n = np.arange(len(x))
-    phase = n * (2*np.pi/RATE)
-    metal = x * (.78 + .13*np.cos(phase*47))
-    for delay, freq in ((.006, 1.33), (.012, 2.21), (.018, .89)):
-        tap = n - RATE*(delay + .0007*np.sin(phase*freq))
-        metal += .16*np.interp(tap, n, x, left=0.)
-    # Follow the voice's energy in each frequency band with a synthetic
-    # carrier. Leave a parallel human channel for the consonants.
-    edges = np.geomspace(85, 9100, 27)
-    fundamental = 91 + sum(key.encode()) % 9
-    carrier = signal.sawtooth(phase*fundamental) + .55*signal.sawtooth(phase*(fundamental + 2.4))
+def machine(x, referee=False):
+    """Keep the original diction. The synthetic layer follows the speaker's vowels."""
+    t = np.arange(len(x)) / RATE
+    # Pip projects through a little PA horn. The booth gets a deeper,
+    # quieter subharmonic double that stays fixed across all stat calls.
+    hz = 174 if referee else 92
+    phase = 2*np.pi*hz*t + .34*np.sin(2*np.pi*3*t)
+    carrier = signal.sawtooth(phase) + .4*signal.sawtooth(phase*1.5)
     synth = np.zeros_like(x)
-    envelope = signal.butter(2, 34, fs=RATE, output='sos')
+    envelope = signal.butter(2, 46, fs=RATE, output="sos")
+    edges = np.geomspace(105, 7400, 29)
     for lo, hi in zip(edges, edges[1:]):
-        band = signal.butter(2, [lo, hi], btype='bandpass', fs=RATE, output='sos')
+        band = signal.butter(2, [lo, hi], btype="bandpass", fs=RATE, output="sos")
         drive = signal.sosfilt(band, carrier)
         level = signal.sosfilt(envelope, np.abs(signal.sosfilt(band, x)))
         synth += level*drive/(np.std(drive) + .005)
-    metal = .54*metal + .58*synth*np.std(x)/max(.0001, np.std(synth))
-    # Short rising servo sound at the mic switch.
-    t = np.arange(int(.073*RATE))/RATE
-    hz = (196, 220, 247)[sum(key.encode()) % 3]
-    sweep = 2*np.pi*hz*(t + 8*t*t)
-    cue = .07*(np.sin(sweep) + .42*np.sin(sweep*2))*np.hanning(len(t))
-    return np.concatenate((cue, metal))
+    synth *= np.std(x)/max(.0001, np.std(synth))
+    delay = (.006 if referee else .011) + .0007*np.sin(t*2*np.pi*1.8)
+    double = np.interp(t-delay, t, x, left=0.)
+    if referee:
+        return .72*x + .28*synth + .19*double
+    return .82*x + .2*synth + .105*double + .064*x*np.sin(t*2*np.pi*41)
 
 
 def master(x, key):
-    role, text = SCRIPT[key]
+    role, _ = SCRIPT[key]
     if role == "robot":
-        x = robot(x, key)
-    # Leave space for breaths and stress, especially on the analyst mic.
-    goal = .45 + len(text.split()) * (.265 if role == "lead" else .306)
-    limit = {"lead": 1.12, "analyst": 1.055, "robot": 1.13}[role]
-    tempo = np.clip(len(x)/(RATE*goal), 1., limit)
-    if key == "short":
-        tempo = max(tempo, len(x)/(RATE*2.85))  # Fit the 3.19 second evacuation window.
-    high = {"robot": 72, "lead": 84, "analyst": 78}[role]
+        x = machine(x)
+    # Preserve the actor's phrasing and dynamic range. A little upper
+    # midrange helps phone speakers carry words over metal impacts.
+    high = {"robot": 68, "lead": 80, "analyst": 74}[role]
     x[:160] *= np.linspace(0, 1, 160)
-    x[-480:] *= np.linspace(1, 0, 480)
+    x[-320:] *= np.linspace(1, 0, 320)
     filters = [
-        f"highpass=f={high}", "equalizer=f=290:t=q:w=1:g=-1.9",
-        "equalizer=f=2550:t=q:w=1.1:g=1.35", "lowpass=f=11600",
-        f"atempo={tempo:.4f}",
-        "acompressor=threshold=0.075:ratio=2.3:attack=6:release=90:makeup=1.4",
-        "loudnorm=I=-16:LRA=7:TP=-2.5", "aresample=32000"
+        f"highpass=f={high}", "equalizer=f=320:t=q:w=1:g=-1.2",
+        "equalizer=f=2900:t=q:w=1.1:g=1.55", "lowpass=f=13700",
+        "acompressor=threshold=0.11:ratio=2:attack=10:release=115:makeup=1.3",
+        "loudnorm=I=-16:LRA=10:TP=-2.5", "aresample=32000"
     ]
     return ffmpeg([
         "-f", "f32le", "-ar", str(RATE), "-ac", "1", "-i", "-",
-        "-af", ",".join(filters), "-codec:a", "libmp3lame", "-b:a", "64k",
+        "-af", ",".join(filters), "-codec:a", "libmp3lame", "-b:a", "96k",
         "-map_metadata", "-1", "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3"
     ], x.astype("<f4").tobytes())
 

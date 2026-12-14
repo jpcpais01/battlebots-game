@@ -1,4 +1,4 @@
-"""Bake the original sound bank with Python 3, NumPy, SciPy and FFmpeg with libflite."""
+"""Bake the original sound bank with Python 3, NumPy, SciPy and FFmpeg."""
 from pathlib import Path
 import struct
 import numpy as np
@@ -640,51 +640,45 @@ def flare():
     s.save("release8", .54)
 
 
-def count_in():
-    """Use offline Flite only for articulation. Resynthesize on Pip's own oscillators."""
-    from scipy.ndimage import gaussian_filter1d
-    import subprocess
-
-    def spectrum(x):
-        return signal.stft(x, RATE, nperseg=1024, noverlap=896)[2]
-
-    def envelope(z):
-        return np.sqrt(gaussian_filter1d(abs(z)**2, 2.2, axis=0))
-
-    carrier_rng = np.random.default_rng(4)
-    words = "one two three four five six seven eight nine ten".split()
-    lengths = [.38, .36, .41, .40, .43, .46, .51, .38, .47, .54]
-    for beat, (word, seconds) in enumerate(zip(words, lengths), 1):
-        raw = subprocess.check_output([
-            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"flite=text={word}:voice=rms",
-            "-ar", str(RATE), "-f", "f32le", "-"
-        ])
-        src = np.frombuffer(raw, dtype="<f4")
-        voiced = np.flatnonzero(abs(src) > .007 * max(abs(src)))
-        shape = envelope(spectrum(src[max(0, voiced[0]-480):voiced[-1]+480]))
-        # The second register steps higher as the count tightens. Ten resolves low.
-        t = time(seconds)
-        u = t / seconds
-        contour = np.interp(u, [0, .13, .18, .62, .68, 1], [-2, 0, 2, 2, 0, -2])
-        pitch = 167 * 2**((contour + .46*beat) / 12)
-        if beat == 10:
-            pitch = np.interp(u, [0, .23, .62, .68, 1], [190, 213, 176, 141, 122])
-        phase = np.cumsum(pitch) / RATE
-        carrier = (phase % 1 - .5) + .36*((phase*.5) % 1 - .5) + .22*((phase*1.5) % 1 - .5)
-        z = spectrum(carrier + .025*carrier_rng.standard_normal(len(t)))
-        # Retain short sibilants and stops without copying any waveform.
-        pos = np.linspace(0, shape.shape[1]-1, z.shape[1])
-        a = pos.astype(int)
-        target = shape[:, a]*(1-(pos-a)) + shape[:, np.ceil(pos).astype(int)]*(pos-a)
-        freq = np.fft.rfftfreq(1024, 1/RATE)
-        presence = 1 + .68*np.exp(-((freq-2900)/1850)**2)
-        z *= target * presence[:, None] / (envelope(z) + 1e-8)
-        x = signal.istft(z, RATE, nperseg=1024, noverlap=896)[1][:len(t)]
-        x = signal.sosfilt(signal.butter(2, [82, 10200], 'bandpass', fs=RATE, output='sos'), x)
-        x = np.tanh(.39*x/np.std(x)) * np.clip((seconds-t)*100, 0, 1)
-        x = np.pad(x, (0, round(.15*RATE)))
-        x += .43*signal.fftconvolve(x, HALL)[:len(x)]
-        save("pip"+str(beat), x)
+def count_in(folder):
+    """Bake the referee separately so new effects never require a new voice session."""
+    if folder is None:
+        # Keep the existing ten masters when only rebuilding procedural SFX.
+        with (Path(__file__).resolve().parents[1] / "sound.bank").open("rb") as f:
+            magic, rate, count = struct.unpack("<4sII", f.read(12))
+            if magic != b"BOT1" or rate != RATE:
+                raise ValueError("Incompatible count bank")
+            needed = {"pip"+str(n) for n in range(1, 11)}
+            for _ in range(count):
+                name, channels, loop, size = struct.unpack("<16sIII", f.read(28))
+                name = name.rstrip(b"\0").decode()
+                data = f.read(size)
+                if name in needed:
+                    bank[name] = channels, loop, data
+                    needed.remove(name)
+            if needed:
+                raise ValueError("Missing count recordings")
+    else:
+        from pack_commentary import decode, machine, ffmpeg
+        for beat in range(1, 11):
+            name = "pip" + str(beat)
+            x = decode(folder / (name + ".wav"))
+            # Keep the final bell clear and leave space before the next beat.
+            limit = .51 if beat == 10 else .64
+            if len(x) > RATE*limit:
+                raw = ffmpeg(["-f", "f32le", "-ar", str(RATE), "-ac", "1", "-i", "-",
+                              "-af", f"atempo={len(x)/(RATE*limit):.4f}", "-f", "f32le"],
+                             x.astype("<f4").tobytes())
+                x = np.frombuffer(raw, "<f4").astype(float)
+            x = machine(x, referee=True)
+            x = signal.sosfilt(signal.butter(2, [155, 8700], "bandpass", fs=RATE, output="sos"), x)
+            x = np.tanh(.32*x/np.std(x))
+            x[:96] *= np.linspace(0, 1, 96)
+            x[-256:] *= np.linspace(1, 0, 256)
+            x = np.pad(x, (0, round(.10*RATE)))
+            x += .26*signal.fftconvolve(x, HALL)[:len(x)]
+            x[-960:] *= np.linspace(1, 0, 960)
+            save(name, x)
 
     # A nearby shout, then a second wave from the back rows as the bot stands.
     t = time(3.55)
@@ -731,7 +725,7 @@ def series_two():
         s.save("release"+str(k), .52)
 
 
-def bake():
+def bake(count_folder=None):
     impacts()
     drives()
     releases()
@@ -739,7 +733,7 @@ def bake():
     ambience()
     referee()
     flare()
-    count_in()
+    count_in(count_folder)
     series_two()
     path = Path(__file__).resolve().parents[1] / "sound.bank"
     with path.open("wb") as out:
@@ -752,4 +746,7 @@ def bake():
 
 
 if __name__ == "__main__":
-    bake()
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--count-folder", type=Path, help="Directory with pip1.wav through pip10.wav")
+    bake(parser.parse_args().count_folder)
