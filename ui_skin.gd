@@ -445,10 +445,19 @@ func factory_label(kit, x, y):
 	txt(Spec.makers[maker] + "  /  " + model, x + 34, y, 17, Color(Spec.fx[maker]), 0, 1, false, .91)
 
 
-func marque(j, x, y):
+func marque(j, x, y, scale_mark = 1.):
 	var color = Color(Spec.fx[j])
-	draw_set_transform(Vector2(x, y))
+	draw_set_transform(Vector2(x, y), 0., Vector2.ONE * scale_mark)
 	match j:
+		Spec.SABLE:
+			for side in [-1, 1]:
+				var pts = PackedVector2Array()
+				for d in [Vector2(12,-9),Vector2(-6,-9),Vector2(-12,1),Vector2(0,1),Vector2(2,-2),Vector2(-5,-2),Vector2(-3,-5),Vector2(9,-5)]:
+					pts.append(d*side)
+				draw_colored_polygon(pts, color)
+		Spec.RELAY:
+			for side in [-1, 1]:
+				draw_arc(Vector2(4.5*side,0),7.,0.,TAU,24,color,3.,true)
 		4:
 			path([-1, -11, 6, 0, 9, -4, 10, 4, 5, 10, -5, 10, -10, 3, -5, -2, -4, 3, -1, -11], color, 2.5)
 		0:

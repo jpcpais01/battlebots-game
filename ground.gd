@@ -17,14 +17,16 @@ var garage = false
 
 # Small, depth-tested optical blooms, submitted together even on mixed
 # builds. Positions in each manufacturer's own shell coordinates.
-const LIGHTS = [Color("ff8719"), Color("17faff"), Color("ffbe32"), Color("bd71ff"), Color("ff4813")]
+const LIGHTS = [Color("ff8719"), Color("17faff"), Color("ffbe32"), Color("bd71ff"), Color("ff4813"), Color("ff4656"), Color("47ffb2")]
 const EYES = [
 	Vector3(.079, .056, .212), Vector3(.076, .023, .26),
-	Vector3(.064, .046, .225), Vector3(0, .018, .224)
+	Vector3(.064, .046, .225), Vector3(0, .018, .224), Vector3.ZERO,
+	Vector3(.075, .041, .233), Vector3(.057, .028, .238)
 ]
 const PORT = [
 	Vector3(0, .307, .334), Vector3(.092, .29, .263),
-	Vector3(0, .345, .384), Vector3(0, .366, .221)
+	Vector3(0, .345, .384), Vector3(0, .366, .221), Vector3.ZERO,
+	Vector3(0, .276, .259), Vector3(0, .322, .252)
 ]
 var lamps = MultiMeshInstance3D.new()
 var count = 0
@@ -114,7 +116,7 @@ func glove(bot, side, size):
 
 func shade(bot, skull, chest, size):
 	# Losing a plate exposes the smaller frame and helmet underneath.
-	var torso = [.29, .241, .339, .22][bot.parts[1]] if bot.shields[1].visible else .151
+	var torso = [.29, .241, .339, .22, 0., .291, .261][bot.parts[1]] if bot.shields[1].visible else .151
 	var head = .166 if bot.shields[0].visible else .116
 	return Projection(
 		blocker(chest, torso * size),
@@ -126,12 +128,12 @@ func shade(bot, skull, chest, size):
 
 # Approximate the dominant reflected shell at the boot and shin separately.
 # The selected paint covers little of a Kite sole or Vector's titanium claws.
-const SHELL = [Color("cb874e"), Color("e1ece9"), Color("536377"), Color("877aca"), Color("c97542")]
-const TREAD = [Color("be713e"), Color("73e9ef"), Color("384150"), Color("b994fb")]
+const SHELL = [Color("cb874e"), Color("e1ece9"), Color("536377"), Color("877aca"), Color("c97542"), Color("594b45"), Color("53748a")]
+const TREAD = [Color("be713e"), Color("73e9ef"), Color("384150"), Color("b994fb"), Color.BLACK, Color("a16b52"), Color("62bc96")]
 # Load points in boot space. The toe follows the tread used for the heel
 # roll in Rig.heel_offset. Vector has a narrow heel and two separate claws.
-const SOLE_WIDTH = [.154, .112, .183, .161]
-const HEEL = [-.132, -.122, -.142, -.141]
+const SOLE_WIDTH = [.154, .112, .183, .161, 0., .149, .128]
+const HEEL = [-.132, -.122, -.142, -.141, 0., -.14, -.13]
 
 
 func footprint(limb, size, maker, paint, eco):
@@ -162,8 +164,8 @@ func reflect_boot(limb, size, maker, paint, width, heel, toe, halo):
 	# A smaller grazing angle reveals more of the leg in the satin deck.
 	var shallow = 1. - absf(ankle.direction_to(eye).y)
 	var gain = halo * (.54 + .45 * shallow * shallow) * (1.28 if garage else 1.)
-	var shin = SHELL[maker].lerp(paint, [.61, .34, .39, .46][maker])
-	var cap = TREAD[maker].lerp(paint, [.71, .08, .31, .09][maker])
+	var shin = SHELL[maker].lerp(paint, [.61, .34, .39, .46, 0., .53, .42][maker])
+	var cap = TREAD[maker].lerp(paint, [.71, .08, .31, .09, 0., .31, .54][maker])
 	band(mirror(ankle), mirror(limb[4].global_position), .175 * size, .38 * gain, .015, shin)
 	band(mirror(heel), mirror(toe), width, .23 * gain, .1, TREAD[maker])
 	band(mirror(toe), mirror(toe + UP * .22 * size), width, .44 * gain, .06, cap)
@@ -299,7 +301,7 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 					var sphere = body[side + 2]
 					var hand = Vector3(sphere.x, sphere.y, sphere.z)
 					var low = 1. - smoothstep(.17, .46, hand.y / scale1)
-					var radius = [.166, .157, .194, .146, .161][bot.parts[4]]
+					var radius = [.166, .157, .194, .146, .161, .166, .151][bot.parts[4]]
 					band(wrist, hand, (radius + .066 * (1. - low)) * scale1, .8 * low, .43 * low)
 					if low > .01 and !room:
 						var shell = SHELL[bot.parts[4]].lerp(color, .45)

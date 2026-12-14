@@ -96,7 +96,7 @@ func think(sim, i, gap):
 	# Recognize the flash after a sensor delay. One read per launch,
 	# and only a free bot can commit to the escape.
 	for bolt in shots:
-		if bolt.owner == i or s.read >= bolt.id or bolt.age < [.103, .075, .144, .095][a.kit[0]]:
+		if bolt.owner == i or s.read >= bolt.id or bolt.age < [.103, .075, .144, .095, 0., .112, .081][a.kit[0]]:
 			continue
 		s.read = bolt.id
 		if (bolt.pos-a.pos).dot(bolt.velocity) > 0.:

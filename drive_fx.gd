@@ -56,7 +56,7 @@ func record(frame, height: float):
 	var kind = pose.effect
 	var j = 1 if pose.side == 1 else 0
 	var broken = frame[4]
-	var hand = kind < 4 or kind == Spec.FLARE_FX
+	var hand = kind in Spec.HAND_FX
 	var missing = (broken[3] == j or broken[4] == j) if hand else broken[5] >= 0
 	if missing:
 		kind = -1
@@ -83,7 +83,7 @@ func record(frame, height: float):
 	if kind >= 0 and kind != Spec.FLARE_FX:
 		var k = j * 8
 		var point: Vector3
-		if kind < 4:
+		if hand:
 			point = pose[k + 2] + Basis.from_euler(pose[k + 3]).z * (pose.ram + .095)
 		else:
 			point = pose[k + (5 if kind == 4 else 6)]
@@ -164,6 +164,25 @@ func impact(wave, age, camera):
 	var fade = 1. - age
 	var radius = .11 + .843 * sqrt(age)
 	match kind:
+		9, 11:
+			# Thin shears peel off the diagonal glove or skim the deck.
+			var cut = (right + Y*.65).normalized() if kind == 9 else right
+			var edge = Y if kind == 11 else axis
+			for i in 14:
+				var lane = cut*(1.-2.*(i%2)) + edge*(.34*sin(i*2.4)) + axis*.28
+				var head = center + lane*radius*(.68+.21*cos(i*4.))
+				head.y = maxf(.039,head.y-.29*age*age)
+				streak(head,head-lane*.23*fade,camera,.017,tint,fade)
+		10, 12:
+			# Paired induction rings rise with the hook or collapse down.
+			var dir = Y if kind == 10 else -Y
+			for i in 2:
+				var pos = center + dir*(radius*.52-.065*i)
+				circle(pos, (dir+.34*axis).normalized(),radius*(.69-i*.25),.018*fade,Color(tint,fade*.78))
+			for i in 10:
+				var ray = dir*.76 + right.rotated(Y,TAU*i/10.)*.42
+				var pos = center + ray*radius*(.84+.25*sin(2.4*i))
+				streak(pos,pos-ray*.29,camera,.023,tint,fade)
 		Spec.FLARE_FX:
 			for i in 16:
 				var spoke = right.rotated(axis,2.4*i)
@@ -316,20 +335,31 @@ func render(bot, pose, clock: float, camera: Vector3):
 	if kind >= 0:
 		var power = pose.charge
 		var j = 1 if pose.side == 1 else 0
-		var hand = kind < 4 or kind == Spec.FLARE_FX
+		var hand = kind in Spec.HAND_FX
 		var bone = bot.limbs[j][2 if hand else (4 if kind == 4 else 5)]
 		var point = bone.global_position
 		var aim = bot.global_basis.z.normalized()
 		if hand:
 			aim = bone.global_basis.z.normalized()
 			point += bone.global_basis.z * (pose.ram + .095)
-		var color = Color(Spec.fx[kind % 4])
+		var color = Color(Spec.fx[Spec.FX_OWNER[kind]])
 		var col = Color(color, power * .85)
 		halo.visible = true
 		halo.position = point
 		halo.modulate = Color(color, power * .63)
 		ribbon(point, color, power, camera, kind)
 		match kind:
+			9, 11:
+				var across = bone.global_basis.x.normalized()
+				var along = bone.global_basis.z.normalized()
+				for i in 3:
+					var v = point + across*.157*(i-1) + Y*.036*i
+					streak(v,v-along*(.12+power*.22),camera,.025,color,power)
+			10, 12:
+				var axis = aim if hand else bone.global_basis.y.normalized()
+				for i in 2:
+					var u = fposmod(clock*3.+i*.5,1.)
+					circle(point-axis*(.032+u*.16),axis,.159+.048*u,.011,Color(color,power*(1.-u)))
 			Spec.FLARE_FX:
 				point += aim*.11
 				halo.position = point

@@ -196,17 +196,19 @@ func customize():
 		chassis_icon(i, x + 33, y + 34, 36, Color("ffb365") if sel else Color("99d2ee"))
 		title(Spec.slots[i], x + 68, y + 23, 18)
 		txt(Spec.makers[game.parts[i]], x + 68, y + 48, 16, WHITE if sel else DIM)
+		marque(game.parts[i], x + dx - 55, y + 34, .87)
 		icon("next", x + dx - 19, y + 34, 21, ORANGE if sel else DIM)
 	if !shop:
 		button("sets", "PARTS" if factory else "FACTORY SETS", x, top + 472, dx, 63, false, "", factory)
 	var width = 300.
 	var rx = w - mx - width
 	overline("FACTORY SETS" if factory else Spec.slots[game.slot].to_upper(), rx, top)
-	var rows = 4 if factory else Spec.models[game.slot].size()
-	var step = 91 if rows == 4 else 73
-	var tile = step - (8 if rows == 4 else 5)
-	for j in rows:
-		var y = top + 26 + j * step
+	var choices = Spec.GLOVES if !factory and game.slot == 4 else Spec.FACTORIES
+	var step = 55 if choices.size() == 7 else 63
+	var tile = step - 3
+	for row in choices.size():
+		var j = choices[row]
+		var y = top + 23 + row * step
 		var id = ("setpreview/" if factory else "preview/" if shop else "equip/") + str(j)
 		region(id, rx, y, width, tile)
 		var active = game.parts.count(j) == 6 if factory else game.parts[game.slot] == j
@@ -217,29 +219,31 @@ func customize():
 		if sel:
 			rect(rx, y, 4, tile - 10, col)
 			rect(rx + 10, y + tile - 2, width - 10, 2, col)
-		marque(j, rx + 29, y + 25)
-		txt(Spec.makers[j], rx + 53, y + 24, 16, col, 0, 2)
+		marque(j, rx + 30, y + tile*.5, 1.33)
+		txt(Spec.makers[j], rx + 58, y + tile*.29, 16, col, 0, 2)
 		title(
-			Spec.lines[j] if factory else Spec.models[game.slot][j], rx + 18, y + (50 if rows == 5 else 57), 21, WHITE, 0, width - 36
+			Spec.lines[j] if factory else Spec.models[game.slot][j], rx + 58, y + tile*.71, 20, WHITE, 0, width - 70
 		)
+		if factory:
+			txt(Spec.focus[j].to_upper(), rx+width-17, y+tile*.71, 14, col, 2, 1)
 		var owned = game.set_owned(j) if factory else int(game.has_part(game.slot, j))
 		if active:
-			icon("check", rx + width - 111, y + 24, 18, SKY)
-			txt("EQUIPPED", rx + width - 17, y + 24, 15, SKY, 2, 2)
+			icon("check", rx + width - 104, y + tile*.29, 18, SKY)
+			txt("EQUIPPED", rx + width - 17, y + tile*.29, 15, SKY, 2, 2)
 		elif j == Spec.FLARE:
-			txt("FREE", rx + width - 17, y + 24, 15, col, 2, 2)
+			txt("FREE", rx + width - 17, y + tile*.29, 15, col, 2, 2)
 		elif owned == (6 if factory else 1):
-			txt("OWNED", rx + width - 17, y + 24, 15, DIM, 2, 2)
+			txt("OWNED", rx + width - 17, y + tile*.29, 15, DIM, 2, 2)
 		elif factory:
-			txt("%d / 6" % owned, rx + width - 17, y + 24, 17, GOLD, 2, 2)
+			txt("%d / 6" % owned, rx + width - 17, y + tile*.29, 17, GOLD, 2, 2)
 		else:
-			icon("credit", rx + width - 72, y + 24, 20, GOLD)
-			txt(Spec.price(game.slot, j), rx + width - 17, y + 24, 18, GOLD, 2, 2)
+			icon("credit", rx + width - 72, y + tile*.29, 20, GOLD)
+			txt(Spec.price(game.slot, j), rx + width - 17, y + tile*.29, 18, GOLD, 2, 2)
 	var current = game.hero.parts[game.slot]
 	var label = Spec.technology[current] if factory else Spec.talents[game.slot][current]
-	fade(rx, top + 399, width, 49, Color("071425f5"), Color("071425a0"))
-	icon("power", rx + 24, top + 423, 21, Color(Spec.colors[current]))
-	txt(label, rx + 48, top + 423, 18, WHITE)
+	fade(rx, top + 411, width, 45, Color("071425f5"), Color("071425a0"))
+	icon("power", rx + 24, top + 433, 21, Color(Spec.colors[current]))
+	txt(label, rx + 48, top + 433, 18, WHITE)
 	if factory:
 		var ready = game.set_owned(game.preview) == 6
 		var fitted = game.parts.count(game.preview) == 6
@@ -1380,8 +1384,8 @@ func results():
 			rect(x, y - 4, 190, 8, Color("243649"))
 			rect(x + 190 - dx if !i else x, y - 4, dx, 8, fighter_color(i))
 	rect(mid - 350, top + 386, 700, 1, LINE)
-	icon("credit", mid - 54, top + 423, 32, GOLD)
-	txt("+" + str(game.payout), mid + 22, top + 423, 29, GOLD, 1, 2, true)
+	icon("credit", mid - 54, top + 433, 32, GOLD)
+	txt("+" + str(game.payout), mid + 22, top + 433, 29, GOLD, 1, 2, true)
 	button("back", "WORLD TOUR" if cup else "HOME", mid - 354, top + 463, 329, 65)
 	button(
 		"again" if next or !cup else "cup",

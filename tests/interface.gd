@@ -116,6 +116,7 @@ func test():
 	assert(game.call_time >= 0. and hud.regions.size() == 1)
 	await tap("answer")
 	await tap("normal")
+	await tap("skip")
 	for i in 110:
 		game._process(1. / 30.)
 	await paint()

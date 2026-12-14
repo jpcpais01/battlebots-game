@@ -13,10 +13,14 @@ func _initialize():
 
 func check_rigs():
 	# Exercise all slot combinations without constructing thousands of meshes.
-	for code in 4096:
+	for code in 54432:
+		var id = code
 		var kit = []
 		for i in 6:
-			kit.append((code >> (2 * i)) & 3)
+			var choices = Spec.GLOVES if i == 4 else Spec.FACTORIES
+			kit.append(choices[id % choices.size()])
+			@warning_ignore("integer_division")
+			id /= choices.size()
 		var pose = Rig.solve(kit, {}, .52)
 		var guard = Rig.solve(kit, {"guard": 1.}, .73)
 		var volumes = Rig.shapes({
@@ -70,7 +74,7 @@ func mesh_stats(bot):
 
 func check_detail():
 	var keys = {}
-	for maker in 4:
+	for maker in Spec.FACTORIES:
 		var kit = [maker, maker, maker, maker, maker, maker]
 		var eco = preload("res://chassis.gd").new().build(kit, 0, false)
 		var full = preload("res://chassis.gd").new().build(kit, 0, true)
@@ -88,7 +92,8 @@ func check_detail():
 			for uv in node.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]:
 				assert(uv.is_finite())
 				if uv.x > 1.:
-					assert(uv.x <= 2. and uv.y * 4. >= maker and uv.y * 4. <= maker + 1.)
+					var row = Spec.FACTORIES.find(maker)
+					assert(uv.x <= 2. and uv.y * 6. >= row - .000001 and uv.y * 6. <= row + 1.000001)
 					tooled += 1
 		assert(tooled > 100)
 		var low = mesh_stats(eco)
@@ -100,19 +105,19 @@ func check_detail():
 				assert(full.limbs[side][bone].transform == eco.limbs[side][bone].transform)
 		full.free()
 		eco.free()
-	assert(keys.size() == 85)
+	assert(keys.size() == 127)
 	# Paint and neighboring parts must never select another assembly's bake.
 	for color in Spec.paints.size():
 		var pair = [0, 1, 2, 3, 0, 1]
 		for i in pair.size():
-			pair[i] = (pair[i] + color) % 4
+			pair[i] = Spec.FACTORIES[(pair[i] + color) % Spec.FACTORIES.size()]
 		var mixed = preload("res://chassis.gd").new().build(pair, color, true)
 		for node in mixed.find_children("*", "MeshInstance3D", true, false):
 			if node.has_meta("part_key"):
 				var shade = node.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV2]
 				assert(shade == keys[node.get_meta("part_key")])
 		mixed.free()
-	print("PASS 85 baked assemblies and seven painted hybrids")
+	print("PASS 127 baked assemblies and seven painted hybrids")
 	return true
 
 
@@ -121,7 +126,7 @@ func test():
 		quit(1)
 		return
 	seed(43)
-	for maker in 4:
+	for maker in Spec.FACTORIES:
 		for stage in 3:
 			var rival = Spec.rival_kit(Spec.standard, maker, stage)
 			assert(rival[0] == maker and rival[1] == maker and rival.count(maker) >= 4 + stage)
@@ -135,7 +140,7 @@ func test():
 	game.rebuild()
 	game.action("garage")
 	game.action("sets")
-	for maker in 4:
+	for maker in Spec.FACTORIES:
 		game.action("setpreview/" + str(maker))
 		game._process(.05)
 		assert(game.hero.parts.count(maker) == 6 and game.parts == original)
@@ -147,7 +152,7 @@ func test():
 	game.action("fitset")
 	assert(game.parts == original)
 	game.action("findpart")
-	assert(game.page == "shop" and game.preview == 3 and game.hero.parts == [3, 0, 1, 0, 0, 0])
+	assert(game.page == "shop" and game.preview == 6 and game.hero.parts == [6, 0, 1, 0, 0, 0])
 	game.action("back")
 	assert(game.page == "garage" and game.hero.parts == original)
 	game.action("sets")
@@ -168,7 +173,7 @@ func test():
 	game.action("back")
 	assert(game.parts.count(3) == 6 and game.hero.parts == game.parts and game.coins == 1200)
 	print(
-		"PASS 4096 idle and guard rigs, factory previews, detached mechanisms, shop, set fitting and cup kits"
+		"PASS 54432 idle and guard rigs, factory previews, detached mechanisms, shop, set fitting and cup kits"
 	)
 	game.queue_free()
 	await create_timer(.14).timeout

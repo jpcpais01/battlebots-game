@@ -40,7 +40,7 @@ func _init(factory := -1, detailed := false):
 # Ordinary UVs are reserved for lenses and labels. Put panel coordinates
 # one tile to the right, with a neutral border between atlas cells.
 func panel_uv(style: int, u: float, v: float):
-	st.set_uv(Vector2(1., 0.) + (Vector2(style, maker) + Vector2(u, v)) * .25)
+	st.set_uv(Vector2(1., 0.) + (Vector2(style, maker) + Vector2(u, v)) / Vector2(4., 6.))
 
 
 func tri(a: Vector3, b: Vector3, c: Vector3):
@@ -90,21 +90,21 @@ func paint(col, lit = false):
 		return
 	elif col == "080c12":
 		tint.a = .79
-	elif col in ["403c39", "956037"]:
+	elif col in ["28282d", "403c39", "956037"]:
 		tint.a = .51
 	elif col == "e1ece9":
 		tint.a = .39
 	elif col == "26313b":
 		tint.a = .09
-	elif col == "201c37":
+	elif col in ["19334a", "201c37"]:
 		tint.a = .68
-	elif col in ["8177ad", "9caebb", "d8e6e9", "c47740", "deb15e", "81919f", "a4b7c8", "b2bed1"]:
+	elif col in ["abc7ca", "b57e63", "8177ad", "9caebb", "d8e6e9", "c47740", "deb15e", "81919f", "a4b7c8", "b2bed1"]:
 		tint.a = .59
 	elif col in ["1b2330", "394557", "090d15", "101927"]:
 		tint.a = 0.
 	else:
 		# .16 is generic. Workshop coatings run from .20 to .32.
-		tint.a = .20 + .04 * maker
+		tint.a = .20 + .04 * (maker if maker < 4 else (2 if maker == 4 else 1))
 	st.set_color(tint)
 
 
@@ -284,7 +284,7 @@ func print_plate(p, width, rot := Vector3.ZERO, start = .009, span = .982):
 	for corner in [0, 1, 3, 0, 3, 2]:
 		var u = float(corner % 2)
 		var v = float(corner / 2)
-		st.set_uv(Vector2(start + span * u, (maker + .055 + .89 * v) * .25))
+		st.set_uv(Vector2(start + span * u, (maker + .055 + .89 * v) / 6.))
 		st.add_vertex(pose * Vector3((u - .5) * width, (.5 - v) * width * .23 / span, 0))
 	st.set_uv(Vector2.ZERO)
 	vertices += 6

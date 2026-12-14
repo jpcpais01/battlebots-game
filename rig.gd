@@ -8,7 +8,7 @@ const Y = Vector3.UP
 const Z = Vector3.BACK
 const X = Vector3.RIGHT
 const BALL := .23
-const TOE := [.251, .253, .255, .296]
+const TOE := [.251, .253, .255, .296, 0., .26, .271]
 const STAGGER_BLEND := .15
 const LIFT_START = .68
 const CHAIN_AT = .862
@@ -51,7 +51,7 @@ static func balance(a, dt: float):
 	var tilt = (effort - a.pressure * .105).limit_length(.224)
 	a.lean_vel += ((tilt - a.lean) * (194. * weight) - a.lean_vel * 21.) * dt
 	a.lean = (a.lean + a.lean_vel * dt).limit_length(.23)
-	var rate = [14., 18., 12., 15., 13.][a.kit[4]]
+	var rate = [14., 18., 12., 15., 13., 13., 16.8][a.kit[4]]
 	a.lag_vel -= change * .84
 	a.lag_vel -= (a.lag * rate + a.lag_vel * 1.37) * rate * dt
 	a.lag = (a.lag + a.lag_vel * dt).limit_length(.135)
@@ -145,7 +145,7 @@ static func place_step(a, goal: Vector3, j: int, yaw: float) -> Vector3:
 	var side := 2 * j - 1
 	var span := goal - support
 	var width := span.dot(right) * side
-	var minimum: float = [.349, .304, .435, .298][a.kit[5]] * a.height
+	var minimum: float = [.349, .304, .435, .298, 0., .38, .334][a.kit[5]] * a.height
 	span += right * side * maxf(0., minimum - width)
 	return support + span.limit_length(1.147 * a.height)
 
@@ -269,7 +269,7 @@ static func plant(a, dt, kicking = false):
 		a.mass_offset = mass_offset(a,a.vol)
 		a.mass_rate = V
 	var legs = a.kit[5]
-	var stance = Vector3([.31, .246, .396, .238][legs], 0, -[.32, .37, .229, .406][legs])
+	var stance = Vector3([.31, .246, .396, .238, 0., .349, .277][legs], 0, -[.32, .37, .229, .406, 0., .272, .381][legs])
 	if a.broken[5] >= 0:
 		stance = Vector3(.105, 0, 0)
 	var center = a.pos + Y * (.125 * a.height)
@@ -316,7 +316,7 @@ static func plant(a, dt, kicking = false):
 			var from_hip = a.feet[j] - center
 			a.feet[j] = center + from_hip.limit_length(.92*a.height)
 	var speed = a.vel.length()
-	var duration = [.231, .188, .248, .214][legs] / (1. + speed * .31)
+	var duration = [.231, .188, .248, .214, 0., .227, .202][legs] / (1. + speed * .31)
 	# Open sideways for a shuffle. Preserve the lead/rear stagger on
 	# a forward drive and widen the catch after a strong deflection.
 	# Only swing targets change. The loaded tread stays on its mark.
@@ -329,7 +329,7 @@ static func plant(a, dt, kicking = false):
 	# Set the front boot before a hand strike, allowing a shorter step
 	# with a jab. An urgent catch can still break the stance.
 	var striking = a.state in ["Jab", "Cross", "Hook", "Uppercut", "Piston Punch",
-		"Lance Strike", "Arc Flash", "Pile Driver", "Elbow"]
+		"Lance Strike", "Arc Flash", "Pile Driver", "Elbow", "Crosscut", "Lift Hook"]
 	var set_time = a.entry + .24 * a.exit - a.clock
 	var braced = striking and set_time <= duration and a.clock <= swing_end(a)
 	# On an interrupted kick the old anchor may be far behind the moving
@@ -403,7 +403,7 @@ static func plant(a, dt, kicking = false):
 		# Ease the lateral arc and the toe angle to rest together.
 		var lift = sin(PI * x) ** 2
 		var length_factor = clampf(a.start_foot.distance_to(a.landing) * 2.3, .44, 1.)
-		var clearance = [.104, .116, .084, .094][legs] * length_factor
+		var clearance = [.104, .116, .084, .094, 0., .092, .119][legs] * length_factor
 		clearance *= clampf(a.step_time * 5.7, .66, 1.)
 		var path = a.start_foot.lerp(a.landing, swing)
 		var stride = (a.landing - a.start_foot) / a.height
@@ -621,6 +621,16 @@ static func sequence(a, p, kicking):
 		p.kick = reach
 		p.high = float(a.state in ["High kick", "Cyclone Kick"])
 		match a.state:
+			"Reap Kick":
+				p.pivot = -a.side * .56 * p.chamber
+				p.hip_turn -= a.side * .56 * p.hip_drive
+				p.chest_turn += a.side * .43 * p.shoulder_drive
+				p.target.y = clampf(p.target.y - .17, .245, .45)
+			"Axe Heel":
+				p.chamber = smoothstep(a.entry * .63, a.entry, t) * (1.-back)
+				p.pivot = -a.side * .31 * p.chamber
+				p.hip_turn *= .51
+				p.kick = smoothstep(.31,.97,drive)*(1.-back)
 			"Rocket Knee":
 				# Fold the boot behind the knee, then drive the thigh. Stop the
 				# upward arc with the same sweep that records the impact.
@@ -669,6 +679,11 @@ static func sequence(a, p, kicking):
 				p.through = 0.
 				p.arc_out = (1.-2.*smoothstep(.19,.99,phase))*p.hit
 				p.jet = smoothstep(.23,.45,phase)*(1.-smoothstep(.945,1.,phase))
+			"Crosscut":
+				p.chest_turn += a.side * (.21 * p.wind - .29 * p.shoulder_drive)
+			"Lift Hook":
+				p.hip_turn -= a.side * .25 * p.hip_drive
+				p.chest_turn *= .72
 			"Piston Punch":
 				# First the arm, then the short high-pressure stroke.
 				p.ram = .24 * smoothstep(.36, .78, drive) * (1. - back) ** 2
@@ -815,6 +830,10 @@ static func glove_depth(maker: int, up: Vector3) -> float:
 		2:
 			var back := .142 * lateral + .123 * absf(z) + .014 * z
 			return maxf(back, .149 * lateral + .209 * z)
+		Spec.SABLE:
+			return maxf(.132*lateral + maxf(-.03*z,.166*z), .115*lateral + .208*z)
+		Spec.RELAY:
+			return maxf(.15*radial + maxf(.014*z,.15*z), .089*radial + .213*z)
 		4:
 			return maxf(.155 * radial + maxf(.019*z,.184*z), .13*radial+.212*z)
 	var rail := maxf(-up.x, .5 * up.x + .866 * absf(up.y))
@@ -873,11 +892,11 @@ static func solve(kit, p, time):
 	var body = kit[1]
 	var legs = kit[5]
 	var arms = kit[3]
-	var wave = sin(time * [2.1, 3.8, 1.42, 1.18][body])
+	var wave = sin(time * [2.1, 3.8, 1.42, 1.18, 0., 1.72, 2.93][body])
 	var bounce = (
-		wave * [.023, .033, .009, .017][legs]
+		wave * [.023, .033, .009, .017, 0., .015, .026][legs]
 		if idle
-		else sin(time * [7.2, 8.5, 6.1, 7.63][kit[5]]) * [.022, .032, .011, .019][kit[5]]
+		else sin(time * [7.2, 8.5, 6.1, 7.63, 0., 6.67, 8.03][kit[5]]) * [.022, .032, .011, .019, 0., .016, .027][kit[5]]
 	)
 	var wind = p.get("wind", 0.)
 	var punch = p.get("hit", 0.)
@@ -943,7 +962,7 @@ static func solve(kit, p, time):
 		(1. - down) * (1. - block) * (1. - kick) * (1. - punch) * (1. - grab) if !idle else 0.
 	)
 	var base_turn = (
-		[-.16, -.312, .061, -.315][body] + wave * .05
+		[-.16, -.312, .061, -.315, 0., -.235, -.116][body] + wave * .05
 		if idle
 		else (
 			.29
@@ -965,7 +984,7 @@ static func solve(kit, p, time):
 	chest_turn -= 1.47 * stride_twist + turn_lag
 	var turn = hip_turn + chest_turn
 	var shift = (
-		sin(time * [3.47, 4.96, 2.1, 2.93][legs]) * [.031, .047, .015, .034][legs] * sway
+		sin(time * [3.47, 4.96, 2.1, 2.93, 0., 3.12, 4.23][legs]) * [.031, .047, .015, .034, 0., .023, .041][legs] * sway
 		+ recoil.x * .16
 		+ slip * .286
 		- side * (.13 * kick + .065 * chamber)
@@ -981,10 +1000,10 @@ static func solve(kit, p, time):
 		- wind * .093
 	)
 	if idle:
-		shift = [.024, -.089, .0, .061][legs] + wave * [.018, .052, .009, .022][legs]
-		lean = [.076, .13, -.047, .015][legs]
+		shift = [.024, -.089, .0, .061, 0., -.045, .031][legs] + wave * [.018, .052, .009, .022, 0., .023, .043][legs]
+		lean = [.076, .13, -.047, .015, 0., .089, .043][legs]
 	else:
-		low += [.026, .018, .062, -.01][legs] * (1. - kick)
+		low += [.026, .018, .062, -.01, 0., .046, .01][legs] * (1. - kick)
 	# Keep the heavy links moving through the load, impact and release.
 	# Every offset here also moves the collision volumes and replay sockets.
 	var stroke_pitch = 0.
@@ -1024,6 +1043,23 @@ static func solve(kit, p, time):
 			bank = side * .14 * thrust
 			shift -= side * .095 * thrust
 			stroke_pitch = .068 * hip_drive
+		"Crosscut":
+			shift += side * (.078*wind - .105*hip_drive)
+			bank = side * (.24*wind - .28*shoulder_drive)
+			stroke_pitch = .21*shoulder_drive
+		"Lift Hook":
+			low += .225*wind - .065*shoulder_drive
+			lean += .087*wind
+			bank = side * (.19*hip_drive - .27*wind)
+			stroke_pitch = -.173*shoulder_drive
+		"Reap Kick":
+			low += .092*chamber
+			bank = side * .27*chamber
+			stroke_pitch = .143*chamber
+		"Axe Heel":
+			stroke_pitch = -.42*chamber + .52*kick
+			lean -= .115*chamber
+			bank = side*.161*chamber
 		"Piston Punch":
 			low += .12 * wind + .067 * punch
 			lean -= .091 * fold
@@ -1066,8 +1102,8 @@ static func solve(kit, p, time):
 	pelvis += transfer + counter * .091
 	if down > 0.:
 		# Sit on the hip fairings, leaving room for the widest core.
-		var seat = maxf([.171, .241, .191, .137][legs], [.147, .16, .186, .13][kit[2]])
-		seat = maxf(seat, [.163, .16, .192, .13][body])
+		var seat = maxf([.171, .241, .191, .137, 0., .174, .169][legs], [.147, .16, .186, .13, 0., .161, .155][kit[2]])
+		seat = maxf(seat, [.163, .16, .192, .13, 0., .186, .198][body])
 		pelvis = pelvis.lerp(Vector3(0, seat, -.06), down)
 	if progress > 0.:
 		# Roll toward the supporting arm, then carry the hips over the
@@ -1127,12 +1163,12 @@ static func solve(kit, p, time):
 	var back_stop = 0.
 	if down > 0.:
 		# Lift the upper spine against the exhaust stacks or swept fins.
-		back_stop = [.126, .125, .115, .306][body]
+		back_stop = [.126, .125, .115, .306, 0., .166, .208][body]
 		if kit[0] == 1 or arms == 1:
 			back_stop = minf(back_stop, .129)
 	var body_pitch = (
 		(
-			[.169, .234, .054, -.074][body]
+			[.169, .234, .054, -.074, 0., .124, .085][body]
 			if idle
 			else .137 + (.052 if body == 0 else -.066 if body == 3 else 0.) * sway
 		)
@@ -1164,16 +1200,16 @@ static func solve(kit, p, time):
 		Basis.from_euler(
 			Vector3(
 				(
-					(.08 if !idle else [-.065, -.146, .018, .014][kit[0]])
+					(.08 if !idle else [-.065, -.146, .018, .014, 0., -.106, -.015][kit[0]])
 					+ wave * .022
 					+ block * .24 - tilt.z * .59 + counter.z * .158 + .17 * weight - push * .116
 					+ recoil.z - recoil.y * .386
 				),
-				-turn * .79 + ([.25, .515, .101, .34][kit[0]] + .084 * sin(time * 1.6) if idle else 0.),
+				-turn * .79 + ([.25, .515, .101, .34, 0., .37, .19][kit[0]] + .084 * sin(time * 1.6) if idle else 0.),
 				slip * .24 - recoil.x * .64 + tilt.x * .54 - counter.x * .158 + post_side * .19 * weight
 			)
 		),
-		Vector3(0, Spec.neck[body], [.064, .037, .086, .013][body])
+		Vector3(0, Spec.neck[body], [.064, .037, .086, .013, 0., .062, .051][body])
 	)
 	if action == "Head ram":
 		head.basis = Basis(X, .37 * thrust - .14 * inside) * head.basis
@@ -1207,11 +1243,11 @@ static func solve(kit, p, time):
 		if idle:
 			# Pose each link from its actual socket. The lead elbow opens
 			# farther and the trailing fist hangs just ahead of the hip.
-			var flare = [.33, .24, .39, .29][arms] + .024 * wave + (1. - lead) * .12
-			var reach = [-.21, -.34, -.19, -.29][arms] + lead * .33 - (1. - lead) * .28
+			var flare = [.33, .24, .39, .29, 0., .35, .29][arms] + .024 * wave + (1. - lead) * .12
+			var reach = [-.21, -.34, -.19, -.29, 0., -.215, -.273][arms] + lead * .33 - (1. - lead) * .28
 			elbow = shoulder + Vector3(s * flare, -1., reach).normalized() * length1
-			var pitch = [.63, .49, .29, .47][arms] - lead * [.44, .76, .33, .54][arms]
-			pitch += [.045, -.06, .087, -.015, .018][kit[4]] + wave * .043
+			var pitch = [.63, .49, .29, .47, 0., .52, .43][arms] - lead * [.44, .76, .33, .54, 0., .356, .66][arms]
+			pitch += [.045, -.06, .087, -.015, .018, .063, -.039][kit[4]] + wave * .043
 			var inward = .12 + lead * .18
 			wrist = Vector3(pitch, -s * inward, s * (.14 + lead * .16))
 			hand = elbow + Basis.from_euler(wrist).z * length1
@@ -1221,16 +1257,16 @@ static func solve(kit, p, time):
 			var extension = 0.
 			# The resting position accommodates each assembly's mass and reach.
 			hand += Vector3(
-				[.03, .024, -.023, .014, .017][kit[4]] * s,
-				[-.061, -.106, .037, -.024, -.056][kit[4]],
-				[.015, .065, -.028, .137][kit[3]] * lead
+				[.03, .024, -.023, .014, .017, .01, .02][kit[4]] * s,
+				[-.061, -.106, .037, -.024, -.056, -.032, -.079][kit[4]],
+				[.015, .065, -.028, .137, 0., .008, .076][kit[3]] * lead
 			)
 			hand += Vector3(.034 * rhythm, .059 * sin(time * 6.13 + s), .077 * rhythm * s) * sway
 			hand += (
 				Vector3(
-					[.063, .017, -.068, .062][arms] * s,
-					[-.068, -.088, .078, .034][arms],
-					[.041, .14, .044, .154][arms] * lead
+					[.063, .017, -.068, .062, 0., .042, .035][arms] * s,
+					[-.068, -.088, .078, .034, 0., .021, -.061][arms],
+					[.041, .14, .044, .154, 0., .06, .126][arms] * lead
 				)
 				* sway
 			)
@@ -1286,6 +1322,10 @@ static func solve(kit, p, time):
 					extension = punch
 					var draw = Vector3(.135 * s, -.16, -.222)
 					match action:
+						"Crosscut":
+							draw = Vector3(.31*s,.313,-.173)
+						"Lift Hook":
+							draw = Vector3(.06*s,-.5,-.221)
 						"Jab":
 							draw = Vector3(.026 * s, -.04, -.09)
 						"Piston Punch":
@@ -1331,9 +1371,9 @@ static func solve(kit, p, time):
 				# One palm catches the fall and posts behind the hip. The
 				# free arm reaches forward as the boots come underneath.
 				var post = s == post_side
-				var cushion = [.159, .152, .188, .135, .166][kit[4]]
+				var cushion = [.159, .152, .188, .135, .166, .171, .151][kit[4]]
 				if arms == 1:
-					cushion += [.03, .012, .04, .052, .034][kit[4]]
+					cushion += [.03, .012, .04, .052, .034, .036, .029][kit[4]]
 				elif arms == 2 and kit[4] == 3:
 					cushion += .023
 				var brace = Vector3(s * .81 - spill * .095, cushion, -.37 + spill * s * .14)
@@ -1475,7 +1515,7 @@ static func solve(kit, p, time):
 				wrist = seat_wrist(elbow, hand, wrist, flex)
 		var hip = hips * Vector3(.166 * s, 0, 0)
 		var foot = (
-			Vector3(s * [.341, .208, .444, .228][legs], .125, -s * [.22, .398, .129, .229][legs])
+			Vector3(s * [.341, .208, .444, .228, 0., .379, .286][legs], .125, -s * [.22, .398, .129, .229, 0., .246, .354][legs])
 			if idle
 			else p.get(j, Vector3(.34 * s, .125, -s * .322))
 		)
@@ -1492,6 +1532,10 @@ static func solve(kit, p, time):
 					hip + Vector3(s * (.185 + .139 * high), -.515 + high * .155, .095 + .146 * high)
 				)
 				match action:
+					"Reap Kick":
+						tucked += Vector3(s*.14,.087,-.152)
+					"Axe Heel":
+						tucked += Vector3(s*.183,.723,.049)
 					"Rocket Knee":
 						tucked += Vector3(-s * .029, .185, -.088)
 					"Quake Stomp":
@@ -1507,7 +1551,16 @@ static func solve(kit, p, time):
 				# Keep room for the shin to clear the thigh before planting.
 				if high > 0.:
 					foot += Vector3(s * .04, -.24, .26) * fold
-				if action == "Comet Heel":
+				if action == "Reap Kick":
+					foot.y -= .267 * arc_out
+					ankle.z += .85 * kick * s
+				elif action == "Axe Heel":
+					# Unfold high before the heel falls. Withdraw bent to
+					# avoid describing the same arc in reverse.
+					foot += Vector3(.34*s,.84,-.35)*arc_out
+					foot.y -= .28*p.through
+					ankle.x -= .79 * kick
+				elif action == "Comet Heel":
 					# Unfold along a line from the hip with the sole leading.
 					foot.y -= .062 * arc_out
 					ankle.x -= .898 * chamber
@@ -1544,8 +1597,8 @@ static func solve(kit, p, time):
 				var folding = rest_hint.lerp(tucked, smoothstep(0., .32, fold_leg))
 				bend = folding.lerp(bend, smoothstep(.025, .43, hip.y - foot.y))
 			else:
-				var contact = [.187, .19, .211, .188][legs]
-				var reach = 1.19 * leg_len - [.157, .188, .128, .128][legs]
+				var contact = [.187, .19, .211, .188, 0., .198, .189][legs]
+				var reach = 1.19 * leg_len - [.157, .188, .128, .128, 0., .163, .166][legs]
 				foot = Vector3(.324 * s - spill * .076, contact, reach)
 				foot.z -= maxf(0., s * spill) * .135
 				ankle.x -= .78
@@ -1754,8 +1807,8 @@ static func shapes(a):
 	var zones = PackedInt32Array()
 	var limbs = PackedInt32Array()
 	var volumes = [points, radii, zones, limbs]
-	add(volumes, skull * Vector3(0, .047, .046), [.19, .175, .217, .18][a.kit[0]], 0)
-	add(volumes, chest * Vector3(0, .375, .047), [.276, .24, .307, .223][a.kit[1]], 1)
+	add(volumes, skull * Vector3(0, .047, .046), [.19, .175, .217, .18, 0., .192, .181][a.kit[0]], 0)
+	add(volumes, chest * Vector3(0, .375, .047), [.276, .24, .307, .223, 0., .286, .258][a.kit[1]], 1)
 	add(volumes, hips * Vector3(0, .205, .05), .192, 2)
 	for j in 2:
 		var k = j * 8
@@ -1769,10 +1822,10 @@ static func shapes(a):
 		add(
 			volumes,
 			chest * Vector3(Spec.span[a.kit[1]] * .53 * s, .367, .043),
-			[.17, .149, .198, .145][a.kit[1]],
+			[.17, .149, .198, .145, 0., .179, .156][a.kit[1]],
 			1
 		)
-		add(volumes, root * pose[k], [.153, .14, .181, .143][a.kit[3]] if arm else 0., 3, j)
+		add(volumes, root * pose[k], [.153, .14, .181, .143, 0., .164, .148][a.kit[3]] if arm else 0., 3, j)
 		add(volumes, root * pose[k + 1], .095 if arm else 0., 3, j)
 		add(volumes, root * pose[k + 1].lerp(pose[k + 2], .53), .116 if arm else 0., 3, j)
 		if fist:

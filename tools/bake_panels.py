@@ -29,7 +29,14 @@ def panel(maker, shape):
                  (x, 209), (x, 248)])
             for y in (34, 222):
                 latch(x-17*sign, y)
-        if maker == 2:
+        if maker == 4:
+            for y in (95, 119, 143):
+                cut([(82, y+20), (106, y), (174, y)], 4)
+        elif maker == 5:
+            for x in (94, 162):
+                pen.rounded_rectangle((x-13, 61, x+13, 195), 13, well, lip, 3)
+                latch(x, 81)
+        elif maker == 2:
             for x in (74, 161):
                 pen.rounded_rectangle((x, 15, x+20, 239), 6, (166, 35, 2), seam, 2)
         elif maker == 3:
@@ -42,7 +49,7 @@ def panel(maker, shape):
     elif shape == 1:  # wrapped composite or carbon fairing
         for i in range(2):
             x = i*124+5
-            v = [70, 32, 85, 128][maker]
+            v = [70, 32, 85, 128, 48, 96][maker]
             cut([(x, 44), (x+24, 44), (x+44, v), (x+77, v), (x+105, 44), (x+122, 44)], 2)
             cut([(x, 209), (x+17, 209), (x+30, 222), (x+94, 222), (x+107, 209), (x+122, 209)], 3)
             pen.polygon([(x+20, 54), (x+32, v+20), (x+52, 194), (x+31, 168)], well)
@@ -81,5 +88,5 @@ def panel(maker, shape):
 
 
 if __name__ == "__main__":
-    atlas = np.vstack([np.hstack([panel(i, j) for j in range(4)]) for i in range(4)])
+    atlas = np.vstack([np.hstack([panel(i, j) for j in range(4)]) for i in range(6)])
     Image.fromarray(atlas).save("pressings.png")

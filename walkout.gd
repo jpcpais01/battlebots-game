@@ -86,7 +86,7 @@ func pose(frame, a, i, level):
 	p.hip = pelvis.interpolate_with(base.hip,retreat)
 	var turn = .174*cos(PI*x)-s*(.24*reach+.19*salute)
 	p.chest.basis = Basis.from_euler(Vector3(.062+.1*ready+.065*reach,turn,-roll)).slerp(base.chest.basis,retreat)
-	var nod = .27 if a.kit[1] in [1,2] else -.17
+	var nod = .27 if a.kit[1] in [1,2,Spec.SABLE] else -.17
 	p.head.basis = Basis.from_euler(Vector3(.04+.14*reach+nod*salute,-turn*.77-s*.34*salute,-roll*.43)).slerp(base.head.basis,retreat)
 	p.twist = lerpf(turn*.36,base.twist,retreat)
 	var torso = p.hip*p.chest
@@ -113,7 +113,7 @@ func pose(frame, a, i, level):
 		var pendulum = side*cos(PI*x)
 		var hand = shoulder + Vector3(.115*side,-.72+.095*pendulum,.24+.37*pendulum)*span*2.
 		# Alternate the crowd salute with a two-handed guard and a nod.
-		if a.kit[1] in [1,2]:
+		if a.kit[1] in [1,2,Spec.SABLE]:
 			hand = hand.lerp(shoulder+Vector3(-.21*side,.13+.11*side,.56),salute)
 		elif i == j:
 			hand = hand.lerp(shoulder+Vector3(.13*side,.51,.44),salute)

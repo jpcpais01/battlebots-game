@@ -75,6 +75,7 @@ func test():
 	game.action("back")
 	assert(game.paused)
 	game.action("back")
+	game.action("skip")
 	game.action("coach/0")
 	assert(game.bout.sim.advice == "Attack")
 	# Inject outcomes to deterministically exercise each tournament branch.

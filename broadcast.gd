@@ -157,7 +157,7 @@ func react(event):
 	if event[0] == "wind":
 		foley.wind(sim.fighters[event[1]], event)
 		if event[3] >= 0:
-			var style_id = event[3] % 4
+			var style_id = Spec.FX_OWNER[event[3]]
 			special_clock = .96
 			accent = Color(Spec.fx[style_id])
 			special = event[2].to_upper()
@@ -181,10 +181,10 @@ func react(event):
 		fx[event[1]].shock(
 			Vector3(p.x, .047, p.z) if flat else p,
 			Vector3.UP if flat else (a.pos - sim.fighters[event[1]].pos).normalized(),
-			Spec.fx[event[7] % 4], sim.clock
+			Spec.fx[Spec.FX_OWNER[event[7]]], sim.clock, event[7]
 		)
 	var damage = event[4]
-	var light = Color(Spec.fx[event[7] % 4]) if event[7] >= 0 else Color("ff9f4e")
+	var light = Color(Spec.fx[Spec.FX_OWNER[event[7]]]) if event[7] >= 0 else Color("ff9f4e")
 	if finale:
 		light = Color(Bout.Finisher.COLORS[sim.finished_by])
 	flash_rgb = Vector3(light.r, light.g, light.b)

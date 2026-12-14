@@ -60,7 +60,7 @@ func test():
 	game.beach = false
 	game.go("home")
 	game.audio.enabled = false
-	var sets = Kits + [[2,2,2,1,4,2],[3,3,3,3,3,3],[1,1,1,1,1,1]]
+	var sets = Kits + [[2,2,2,1,4,2],[3,3,3,3,3,3],[1,1,1,1,1,1],[5,5,5,5,5,5],[6,6,6,6,6,6],[5,6,2,1,5,6]]
 	for n in sets.size():
 		if n == 4:
 			game.action("quality")

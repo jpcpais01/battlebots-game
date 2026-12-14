@@ -58,14 +58,17 @@ func _init():
 	assert(a.pos.distance_to(b.pos) > 1.59)
 	assert(is_equal_approx((a.mass * a.vel + b.mass * b.vel).x, 30.))
 	assert(a.vel.is_equal_approx(b.vel))
-	for index in 8:
+	for index in 13:
+		if index == Spec.FLARE_FX:
+			continue  # tests/solar_flare.gd covers the flame volume.
 		check_special(index)
-	print("Swept contact, misses, planted feet, detached limbs, momentum and all 8 drives passed.")
+	print("Swept contact, misses, planted feet, detached limbs, momentum and all 12 melee drives passed.")
 	quit()
 
 
 func check_special(index):
-	var j = index % 4
+	var j = Spec.FX_OWNER[index]
+	var slot = 4 if index in Spec.HAND_FX else 5
 	var sim = Bout.new([[j, j, j, j, j, j], [0, 2, 2, 1, 0, 2]], 1)
 	for i in 2:
 		var actor = sim.fighters[i]
@@ -73,10 +76,10 @@ func check_special(index):
 		actor.feet.clear()
 		sim.transition(actor, "Block", 2.)
 	sim.tick(DT)
-	var move = Spec.models[4 + int(index / 4)][j]
+	var move = Spec.models[slot][j]
 	sim.attack(0, move)
 	var attacker = sim.fighters[0]
-	assert(attacker.effect == index and attacker.cool[int(index / 4)] > 4.)
+	assert(attacker.effect == index and attacker.cool[slot - 4] > 4.)
 	var count = 0
 	for tick in 78:
 		sim.tick(DT)

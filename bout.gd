@@ -27,9 +27,13 @@ const MOVES = {
 	"Rocket Knee": [.284, .221, .436, 20, 1.43, .217, .09, 0.],
 	"Cyclone Kick": [.325, .241, .389, 17, 1.8, .167, .943, 0.],
 	"Quake Stomp": [.363, .237, .437, 21, 1.75, .244, .09, 0.],
+	"Crosscut": [.283, .217, .406, 19, 1.77, .163, .616, -.31],
+	"Lift Hook": [.234, .207, .35, 18, 1.58, .145, .274, .514],
+	"Reap Kick": [.272, .253, .429, 18, 1.67, .151, .82, 0.],
+	"Axe Heel": [.36, .299, .49, 23, 1.51, .21, .22, 0.],
 	"Comet Heel": [.345, .217, .471, 19, 1.94, .163, .032, 0.]
 }
-const KICKS = ["Low kick", "High kick", "Rocket Knee", "Cyclone Kick", "Quake Stomp", "Comet Heel"]
+const KICKS = ["Low kick", "High kick", "Rocket Knee", "Cyclone Kick", "Quake Stomp", "Comet Heel", "Reap Kick", "Axe Heel"]
 const PUNCHES = ["Jab", "Cross", "Hook", "Uppercut"]
 # Existing rig shape indices on the left side. Right-side links are nine
 # places later. The single helmet belongs to neither arm.
@@ -531,7 +535,17 @@ func choose(i, d):
 				and a.energy >= MOVES[special][3]
 				and d < MOVES[special][4] + .51
 			):
-				pool[special] = (61. if !follow else 74.) * (1.15 if b.energy < 28 else 1.)
+				var fit = 1.
+				match special:
+					"Crosscut":
+						fit = .77 + .81*b.guard
+					"Lift Hook":
+						fit = 1.45 if a.energy < 55. else .89
+					"Reap Kick":
+						fit = 1.37 if b.step < 0 and b.balance > .55 else .7
+					"Axe Heel":
+						fit = 1.29 if b.vel.length() < 1. and b.guard < .39 else .62
+				pool[special] = fit * (61. if !follow else 74.) * (1.15 if b.energy < 28 else 1.)
 		# Sample only affordable strokes. Redirecting every expensive
 		# choice to a jab made late exchanges mechanically repetitive.
 		if a.energy < 22.:
@@ -585,6 +599,8 @@ func attack(i, option, head_call = false):
 			entry *= lerpf(1., .82, a.balance)
 	var sweep = m[1] * pace
 	var recover = m[2] * pace
+	if !is_kick and option not in GRABS and a.kit[3] == Spec.RELAY:
+		recover *= .91
 	if option not in GRABS:
 		sweep *= 1. - .47 * (a.effort - 1.)
 		recover *= 1. + .13 * strain + .073 * effort
@@ -616,13 +632,13 @@ func attack(i, option, head_call = false):
 		if b.parts[j] < 23:
 			weights[j] *= 1.44
 	a.zone = pick(weights)
-	if option in ["Low kick", "Quake Stomp"]:
+	if option in ["Low kick", "Quake Stomp", "Reap Kick"]:
 		a.zone = 5
-	if option in ["High kick", "Uppercut", "Cyclone Kick", "Pile Driver", "Hook"]:
+	if option in ["High kick", "Uppercut", "Cyclone Kick", "Pile Driver", "Hook", "Crosscut"]:
 		a.zone = 0
-	if option == "Rocket Knee":
+	if option in ["Rocket Knee", "Lift Hook"]:
 		a.zone = 2
-	if option == "Comet Heel" or option in GRABS:
+	if option in ["Comet Heel", "Axe Heel"] or option in GRABS:
 		a.zone = 1
 	if option in INSIDE:
 		a.inside_at = seconds + 1.76
@@ -635,8 +651,8 @@ func attack(i, option, head_call = false):
 	a.energy = maxf(0., a.energy - m[3])
 	for j in 2:
 		if option == Spec.models[4 + j][a.kit[4 + j]]:
-			a.effect = Spec.FLARE_FX if option == "Solar Flare" else j * 4 + a.kit[j + 4]
-			a.cool[j] = [7., 6., 8., 5.3][a.kit[2]]
+			a.effect = (Spec.HAND_FX if j == 0 else Spec.FOOT_FX)[a.kit[j + 4]]
+			a.cool[j] = [7., 6., 8., 5.3, 0., 7.25, 6.45][a.kit[2]]
 	a.sight = b.vel
 	a.aim = aim_at(a, b)
 	events.append(["wind", i, option, a.effect])
@@ -660,8 +676,10 @@ func aim_at(a, b, dt = 0.):
 	var idx = target_slot(b, a.zone)
 	var point = b.vol[0][idx]
 	if a.state in GRABS:
-		return point + b.vel.limit_length(1.8) * [.063, .09, .032, .115][a.kit[0]]
-	var response = [16., 21., 12., 18.][a.kit[0]]
+		return point + b.vel.limit_length(1.8) * [.063, .09, .032, .115, 0., .099, .078][a.kit[0]]
+	var response = [16., 21., 12., 18., 0., 15., 20.][a.kit[0]]
+	if a.kit[0] == Spec.SABLE and a.zone == 5:
+		response *= 1.72
 	if dt > 0.:
 		var observed = (point - b.prev[0][idx]) / dt
 		var trend = b.vel + (observed - b.vel).limit_length(2.6) * .64
@@ -671,8 +689,8 @@ func aim_at(a, b, dt = 0.):
 
 
 func sample(a, dt = 0.):
-	if a.down > 0. and !a.fall.rising and a.fall.rise_time == 0.:
-		return a.fall.sample(a)
+	if a.down > 0. and !a.fall.rising:
+		return a.fall.failed_pose(a) if a.fall.attempt > 0. else a.fall.sample(a)
 	var inv = Basis(Y, -a.yaw)
 	var p = {
 		"deep_guard": a.kit[1] == 3,
@@ -752,7 +770,7 @@ func sample(a, dt = 0.):
 			if dt > 0. or a.stop_time > 0.:
 				p.motor = a.motor
 				p.dt = dt
-				p.rate = [31., 36., 28., 30., 34.][a.kit[5 if a.state in KICKS else 4]]
+				p.rate = [31., 36., 28., 30., 34., 30., 35.][a.kit[5 if a.state in KICKS else 4]]
 			p.arc = m[6] * a.curve
 			p.dip = m[7] * a.curve
 			# One continuous arc from the loaded shoulder or hip, with
@@ -951,14 +969,14 @@ func motion(i, dt):
 		# Read a windup once, with a sensor delay. Committed attacks cannot
 		# be cancelled into a perfect block after the fact.
 		if a.state in ["Step", "Circle", "Angle", "Feint"] and b.strikes > a.seen and MOVES.has(b.state) and d < 2.35:
-			if b.clock >= [.136, .084, .173, .108][a.kit[0]]:
+			if b.clock >= [.136, .084, .173, .108, 0., .121, .098][a.kit[0]]:
 				a.seen = b.strikes
 				if b.clock < b.entry and rand.randf() < .62:
 					a.duration = a.clock
 		# A probing hand can draw a guard after the same head sensor
 		# delay. One read per feint, and no reaction mid-commitment.
 		if a.state in ["Step", "Circle", "Angle"] and b.state == "Feint" and b.feint_at > a.seen_feint:
-			if b.clock >= [.136, .084, .173, .108][a.kit[0]]:
+			if b.clock >= [.136, .084, .173, .108, 0., .121, .098][a.kit[0]]:
 				a.seen_feint = b.feint_at
 				if d < 2.15 and steps.randf() < .47:
 					transition(a, "Block", .33)
@@ -1128,6 +1146,8 @@ func motion(i, dt):
 	a.guard = clampf(a.guard + a.guard_rate * dt, 0., 1.)
 	var dodge = a.side if !busy and a.state == "Slip" else 0.
 	var speed = 18. if a.kit[1] == 1 else 15.
+	if a.kit[1] == Spec.RELAY and dodge == 0.:
+		speed = 20.
 	a.slip_rate += ((dodge - a.slip) * speed - a.slip_rate * 1.64) * speed * dt
 	a.slip = clampf(a.slip + a.slip_rate * dt, -1., 1.)
 
@@ -1502,6 +1522,8 @@ func strike_mass(a, slot):
 	var drive = a.mass * MOVES[a.state][5] * (.59 + a.stats[0] * .0055)
 	drive *= 1.16 if a.effect >= 0 and a.kit[2] == 0 else 1.
 	drive *= 1.1 if a.kit[3] == 0 and a.state == "Hook" else 1.
+	if a.kit[3] == Spec.SABLE and a.state in ["Hook", "Crosscut", "Lift Hook"]:
+		drive *= 1.085
 	if a.kit[1] == 0 and a.state in ["Hook", "Cross", "Uppercut"]:
 		drive *= 1.09
 	if a.broken[4] >= 0 and slot == 7 + 9 * a.broken[4]:
@@ -1623,7 +1645,7 @@ func impact(i, hit, dt, clash = false, bolt = null):
 	if !burning and !clash and !grab:
 		var drag = .23 if move in KICKS else .16
 		if effect >= 0:
-			drag = [.12, .39, .51, .08, .42, .53, .59, .25][effect]
+			drag = [.12, .39, .51, .08, .42, .53, .59, .25, 0., .58, .31, .69, .43][effect]
 		var tangent = travel.slide(n) / maxf(1., travel.length())
 		n = (n + tangent * drag).normalized()
 	if grab and grip < 0:
@@ -1747,7 +1769,8 @@ func impact(i, hit, dt, clash = false, bolt = null):
 	if !remote:
 		a.vel -= exchange.slide(Y) / a.mass
 	var torque = arm.cross(exchange) / b.mass
-	b.spin_vel += clampf(torque.y / radius, -5., 5.)
+	var damping = .76 if b.kit[1] == Spec.SABLE and brace_b > .48 else 1.
+	b.spin_vel += clampf(torque.y / radius, -5., 5.) * damping
 	var tip = torque.cross(Y) / b.height
 	var upset = (.12 * recoil + .122 * tip.length()) * lerpf(1.48, .91, brace_b)
 	b.balance = maxf(0., b.balance - upset)
@@ -1775,6 +1798,26 @@ func impact(i, hit, dt, clash = false, bolt = null):
 	# Resolve a single graded reaction using the actual swept contact. A
 	# successful grip, intercepted blow or clash cannot score a knockout.
 	var clean = !block and !clash and !grab
+	# Scale secondary effects by contact quality. A glance or a miss
+	# cannot buy the same recovery as landing a solid strike.
+	var transfer = smoothstep(.18, 1.73, recoil)
+	if clean and !remote and !finishing:
+		var regen = 3. if a.kit[2] == Spec.RELAY and a.parts[2] > 0. else 0.
+		if move == "Lift Hook":
+			regen += 11.
+		a.energy = minf(100., a.energy + transfer * regen)
+		if move == "Reap Kick" and zone == 5:
+			var planted = b.step != side and b.pose[6+side*8].y < .22
+			b.balance = maxf(0., b.balance - transfer * (.47 if planted else .12))
+			b.unsteady = maxf(b.unsteady, transfer)
+	if block and b.kit[2] == Spec.SABLE and b.parts[2] > 0.:
+		b.energy = minf(100., b.energy + 5.5 * smoothstep(0., 125., impulse))
+	if block and move == "Crosscut":
+		var pry = smoothstep(12., 149., impulse)
+		b.guard_rate -= pry * 8.
+		b.guard *= 1. - .67 * pry
+		b.counter *= 1. - .8 * pry
+		b.guard_vel += Basis(Y,b.yaw).x * (2*b.guard_side-1) * 4.1 * pry
 	var force = Integrity.power(damage, recoil)
 	var ko = Integrity.knockout(zone, b.hp, wear, force, b.strain) if clean else 0.
 	var drop = Integrity.topple(zone, b.balance, force, b.strain, b.hp) if clean else 0.
@@ -1867,6 +1910,8 @@ func impact(i, hit, dt, clash = false, bolt = null):
 	if !grab:
 		var lateral = n.slide(Y).length()
 		var crush = maxf(0., lateral - n.y * .61)
+		if move == "Axe Heel" and clean:
+			crush += 1.6 * maxf(0., -travel.y) / maxf(1., travel.length())
 		var flex = .83 + .52 * (1. - b.balance)
 		var instability = smoothstep(.76, 2.85, recoil * lateral * lerpf(1.3, .92, brace_b))
 		b.unsteady = maxf(b.unsteady, instability)

@@ -35,7 +35,7 @@ func _initialize():
 		var angle = i * 2.39996323
 		directions.append(Vector3(r * cos(angle), r * sin(angle), sqrt(1. - r*r)) * .162)
 	var bake = Resource.new()
-	for maker in 5:
+	for maker in Chassis.Spec.GLOVES:
 		var kit = [maker, maker, maker, maker, maker, maker]
 		if maker == Chassis.Spec.FLARE:
 			kit = [0,0,0,0,Chassis.Spec.FLARE,0]

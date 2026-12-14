@@ -12,12 +12,20 @@ const FLARE = 4
 const FLARE_FX = 8
 const FLARE_PORT = .211
 const FLARE_REACH = 1.73
+# Save IDs are stable. Forge X has a fist only, never roll it as a chassis.
+const SABLE = 5
+const RELAY = 6
+const FACTORIES = [0, 1, 2, 3, SABLE, RELAY]
+const GLOVES = [0, 1, 2, 3, SABLE, RELAY, FLARE]
+const HAND_FX = [0, 1, 2, 3, FLARE_FX, 9, 10]
+const FOOT_FX = [4, 5, 6, 7, -1, 11, 12]
+const FX_OWNER = [0, 1, 2, 3, 0, 1, 2, 3, FLARE, SABLE, RELAY, SABLE, RELAY]
 const slots = ["Head", "Chest", "Core", "Arms", "Fists", "Legs"]
-const makers = ["FORGE", "KITE", "BASTION", "VECTOR", "FORGE X"]
-const lines = ["FOUNDRY", "ALPINE", "RAMPART", "ORBITAL"]
-const technology = ["Twin hydraulics", "Active aerofoils", "Layered armor", "Magnetic suspension"]
-const colors = ["f69466", "86d4d0", "e5c27c", "b6b7dd", "ff8152"]
-const focus = ["Power", "Speed", "Armor", "Reach"]
+const makers = ["FORGE", "KITE", "BASTION", "VECTOR", "FORGE X", "SABLE", "RELAY"]
+const lines = ["FOUNDRY", "ALPINE", "RAMPART", "ORBITAL", "", "MANTIS", "CURRENT"]
+const technology = ["Twin hydraulics", "Active aerofoils", "Layered armor", "Magnetic suspension", "", "Torsion armor", "Regenerative drives"]
+const colors = ["f69466", "86d4d0", "e5c27c", "b6b7dd", "ff8152", "ff8b89", "74f7bc"]
+const focus = ["Power", "Speed", "Armor", "Reach", "", "Torque", "Recovery"]
 const paints = ["c95a31", "247787", "c89842", "595985", "a42735", "bdc6c9", "67755a"]
 const names = [
 	"TITAN", "RIFT", "ONYX", "ECHO", "NOVA", "VOLT", "HAVOC", "COBALT", "AXIOM", "VIPER", "CINDER", "NITRO"
@@ -29,7 +37,7 @@ const standard = [0, 0, 0, 0, 0, 0]
 
 
 static func part_health(slot, maker):
-	return [65., 82., 57., 60., 58., 61.][slot] * [1., .89, 1.27, .95, .93][maker]
+	return [65., 82., 57., 60., 58., 61.][slot] * [1., .89, 1.27, .95, .93, 1.105, .965][maker]
 
 
 static func price(i, j):
@@ -46,10 +54,16 @@ static func stats(parts):
 		if j == FLARE:
 			s[0] += 2
 			s[3] += 4
+		elif j == SABLE:
+			s[0] += ceili(boost * .55)
+			s[2] += floori(boost * .45)
+		elif j == RELAY:
+			s[1] += floori(boost * .53)
+			s[3] += ceili(boost * .47)
 		else:
 			s[j] += boost
-		kg += [4, -2, 7, 1, 5][j]
-		height += [0, -1, 1, 2, 0][j] * (3 if i == 5 else 1)
+		kg += [4, -2, 7, 1, 5, 5, 0][j]
+		height += [0, -1, 1, 2, 0, 0, 1][j] * (3 if i == 5 else 1)
 		if i == 5:
 			s[1] += 5
 		if i == 4:
@@ -66,7 +80,7 @@ static func stats(parts):
 static func random_kit():
 	var parts = []
 	for i in 6:
-		parts.append(randi() % 4)
+		parts.append(FACTORIES.pick_random())
 	return parts
 
 
@@ -78,9 +92,9 @@ static func rival_kit(player, theme = -1, stage = 0):
 		return kit
 	var maker = theme
 	if maker < 0:
-		maker = randi() % 4
+		maker = FACTORIES.pick_random()
 		if maker == player[1] and player.count(maker) >= 4:
-			maker = (maker + 1 + randi() % 3) % 4
+			maker = FACTORIES[(FACTORIES.find(maker) + randi_range(1, FACTORIES.size()-1)) % FACTORIES.size()]
 	kit[0] = maker
 	kit[1] = maker
 	var sockets = [2, 3, 4, 5]
@@ -90,31 +104,31 @@ static func rival_kit(player, theme = -1, stage = 0):
 	return kit
 
 
-# Rows follow the six garage slots, with an extra experimental column for fists.
+# Rows use saved part IDs. Only the glove row has an entry at FLARE.
 const models = [
-	["Furnace", "Kestrel", "Citadel", "Prism"],
-	["Blast shield", "Slipstream", "Rampart", "Split keel"],
-	["Turbine", "Flux cells", "Pressure stack", "Gyroscope"],
-	["Twin ram", "Aerofoil", "Bulwark", "Longstroke"],
-	["Piston Punch", "Arc Flash", "Pile Driver", "Lance Strike", "Solar Flare"],
-	["Rocket Knee", "Cyclone Kick", "Quake Stomp", "Comet Heel"]
+	["Furnace", "Kestrel", "Citadel", "Prism", "", "Shroud", "Beacon"],
+	["Blast shield", "Slipstream", "Rampart", "Split keel", "", "Lamella", "Pontoon"],
+	["Turbine", "Flux cells", "Pressure stack", "Gyroscope", "", "Flywheel", "Dynamo"],
+	["Twin ram", "Aerofoil", "Bulwark", "Longstroke", "", "Scissor", "Linkage"],
+	["Piston Punch", "Arc Flash", "Pile Driver", "Lance Strike", "Solar Flare", "Crosscut", "Lift Hook"],
+	["Rocket Knee", "Cyclone Kick", "Quake Stomp", "Comet Heel", "", "Reap Kick", "Axe Heel"]
 ]
 const talents = [
-	["Heavy brow", "Fast reads", "Reinforced shell", "Long sight"],
-	["Body torque", "Fast weave", "Thick plating", "Deep guard"],
-	["Harder bursts", "Fast recharge", "Shock absorber", "Short cooldown"],
-	["Strong hooks", "Fast hands", "Brace blocks", "Extra extension"],
-	["Ram extends on impact", "Drains energy", "Breaks guards", "Long-range thrust", "Experimental flame burst"],
-	["Rising knee thrust", "Sweeping high kick", "Buckles stance", "Jet-assisted push"]
+	["Heavy brow", "Fast reads", "Reinforced shell", "Long sight", "", "Tracks footwork", "Fast tracking"],
+	["Body torque", "Fast weave", "Thick plating", "Deep guard", "", "Braced rotation", "Quick reset"],
+	["Harder bursts", "Fast recharge", "Shock absorber", "Short cooldown", "", "Stores block energy", "Recovers on hits"],
+	["Strong hooks", "Fast hands", "Brace blocks", "Extra extension", "", "Torqued hooks", "Quick return"],
+	["Ram extends on impact", "Drains energy", "Breaks guards", "Long-range thrust", "Experimental flame burst", "Twists the guard open", "Recovers energy"],
+	["Rising knee thrust", "Sweeping high kick", "Buckles stance", "Jet-assisted push", "", "Sweeps loaded legs", "Drives the body down"]
 ]
-const fx = ["ff7722", "43eeff", "ffce53", "ce80ff", "ff5421"]
+const fx = ["ff7722", "43eeff", "ffce53", "ce80ff", "ff5421", "ff5262", "39f5ad"]
 # Chests set the location of their shoulder sockets. Arms and legs set
 # extension and gait independently so hybrid builds retain their mechanics.
-const span = [.466, .373, .519, .398]
-const socket_y = [.411, .392, .464, .416]
-const idle_height = [1.177, 1.144, 1.131, 1.256]
-const neck = [.697, .763, .623, .796]
-const arm_scale = [1.035, .955, .99, 1.205]
-const leg_scale = [1., 1.06, .969, 1.102]
-const glove_size = [.15, .122, .167, .127, .149]
-const leg_size = [.111, .099, .134, .097]
+const span = [.466, .373, .519, .398, 0., .456, .413]
+const socket_y = [.411, .392, .464, .416, 0., .425, .403]
+const idle_height = [1.177, 1.144, 1.131, 1.256, 0., 1.142, 1.19]
+const neck = [.697, .763, .623, .796, 0., .689, .732]
+const arm_scale = [1.035, .955, .99, 1.205, 0., 1.008, 1.104]
+const leg_scale = [1., 1.06, .969, 1.102, 0., .993, 1.04]
+const glove_size = [.15, .122, .167, .127, .149, .15, .135]
+const leg_size = [.111, .099, .134, .097, 0., .119, .108]

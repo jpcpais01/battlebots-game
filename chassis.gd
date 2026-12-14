@@ -119,6 +119,12 @@ func pose(state, time):
 	if panels.has(3):
 		panels[3][0].rotation.z = time * .56 + a.charge * .45
 	match parts[1]:
+		Spec.SABLE:
+			for i in 2:
+				panels[5][i].rotation.z = (2*i-1)*(.04+.15*a.brace+.099*a.charge)
+		Spec.RELAY:
+			for ring in panels[6]:
+				ring.rotation.z = time * 1.6 + a.charge * 1.84
 		0:
 			panels[0][0].rotation.z = -time * 3.1 - a.charge
 		1:
@@ -135,6 +141,8 @@ func pose(state, time):
 			panels[2][0].position.y = .21 + .009 * sin(time * 1.6) + a.brace * .087
 			panels[2][0].position.z = -.307 + .071 * retract
 	match parts[2]:
+		Spec.SABLE, Spec.RELAY:
+			actuator.rotation.z = (-2.21 if parts[2]==Spec.SABLE else 3.35)*time + a.charge * 1.7
 		0:
 			actuator.rotation.z = time * 2.7 + 1.3 * a.charge
 		1:

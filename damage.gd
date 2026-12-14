@@ -318,7 +318,7 @@ func detach(world, bot, zone, side, when, contact, carried, outward, impulse):
 		"spin": spin, "rate": rate, "flight": flight, "bounce": bounce,
 		"rest": rest, "roll": roll, "resting": resting,
 		"ready": when + flight + bounce + .31, "body": FloorPart.new(bounds, resting, mass, tops, fence_radius),
-		"sound": "shell" + str(bot.parts[zone] % 4)
+		"sound": "shell" + str(bot.parts[zone] if bot.parts[zone] != bot.Spec.FLARE else 0)
 	})
 
 

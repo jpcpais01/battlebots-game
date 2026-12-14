@@ -259,7 +259,7 @@ func pose(cam, elapsed, dt):
 				.06 - .1 * sipping
 			)
 		),
-		Vector3(0, Spec.neck[body], [.064, .037, .086, .013][body])
+		Vector3(0, Spec.neck[body], [.064, .037, .086, .013, 0., .062, .051][body])
 	)
 	var torso = hip * chest
 	var head = torso * skull
@@ -274,7 +274,7 @@ func pose(cam, elapsed, dt):
 		"charge": nod,
 		"brace": 0.
 	}
-	var front = [.25, .285, .258, .21][kit[0]]
+	var front = [.25, .285, .258, .21, 0., .253, .248][kit[0]]
 	var flip = smoothstep(3.86, 4.14, t)
 	shades.transform = (
 		head
@@ -285,8 +285,8 @@ func pose(cam, elapsed, dt):
 	var cup = Vector3(-.432, 1.08 + breath * .017, .319).lerp(mouth - straw, sipping)
 	var pickup = PHONE - X * .18 + Y * .065
 	var rest = Vector3(.572, .798, .316)
-	var gap = [.17, .155, .224, .16, .183][kit[4]]
-	var ear = head.origin + X * [.246, .234, .26, .255][kit[0]] + Y * .028 + Z * .102
+	var gap = [.17, .155, .224, .16, .183, .186, .163][kit[4]]
+	var ear = head.origin + X * [.246, .234, .26, .255, 0., .243, .236][kit[0]] + Y * .028 + Z * .102
 	var grip = rest.lerp(pickup, reach) + Y * .125 * sin(reach * PI)
 	grip = grip.lerp(ear + X * gap - Z * .056, lift) + Vector3(.1, .085, .282) * sin(lift * PI)
 	for j in 2:

@@ -136,6 +136,8 @@ func motion(sim):
 			if a.fall and a.fall.skid > 1.1:
 				emit(mix.variant("skid"), a.pos, -18. + a.fall.skid, mass * .74, 1)
 			mix.reaction(.91)
+		if a.state == "Down" and a.fall and a.fall.impact_cue > 0.:
+			emit(mix.variant("land"), a.pos, -24. + 27.*a.fall.impact_cue, mass*1.09, 1)
 		if a.state == "Down" and a.fall and a.fall.footfall >= 0:
 			var j = a.fall.footfall
 			var first = j == a.fall.first_boot
@@ -154,7 +156,7 @@ func motion(sim):
 			and a.state not in KICKS
 		):
 			var pace = minf(1., speed * .58)
-			var pitch = mass * [.96, 1.12, .91, 1.03][a.kit[5]] * mix.noise.randf_range(.95, 1.055)
+			var pitch = mass * [.96, 1.12, .91, 1.03, 0., .937, 1.08][a.kit[5]] * mix.noise.randf_range(.95, 1.055)
 			var gain = -24. + pace * 6. / mass
 			if a.broken[5] >= 0:
 				gain += 5. + minf(3., a.sink_speed * 2.)
@@ -200,7 +202,7 @@ func impact(hit, defender, broken):
 			emit(mix.variant("clash"), point, gain - 6., pitch * 1.16, 1)
 		# A cracked panel rings less brightly. A lost panel exposes a
 		# shorter, higher frame resonance and no longer sustains a note.
-		var resonator = "shell" + str(defender.kit[zone] % 4)
+		var resonator = "shell" + str(defender.kit[zone] if defender.kit[zone] != Spec.FLARE else 0)
 		var remaining = hit[14] if hit.size() > 14 else defender.parts[zone]
 		var intact = clampf(remaining / defender.durability[zone], 0., 1.)
 		var ring = pitch * [1.23, .87, .79, 1.04, 1.18, .97][zone]
@@ -211,7 +213,7 @@ func impact(hit, defender, broken):
 			emit(resonator, point, tone, ring * (.9 + .1 * intact), 2)
 	# Keep mechanical actuation in windup and discharge at contact. A
 	# guarded Arc Flash or Pile Driver still transfers power to the guard.
-	if hit[7] >= 0 and (!blocked or hit[7] in [1, 2, Spec.FLARE_FX]):
+	if hit[7] >= 0 and (!blocked or hit[7] in [1, 2, 9, Spec.FLARE_FX]):
 		var level = -14. + 4. * force - (4. if blocked else 0.)
 		emit("release" + str(hit[7]), point, level, pitch, 2)
 	if broken:

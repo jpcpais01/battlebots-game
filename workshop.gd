@@ -35,15 +35,15 @@ func _init(spec, paint, detailed := true):
 
 func start(slot):
 	j = kit[slot]
-	var finish = j % 4
+	var finish = Spec.FACTORIES.find(j) if j != Spec.FLARE else 0
 	f = Forge.new(finish, fine)
 	# The side panels carry the selected paint even in profile, when
 	# the front plates and the crest disappear behind the guard.
 	inlay = Color(Color(p), .41 + .02 * finish)
 	f.part_key = j * 1000 + slot * 100 + sequence[slot]
 	sequence[slot] += 1
-	glow = ["ffac61", "8bd8e4", "e1b979", "a6abde"][finish]
-	trim = [CU, W, BR, "b2bed1"][finish]
+	glow = ["ffac61", "8bd8e4", "e1b979", "a6abde", "ff5363", "55ffc1"][finish]
+	trim = [CU, W, BR, "b2bed1", ROSE, NICKEL][finish]
 
 
 func base(pos = Vector3.ZERO, rot = Vector3.ZERO):
@@ -133,6 +133,13 @@ func moving_panel(parent):
 func pelvis(parent):
 	start(5)
 	match j:
+		Spec.SABLE, Spec.RELAY:
+			f.rod(-X*.218,X*.218,.101,K,10)
+			f.box(Vector3(0,0,.066),Vector3(.357,.164,.147),GUN if j==Spec.SABLE else BLUE,.039)
+			for s in [-1,1]:
+				f.box(Vector3(.148*s,0,.118),Vector3(.161,.142,.094),p,.029,Z*s*.3)
+				bolt(Vector3(.158*s,0,.166),.024)
+			f.box(Z*.143,Vector3(.123,.038,.019),trim,.007)
 		0:
 			f.rod(-X * .276, X * .276, .114, IRON, 10)
 			f.box(Vector3(0, 0, .097), Vector3(.289, .169, .116), BRONZE, .027)
@@ -175,6 +182,8 @@ func pelvis(parent):
 func core(parent):
 	start(2)
 	match j:
+		Spec.SABLE, Spec.RELAY:
+			powerplant(parent)
 		0:
 			f.rod(Y * .055, Y * .516, .122, IRON)
 			for s in [-1, 1]:
@@ -279,6 +288,8 @@ func head(parent):
 	f.finish(parent)
 	start(0)
 	match j:
+		Spec.SABLE, Spec.RELAY:
+			mask()
 		0:
 			# Recess the rangefinders in a continuous smoked visor.
 			if fine:
@@ -452,6 +463,8 @@ func chest(parent):
 	f.finish(parent)
 	start(1)
 	match j:
+		Spec.SABLE, Spec.RELAY:
+			return breastplate(parent)
 		0:
 			# The steam chest is arranged around a single pressure vessel.
 			f.shell(
@@ -805,6 +818,10 @@ func strut(parent, index, s):
 	var arm = index < 2
 	var upper = index % 2 == 0
 	start(3 if arm else 5)
+	if j in [Spec.SABLE, Spec.RELAY]:
+		linkage(index, s)
+		f.finish(parent)
+		return
 	var b = [.078, .066, .094, .069][j] * (1. if arm else 1.14)
 	match j:
 		0:
@@ -986,6 +1003,9 @@ func strut(parent, index, s):
 
 func glove(parent, s):
 	start(4)
+	if j in [Spec.SABLE, Spec.RELAY]:
+		gauntlet(s)
+		return f.finish(parent)
 	if j == Spec.FLARE:
 		# Forge X. Recessed amber sun behind a split ceramic knuckle.
 		f.rod(-Z*.128,Z*.031,.096,IRON,12)
@@ -1090,6 +1110,8 @@ func glove(parent, s):
 func boot(parent, s):
 	start(5)
 	match j:
+		Spec.SABLE, Spec.RELAY:
+			sole(s)
 		0:
 			f.box(Vector3(0, -.089, .061), Vector3(.244, .071, .413), IRON, .014)
 			for k in 5:
@@ -1149,3 +1171,213 @@ func boot(parent, s):
 				f.rod(Vector3(t * .056, -.102, .08), toe, .011, glow, 6, true)
 				f.box(toe - Y * .011, Vector3(.069, .056, .091), TITANIUM, .014)
 	f.finish(parent)
+
+# Mantis armor overlaps from the spine out. Current has two hollow nacelles
+# around an insulated central column. Local +Z points toward the opponent.
+const GUN = "28282d"
+const ROSE = "b57e63"
+const BLUE = "19334a"
+const NICKEL = "abc7ca"
+
+
+func mask():
+	if j == Spec.SABLE:
+		f.shell([[-.146,.071,.096,.073],[-.015,.168,.182,.014],[.131,.176,.166,0],[.202,.078,.115,-.024]], GUN, 10)
+		f.box(Vector3(0,.039,.18),Vector3(.32,.08,.102),D,.019)
+		f.plate([-.162,.092,-.088,.188,.088,.188,.162,.092,0,.052],.105,.111,p)
+		f.plate([-.067,.011,.067,.011,.046,-.131,0,-.153,-.046,-.131],.141,.076,G)
+		vents(Vector3(0,-.105,.218),Vector3(.077,.009,.009),.023,4,D)
+		for s in [-1,1]:
+			f.box(Vector3(.083*s,.043,.232),Vector3(.14,.016,.009),glow,.003,Z*s*.16,1,true)
+			f.box(Vector3(.082*s,.078,.224),Vector3(.171,.025,.032),ROSE,.006,Z*s*.16)
+			f.plate([.166*s,.032,.066*s,-.026,.041*s,-.144,.149*s,-.083],.082,.112,p)
+			f.rod(X*s*.143,X*s*.195,.086,GUN,10)
+			f.rod(X*s*.195,X*s*.202,.061,ROSE,10)
+			bolt(X*s*.202,.037,X*s)
+			bolt(Vector3(.104*s,-.059,.194),.014)
+			if fine:
+				f.lens(Vector3(.053*s,.041,.236),Z,.014,glow)
+				for k in 3:
+					f.box(Vector3(.167*s,.113,-.066+.042*k),Vector3(.033,.07,.022),G,.006,X*.35)
+	else:
+		f.fairing([[-.14,.067,.104,0,.038],[-.076,.148,.157,0,.029],[.092,.172,.177,0,-.012],[.173,.148,.157,0,-.024],[.207,.075,.102,0,-.038]],p,16)
+		f.box(Vector3(0,.032,.148),Vector3(.275,.161,.103),BLUE,.041)
+		f.box(Vector3(0,.026,.186),Vector3(.248,.141,.039),D,.019)
+		for s in [-1,1]:
+			optic(Vector3(.057*s,.028,.2),.052)
+			f.rod(X*.141*s,X*.178*s,.09,BLUE,14)
+			f.rod(X*.178*s,X*.19*s,.078,NICKEL,16)
+			f.rod(X*.19*s,X*.194*s,.055,K,16)
+			f.rod(X*.194*s,X*.199*s,.041,p,14)
+			tube([Vector3(.165*s,-.049,0),Vector3(.145*s,-.099,.101),Vector3(.073*s,-.104,.145)],.019,NICKEL)
+			f.box(Vector3(.125*s,.117,.091),Vector3(.063,.034,.156),NICKEL,.01,X*.26)
+		f.box(Vector3(0,-.086,.164),Vector3(.147,.083,.061),BLUE,.022)
+		vents(Vector3(0,-.103,.196),Vector3(.087,.009,.007),.021,3,NICKEL)
+	f.print_plate(Vector3(0,.134,.218 if j==Spec.SABLE else .166),.082)
+
+
+func breastplate(parent):
+	if j == Spec.SABLE:
+		f.shell([[.025,.146,.114,0],[.23,.287,.178,0],[.39,.369,.197,0],[.545,.214,.143,-.019]],GUN,10)
+		for s in [-1,1]:
+			for k in 3:
+				base(Vector3(0,.31-.091*k,.135-.021*k),Vector3(.09,.17*s,0))
+				var w = .338-.044*k
+				f.plate([.025*s,.052,w*s,.133,(w-.035)*s,.007,.084*s,-.071,.025*s,-.039],0,.091,p if k!=1 else GUN)
+				f.rod(Vector3(.085*s,-.049,.094),Vector3((w-.03)*s,.026,.094),.009,ROSE,6)
+				bolt(Vector3((w-.07)*s,.055,.092),.012)
+			base()
+			f.box(Vector3(.228*s,.452,.089),Vector3(.324,.11,.235),p,.03,Z*s*.216)
+			f.box(Vector3(.218*s,.457,.215),Vector3(.238,.044,.024),K,.006,Z*s*.216)
+			for k in 5:
+				f.box(Vector3((.149+.036*k)*s,.445+k*.007,.23),Vector3(.018,.038,.012),ROSE,.003,Z*s*-.28)
+			f.box(Vector3(.226*s,.339,-.152),Vector3(.159,.321,.104),p,.028,Z*s*-.208)
+			vents(Vector3(.213*s,.276,-.207),Vector3(.084,.017,.017),.04,5,K)
+		f.plate([-.109,.445,.109,.445,.058,.261,0,.215,-.058,.261],.159,.088,GUN)
+		f.print_plate(Vector3(0,.362,.249),.123,Vector3.ZERO,.016,.26)
+		f.box(Vector3(0,.276,.25),Vector3(.075,.016,.016),glow,.003,Vector3.ZERO,1,true)
+	else:
+		f.fairing([[.014,.1,.132,0,.015],[.226,.218,.193,0,.019],[.437,.321,.173,0,0],[.549,.192,.141,0,-.02]],BLUE,16)
+		for s in [-1,1]:
+			sweep(s,[[.073,.045,.086,.128,0],[.208,.095,.173,.181,.022],[.414,.122,.203,.228,.018],[.518,.109,.165,.233,-.016],[.554,.073,.098,.218,-.025]],p)
+			f.box(Vector3(.197*s,.366,.201),Vector3(.12,.201,.041),BLUE,.019,Z*s*-.224)
+			for k in 4:
+				f.box(Vector3((.176+.009*k)*s,.302+.041*k,.223),Vector3(.088,.012,.008),NICKEL,.003,Z*s*-.224)
+			tube([Vector3(.105*s,.114,.122),Vector3(.133*s,.189,.189),Vector3(.16*s,.249,.19)],.018,NICKEL)
+			f.rod(Vector3(.194*s,.155,-.139),Vector3(.24*s,.467,-.14),.073,NICKEL,12)
+			f.rod(Vector3(.194*s,.2,-.146),Vector3(.235*s,.406,-.15),.08,BLUE,12)
+			for k in 3:
+				f.ring(Vector3((.205+.008*k)*s,.251+.05*k,-.146),.084,.008,glow,true,false,0,TAU,16)
+		f.rod(Vector3(0,.322,.11),Vector3(0,.322,.221),.124,NICKEL,16)
+		f.rod(Vector3(0,.322,.219),Vector3(0,.322,.247),.109,BLUE,16)
+		f.print_plate(Vector3(0,.322,.25),.138,Vector3.ZERO,.016,.26)
+	# Put the active leaves under the destructible torso, not the skeleton.
+	var shell = f.finish(parent)
+	for s in [-1,1]:
+		start(1)
+		if j == Spec.SABLE:
+			f.plate([.134*s,.093,.37*s,.101,.34*s,.008,.176*s,-.078],-.063,.08,GUN)
+			f.rod(Vector3(.156*s,.071,.024),Vector3(.347*s,.071,.024),.009,glow,6,true)
+			# Rear vanes pivot about a central spine.
+			moving_panel(shell).position = Vector3(0,.346,-.205)
+		else:
+			f.ring(Vector3.ZERO,.092,.01,glow,true,true,s*PI*.5-.99,1.98,18)
+			moving_panel(shell).position = Vector3(0,.322,.252)
+	return shell
+
+
+func powerplant(parent):
+	f.rod(Y*.029,Y*.51,.113,K,12)
+	for s in [-1,1]:
+		piston(Vector3(.116*s,.071,-.056),Vector3(.166*s,.455,-.027),.042)
+		tube([Vector3(.106*s,.093,.035),Vector3(.153*s,.17,.054),Vector3(.153*s,.326,.047),Vector3(.139*s,.453,.018)],.018,trim)
+	f.rod(Y*.25,Y*.25+Z*.153,.139,GUN if j==Spec.SABLE else BLUE,14)
+	f.ring(Vector3(0,.25,.154),.131,.016,trim,false,true,0,TAU,24)
+	f.finish(parent)
+	start(2)
+	optic(Vector3.ZERO,.058)
+	var n = 6 if j==Spec.SABLE else 3
+	for i in n:
+		var a = i*TAU/n
+		if j==Spec.SABLE:
+			f.box(Vector3(.087*cos(a),.087*sin(a),.009),Vector3(.063,.031,.023),ROSE,.007,Z*(a+.42))
+		else:
+			f.ring(Vector3.ZERO,.092,.017,glow,true,true,a,1.71,14)
+			f.ring(Vector3.ZERO,.067,.007,NICKEL,false,true,a+.27,1.71,14)
+
+
+func linkage(index, s):
+	var upper = index%2==0
+	var arm = index<2
+	var r = .083 if arm else .094
+	var axis = X*s
+	f.rod(-axis*r,axis*r,r*1.12,K,12)
+	f.rod(-Y*.03,-Y*.491,r*.61,G,10)
+	piston(Vector3(0,-.034,-.062),Vector3(0,-.455,-.064),.031)
+	if j==Spec.SABLE:
+		f.rod(axis*r,axis*(r+.034),r,GUN,10)
+		f.rod(axis*(r+.034),axis*(r+.046),r*.69,ROSE,10)
+		bolt(axis*(r+.047),.03,axis)
+		f.box(-Y*.238,Vector3(r*1.97,.319,r*2.),GUN,.024)
+		for k in 3:
+			var w = r*(1.36-.106*k)
+			base(Vector3(0,-.168-.091*k,r*.48),Vector3(-.14,0,0))
+			f.plate([-w,.076,w,.076,w*.87,-.022,0,-.083,-w*.87,-.022],0,r*.98,p if k!=1 or !upper else GUN)
+			f.rod(Vector3(-w*.74,.039,r),Vector3(w*.74,.039,r),.008,trim if k==1 else K,6)
+		base()
+		for t in [-1,1]:
+			f.rod(Vector3(.094*s,-.113,.056*t),Vector3(.094*s,-.37,-.056*t),.017,ROSE,6)
+		if index==0 or index==3:
+			f.box(Vector3(0,0,.066),Vector3(.253,.202,.165),p,.038,X*-.129)
+			f.box(Vector3(0,.021,.149),Vector3(.166,.072,.018),GUN,.007)
+			f.print_plate(Vector3(0,.021,.16),.14)
+	else:
+		f.rod(axis*r,axis*(r+.022),r*.97,NICKEL,14)
+		optic(axis*(r+.021),r*.69,axis)
+		for t in [-1,1]:
+			piston(Vector3(.056*t,-.029,.036),Vector3(.07*t,-.476,.03),.029)
+		var b = r*(1.29 if upper else 1.18)
+		f.fairing([[-.42,b*.6,.06,0,0],[-.353,b,.088,0,.01],[-.212,b*1.03,.124,0,.024],[-.097,b*.88,.098,0,.015],[-.069,b*.51,.068,0,0]],p)
+		f.box(Vector3(0,-.233,.131),Vector3(.096,.177,.034),BLUE,.016)
+		f.box(Vector3(0,-.229,.149),Vector3(.014,.116,.008),glow,.003,Vector3.ZERO,1,true)
+		if index==0 or index==3:
+			f.rod(-Z*.031,Z*.096,.134,BLUE,14)
+			f.rod(Z*.095,Z*.121,.123,p,16,false,.101)
+			f.rod(Z*.121,Z*.127,.081,K,16)
+			if index == 0:
+				f.ring(Z*.13,.063,.007,glow,true,true,-.6,4.14,18)
+				bolt(Z*.128,.036)
+			else:
+				vents(Vector3(0,-.034,.13),Vector3(.098,.014,.008),.034,3,NICKEL)
+		if fine:
+			for k in 3:
+				f.ring(-Y*(.37+k*.037),.087-.006*k,.008,NICKEL,false,false,0,TAU,16)
+	if fine:
+		for t in [-1,1]:
+			bolt(Vector3(.054*t,-.133,.128),.012)
+
+
+func gauntlet(s):
+	f.rod(-Z*.128,Z*.071,.099,K,12)
+	for k in 3:
+		f.rod(Z*(-.073+.028*k),Z*(-.057+.028*k),.112,trim if k==1 else G,12)
+	if j==Spec.SABLE:
+		f.box(Z*.064,Vector3(.26,.253,.211),GUN,.047)
+		f.box(Vector3(.054*s,0,.072),Vector3(.186,.293,.211),p,.036,Y*s*.13)
+		for k in 4:
+			var y = (k-1.5)*.069
+			var z = .164-.021*absf(y)/.104
+			f.box(Vector3(0,y,z),Vector3(.234,.068,.087),ROSE,.015)
+			f.box(Vector3(0,y,z+.04),Vector3(.137,.041,.018),GUN,.008)
+		f.box(Vector3(-.114*s,-.04,.061),Vector3(.097,.109,.166),p,.024,X*.43)
+	else:
+		f.rod(Z*.012,Z*.151,.138,BLUE,16,false,.123)
+		f.rod(Z*.144,Z*.178,.127,NICKEL,16,false,.113)
+		f.rod(Z*.177,Z*.203,.098,K,14,false,.085)
+		for k in 6:
+			var a = k*PI/3.
+			var d = Vector3(cos(a),sin(a),0)
+			f.box(d*.121+Z*.082,Vector3(.048,.102,.136),p,.016,Z*a)
+			f.box(d*.144+Z*.083,Vector3(.007,.045,.072),NICKEL,.003,Z*a)
+		f.ring(Z*.204,.067,.009,glow,true,true,0,TAU,24)
+		bolt(Z*.204,.038)
+
+
+func sole(s):
+	var sable = j==Spec.SABLE
+	var w = .243 if sable else .214
+	f.box(Vector3(0,-.088,.062),Vector3(w,.052,.408),K,.016)
+	for k in 6:
+		f.box(Vector3(0,-.111,.238-k*.069),Vector3(w,.028,.049),GUN if sable else BLUE,.006)
+	f.rod(-X*.089,X*.089,.085,G,12)
+	if sable:
+		for k in 3:
+			f.box(Vector3(0,.017-.021*k,.058+.081*k),Vector3(w,.129,.117),p if k<2 else ROSE,.021,X*.173)
+		f.box(Vector3(0,-.025,-.094),Vector3(w,.135,.117),GUN,.023)
+	else:
+		f.fairing([[-.083,.101,.203,0,.068],[-.031,.109,.193,0,.072],[.023,.095,.137,0,.038],[.079,.062,.105,0,-.015]],p)
+		f.box(Vector3(0,-.039,-.093),Vector3(.216,.104,.104),NICKEL,.018)
+		for k in 3:
+			f.box(Vector3(0,.023-.018*k,.107+.043*k),Vector3(.163,.029,.021),BLUE,.007,X*.32)
+	f.rod(X*.087*s,X*.119*s,.072,trim,12)
+	bolt(X*.119*s,.042,X*s)

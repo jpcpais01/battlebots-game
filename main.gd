@@ -1,5 +1,5 @@
 extends Node3D
-const WorkshopLight = ["ff922e", "23f5ff", "ffc344", "bf62ff"]
+const WorkshopLight = ["ff922e", "23f5ff", "ffc344", "bf62ff", "", "ff4251", "35ffa6"]
 const Hall = preload("res://hall.gd")
 const Chassis = preload("res://chassis.gd")
 const Spec = preload("res://spec.gd")
@@ -217,7 +217,7 @@ func rebuild():
 	hero.build(kit, paint, full_detail)
 	hero.apply_skin(skins.selected if page == "skins" else skins.equipped)
 	var frame = kit[1]
-	var crown = Spec.neck[frame] + [.196, .255, .182, .352][kit[0]]
+	var crown = Spec.neck[frame] + [.196, .255, .182, .352, 0., .205, .211][kit[0]]
 	if frame == 1:
 		crown = maxf(crown, 1.055)
 	var total = hero.stats[5] / 192. * (.37 + crown + Spec.idle_height[kit[5]] * Spec.leg_scale[kit[5]])
@@ -225,7 +225,7 @@ func rebuild():
 	hero.rotation.y = rotation_target
 	Hall.mist(
 		hero.head,
-		Vector3(0, .047, [.219, .264, .216, .19][kit[0]]),
+		Vector3(0, .047, [.219, .264, .216, .19, 0., .231, .236][kit[0]]),
 		Color(WorkshopLight[kit[0]], .44),
 		.52,
 		.194
@@ -337,7 +337,7 @@ func start(kind, in_room = false):
 	var ink = (paint + 1 + randi() % (Spec.paints.size() - 1)) % Spec.paints.size()
 	if paint in [0, 4] and ink in [0, 4]:
 		ink = 1
-	var opponent = Spec.rival_kit(parts, (cup + round_no) % 4 if kind == "cup" else -1, round_no)
+	var opponent = Spec.rival_kit(parts, Spec.FACTORIES[(cup + round_no) % Spec.FACTORIES.size()] if kind == "cup" else -1, round_no)
 	if kind == "cup":
 		foe = (cup * 2 + round_no + 1) % Spec.names.size()
 		if foe == bot_name:
@@ -826,10 +826,10 @@ func _process(dt):
 		hero.rotation.y = lerp_angle(hero.rotation.y, rotation_target, minf(1, dt * 11.))
 		hero.pose({}, time)
 		var customizing = page in ["garage", "shop"]
-		var fit = garage_fit * (1.044 if customizing else 1.)
+		var fit = garage_fit * (1.062 if customizing else 1.)
 		var scale_cam = lerpf(cam.position.z / 6.3, fit, minf(1., dt * 8.))
 		cam.position = Vector3(0, 1.87, 6.3 * scale_cam)
-		cam.look_at(Vector3(0, (1.258 if customizing else 1.32) * scale_cam, 0))
+		cam.look_at(Vector3(0, (1.219 if customizing else 1.32) * scale_cam, 0))
 	elif page == "world":
 		var size = get_viewport().get_visible_rect().size
 		globe.position.x = -.166 * size.x / size.y * 3.59

@@ -693,6 +693,44 @@ def count_in():
     save("miracle", np.column_stack([stadium(3.55, True)*swell for _ in range(2)]))
 
 
+def series_two():
+    # Keep these independent of the legacy bank's noise stream.
+    global rng
+    rng = np.random.default_rng(2835)
+    for maker, base in ((5, 245), (6, 436)):
+        s = Sound(.38)
+        s.sweep(.0, .17, .27, base*.45, base*1.52)
+        s.latch(.025, .24, base*1.5)
+        s.air(.062, .14, 640, 3500, .063)
+        s.save("motor"+str(maker), .22)
+        s = Sound(.64)
+        s.metal(0., .62, base, .12)
+        s.flex(.008, .22, base*.52, .072)
+        s.save("shell"+str(maker))
+    for k, span, tone in ((9, .28, 222), (10, .23, 428), (11, .27, 154), (12, .36, 349)):
+        s = Sound(.61)
+        if k in (9, 11):
+            for i in range(3):
+                s.latch(.016+i*.066, .28+i*.1, tone*(2+i*.4))
+            s.scrape(.08, .135, .23, tone*3)
+        else:
+            s.sweep(.016, span, .32, tone, tone*2.43)
+            s.sweep(.04, span*.82, .21, tone*1.51, tone*3)
+        s.air(.05, .26, 220, 2900, .118, .078)
+        s.sweep(0, span, .33, tone*.33, tone)
+        s.save("drive"+str(k), .32)
+        s = Sound(.71)
+        s.punch(0, .69, tone*.23)
+        s.metal(.003, .63, tone, .139)
+        if k in (9, 11):
+            s.scrape(.01, .138, .42, tone*1.4)
+            s.latch(.076, .38, tone*3)
+        else:
+            s.sweep(.01, .19, .45, tone*1.8 if k==12 else tone*.6,
+                    tone*.43 if k==12 else tone*2.)
+        s.save("release"+str(k), .52)
+
+
 def bake():
     impacts()
     drives()
@@ -702,6 +740,7 @@ def bake():
     referee()
     flare()
     count_in()
+    series_two()
     path = Path(__file__).resolve().parents[1] / "sound.bank"
     with path.open("wb") as out:
         out.write(struct.pack("<4sII", b"BOT1", RATE, len(bank)))

@@ -62,6 +62,14 @@ var rise_begin := 0.
 var rise_load: float
 var attempt_start := 0.
 var attempt := 0.
+var attempt_mode := -1
+var brace_arm: int
+var push_start: float
+var push_end: float
+var give_at: float
+var drop_span: float
+var impact_at: float
+var impact_cue := 0.
 var first_boot: int
 var footfall := -1
 var skid: float
@@ -108,7 +116,7 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 	# Calibrate contact pads in chest space from this kit's supported
 	# pose. Include the outer edge of each shoulder, not just the spine.
 	var back = (rest.hip * rest.chest).affine_inverse()
-	var width = Spec.span[a.kit[1]] + [.18, .24, .21, .22][a.kit[3]]
+	var width = Spec.span[a.kit[1]] + [.18, .24, .21, .22, 0., .185, .157][a.kit[3]]
 	for s in [-1, 1]:
 		var shoulder = rest[8 if s > 0 else 0]
 		var pad = Spec.span[a.kit[1]] * .57 if a.broken[3] == int(s > 0) else width
@@ -125,7 +133,7 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 	# initial vertical velocity 'speed' and acceleration -g throughout.
 	a.vy = .5 * G * a.fall_span if thrown else 0.
 	skid = minf(a.vel.length(), 3.)
-	grip_coefficient = [.46, .38, .52, .43][a.kit[5]] if a.broken[5] < 0 else .29
+	grip_coefficient = [.46, .38, .52, .43, 0., .51, .405][a.kit[5]] if a.broken[5] < 0 else .29
 	# Freeze the supporting tread, not necessarily the arm that braces.
 	# In particular, a swept kicking leg cannot be the support.
 	loaded = int(start[14].y < start[6].y)
@@ -171,7 +179,7 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 		var carry = clampf(.88 + .046 * retreat - .066 * omega.x, .73, 1.19)
 		angular_speed = arc_rate * carry
 	damping = sqrt(135. / a.mass)
-	rim_bounce = [.121, .139, .094, .145][a.kit[1]]
+	rim_bounce = [.121, .139, .094, .145, 0., .104, .138][a.kit[1]]
 	rise_load = clampf((a.mass / 135. - .76) * 1.8 + (.27 if a.broken[5] >= 0 else 0.), 0., 1.)
 	roll_speed = clampf(omega.z - .48 * (plane * velocity).x, -2., 2.)
 	twist_speed = clampf(.34 * a.spin_vel + .27 * spin.y, -2.8, 2.8)
@@ -428,10 +436,122 @@ func anchor(a):
 	first_boot = 1 if a.broken[5] == 0 else 0
 
 
+# One recovery draw per beat. Use its low bits for timing, independent of
+# the threshold deciding the outcome. Never select a missing support.
 func brace(a, effort: float):
 	anchor(a)
 	attempt_start = a.down_time
-	attempt = effort
+	var seed_bits = int(effort * 1000003.)
+	var mode = seed_bits % 3
+	if mode == attempt_mode:
+		mode = (mode + 1 + ((seed_bits >> 4) & 1)) % 3
+	attempt_mode = mode
+	brace_arm = post
+	var other = 1 - post
+	if mode == 1 and other != a.broken[3] and other != a.broken[4]:
+		brace_arm = other
+	if a.broken[5] < 0:
+		first_boot = brace_arm if mode == 2 else 1-brace_arm
+	attempt = (.083 + .245*effort*effort) * (1.-.19*rise_load)
+	if a.broken[4] == brace_arm:
+		attempt *= .83
+	# A hitch in a strut, a single hard shove, or a slower two-arm push.
+	push_start = .019 + .079 * ((seed_bits >> 6) & 127) / 127.
+	push_end = push_start + [.254,.318,.355][mode] + .21 * attempt
+	var hold = [.086,.031,.064][mode]
+	push_end = minf(push_end, .52 - hold)
+	give_at = push_end + hold
+	# Approximate shoulder height at the top of the effort. Keep enough
+	# time for the neck and unweighted arm to settle before the next beat.
+	drop_span = minf(.319,sqrt(2.*sin(2.84*attempt)*.82*a.height/G))
+	impact_at = give_at + drop_span
+	impact_cue = 0.
+
+
+func struggle(a, t, dt):
+	var age = t-attempt_start
+	var phase = smoothstep(push_start,push_end,age)
+	if attempt_mode == 0:
+		phase *= 1.-.24*sin(PI*smoothstep(.22,.74,phase))
+	var drop = clampf((age-give_at)/drop_span,0.,1.)
+	var contact = maxf(0.,age-impact_at)
+	var rebound = .085*sin(PI*clampf((contact-.021)/.106,0.,1.))
+	rise_time = attempt*(phase*(1.-drop*drop)+rebound)
+	a.down = 1. - smoothstep(0.,1.,rise_time)
+	if age >= impact_at and age-dt < impact_at:
+		impact_cue = attempt
+	if contact >= .135:
+		attempt = 0.
+		rise_time = 0.
+		a.down = 1.
+
+
+# Work from the actual sprawled shape. The cuff remains on the mat while
+# the free hand reaches, the loaded heel draws in and the chest rolls.
+# The arm and knee finish falling after the trunk hits its back stops.
+func failed_pose(a):
+	var age = a.down_time-attempt_start
+	var hold = smoothstep(push_start,push_end,age)
+	var fold = hold*(1.-smoothstep(give_at,impact_at+.112,age))
+	var gather = smoothstep(0.,push_end*.82,age)*(1.-smoothstep(give_at+.049,impact_at+.13,age))
+	var load = rise_time
+	var side = 2*brace_arm-1
+	# A bot can still pull a boot in or reach for balance even when
+	# it lacks the torque to lift the torso very far.
+	var strength = .32 + attempt*2.08
+	var roll = side*load*[.68,.96,.29][attempt_mode]
+	var arm_blend = smoothstep(0.,.019,maxf(load,fold))
+	var leg_blend = smoothstep(0.,.019,maxf(load,gather))
+	var p = rest.duplicate()
+	var hip: Transform3D = rest.hip
+	hip.origin += Vector3(.144*side,.224 if attempt_mode==2 else .089,.23)*load
+	hip.basis = Basis(X,load*1.72)*hip.basis
+	p.hip = hip
+	# Tilt toward the post, using the other shoulder to lead the reach.
+	var chest: Transform3D = rest.chest
+	chest.basis = Basis.from_euler(Vector3(load*1.39,roll*.6,-roll))*chest.basis
+	p.chest = chest
+	var head: Transform3D = rest.head
+	var tuck = smoothstep(0.,push_end*.63,age)*(1.-smoothstep(give_at,impact_at+.064,age))
+	head.basis = Basis.from_euler(Vector3(.29*tuck+.1*fold,-side*.21*fold,roll*.48))*head.basis
+	p.head = head
+	var torso = hip*chest
+	var arm = Spec.arm_scale[a.kit[3]]*.499
+	var leg = Spec.leg_scale[a.kit[5]]*.595
+	for j in 2:
+		var k = j*8
+		var s = 2*j-1
+		var shoulder = torso*Vector3(Spec.span[a.kit[1]]*s,Spec.socket_y[a.kit[1]],0)
+		var hand = rest[k+2]
+		var free = j != brace_arm and attempt_mode != 2
+		if free:
+			hand += Vector3(-s*.294,.66,.54 if attempt_mode==1 else .27)*fold*strength
+		var pole = rest[k+1]-(rest[k]+rest[k+2])*.5
+		pole += Vector3(s*.14,.06,-.045)*load
+		var wrist = rest[k+3]
+		var elbow = rest[k+1]
+		for step in 2:
+			hand = shoulder+(hand-shoulder).limit_length(arm*1.994)
+			elbow = Rig.joint(shoulder,hand,pole,arm)
+			wrist = Rig.seat_wrist(elbow,hand,rest[k+3],.34)
+			if !free:
+				var depth = Rig.cuff_depth(a.kit[3],(elbow-hand).normalized(),s) if a.broken[4]==j else Rig.glove_depth(a.kit[4],Basis.from_euler(wrist).transposed().y)
+				hand.y = lerpf(rest[k+2].y, depth+.003,smoothstep(0.,.068,load))
+		p[k] = shoulder
+		p[k+1] = rest[k+1].lerp(elbow,arm_blend)
+		p[k+2] = hand
+		p[k+3] = rest[k+3].lerp(wrist,arm_blend)
+		var socket = hip*Vector3(.166*s,0,0)
+		var foot = rest[k+6]
+		if j == first_boot:
+			var pull = maxf(0.,foot.z-.138) * gather * strength
+			foot.z -= pull * (.69 if attempt_mode==2 else .5)
+			foot.y += .079 * sin(PI*gather)*strength
+		p[k+4] = socket
+		var knee = Rig.joint(socket,foot,Vector3(s*.273,.67,1.),leg)
+		p[k+5] = rest[k+5].lerp(knee,leg_blend)
+		p[k+6] = foot
+	return p
 
 
 func advance(a, dt: float, recover: bool):
@@ -451,6 +571,7 @@ func advance(a, dt: float, recover: bool):
 		a.air = .5 * G * t * maxf(0., a.fall_span - t)
 		a.vy = G * (.5 * a.fall_span - t) if t < a.fall_span else 0.
 	footfall = -1
+	impact_cue = 0.
 	if t >= wake and (recover or rising):
 		if !rising:
 			# Freeze the floor under the resting pose. A shove during the
@@ -471,18 +592,7 @@ func advance(a, dt: float, recover: bool):
 		a.down = 1. - smoothstep(0., 1., rise_time)
 		a.balance = maxf(a.balance, .67)
 	elif attempt > 0.:
-		var age = t - attempt_start
-		var peak = .23 + attempt
-		# Once the motor stalls the shoulder drops under gravity.
-		# The loaded cuff catches once before settling back to rest.
-		var duration = sqrt(2. * attempt * 1.52 * a.height / G)
-		var drop = maxf(0., age - peak) / duration
-		var rebound = maxf(0., drop - 1.)
-		var lift = maxf(0., 1. - drop * drop) + maxf(0., rebound * (.61 - rebound))
-		rise_time = attempt * smoothstep(.03, peak, age) * lift
-		a.down = 1. - smoothstep(0., 1., rise_time)
-		if drop >= 1.61:
-			attempt = 0.
+		struggle(a, t, dt)
 
 
 # Friction impulse per unit mass, integrated over the part of the tick

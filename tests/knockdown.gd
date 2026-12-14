@@ -402,7 +402,50 @@ func carry(speed, hz):
 	return origin.x - a.pos.x
 
 
+# Every failed shove must leave time for the neck and limbs to settle.
+# A missing support may never be chosen on the next beat.
+func check_attempts(maker, missing):
+	var kit = [maker, maker, maker, maker, maker, maker]
+	var sim = Bout.new([kit, KITS[1]], 78)
+	var a = sim.fighters[0]
+	if missing:
+		a.broken[3] = 0
+		a.broken[4] = 0
+		a.broken[5] = 1
+	var fall = Bout.Knockdown.new(a, a.vol[0][0], a.mass * Vector3(-1.65, .19, -.57), 0., DT)
+	a.fall = fall
+	sim.transition(a, "Down", 1.77)
+	for i in 100:
+		fall.advance(a, DT, false)
+	var modes = {}
+	for effort in [.18, .47, .79, .991, .992, .993]:
+		var previous = fall.attempt_mode
+		fall.brace(a, effort)
+		assert(fall.attempt_mode != previous)
+		modes[fall.attempt_mode] = true
+		assert(fall.brace_arm != a.broken[3] and fall.first_boot != a.broken[5])
+		var last = fall.rest
+		var cues = 0
+		for i in 60:
+			fall.advance(a, DT, false)
+			var pose = sim.sample(a)
+			cues += int(fall.impact_cue > 0.)
+			for k in [0, 8]:
+				for n in [1, 2, 5, 6]:
+					assert(pose[k+n].distance_to(last[k+n]) < .103)
+				var axis = Basis.from_euler(pose[k+3]).transposed().y
+				if k != a.broken[4]*8:
+					assert(pose[k+2].y >= Bout.Rig.glove_depth(maker, axis) - .008)
+			last = pose
+		assert(cues == 1 and last == fall.rest and fall.attempt == 0.)
+	assert(modes.size() == 3)
+
+
 func run():
+	for maker in Bout.Spec.FACTORIES:
+		check_attempts(maker, false)
+		check_attempts(maker, true)
+	print("PASS varied failed pushes, support selection, landing cues and rest across six factories")
 	var light = carry(1.2, 60)
 	var heavy = carry(2.4, 60)
 	assert(light > .36 and heavy > light + .52)

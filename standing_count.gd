@@ -56,5 +56,5 @@ func advance(bot, dt: float, random: RandomNumberGenerator) -> bool:
 			# A near miss gets farther onto the bracing arm. Reuse this
 			# beat's draw so sampling the motion never changes the result.
 			var effort = 1. - (roll - odds) / (1. - odds)
-			bot.fall.brace(bot, .055 + .174 * effort * effort)
+			bot.fall.brace(bot, effort)
 	return true

@@ -282,7 +282,7 @@ func reaction(strength):
 
 
 func preview(maker):
-	play("drive" + str(maker), -14., .94)
+	play("drive" + str(preload("res://spec.gd").HAND_FX[maker]), -14., .94)
 
 
 func interface(action):

@@ -262,7 +262,7 @@ func halo(mesh, center, size, color, code):
 
 const RADIUS = preload("res://spec.gd").FENCE
 const HALF = RADIUS * .414214
-const BRANDS = ["FORGE     /     INDUSTRIAL", "KITE     /     AERO", "BASTION     /     SYSTEMS", "VECTOR     /     MOTION"]
+const BRANDS = ["FORGE     /     INDUSTRIAL", "KITE     /     AERO", "BASTION     /     SYSTEMS", "VECTOR     /     MOTION", "SABLE     /     MANTIS", "RELAY     /     CURRENT"]
 var capacity := 0
 
 # Banks have different rake and seat spacing. Break up the upper rows
