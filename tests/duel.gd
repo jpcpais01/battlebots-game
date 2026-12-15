@@ -47,8 +47,8 @@ func protocol():
 	reader.side = 1
 	var first = sender.packet()
 	var old_rules = first.duplicate()
-	old_rules[0] = 110
-	assert(!reader.receive(old_rules))
+	old_rules[0] = 111
+	assert(!reader.receive(old_rules) and reader.version_mismatch)
 	assert(reader.receive(first))
 	# A second input in the same frame cannot rewrite an advertised tick.
 	sender.pending = 2
@@ -70,7 +70,9 @@ func protocol():
 func test():
 	protocol()
 	a = make_game()
+	var buses = AudioServer.bus_count
 	b = make_game()
+	assert(AudioServer.bus_count == buses)
 	a.parts = [1,3,0,2,4,0]
 	b.parts = [6,2,5,0,6,3]
 	a.skins.equipped = 19
@@ -108,7 +110,13 @@ func test():
 	a.action("ringside")
 	for n in 50:
 		step()
-	assert(a.bout.elapsed == 0.)
+	assert(a.bout.elapsed == 0. and a.audio.paused)
+	b.action("tabletop")
+	b.back()
+	assert(!b.ar and !b.bout and b.choosing == "lobby" and b.room.paired() and b.corner == 1)
+	for i in 12:
+		step()
+	assert(a.room.tick == 0 and a.audio.paused and !a.room.peer_ready)
 	b.action("tabletop")
 	for n in 12:
 		step()
@@ -133,7 +141,7 @@ func test():
 	var before = a.room.tick
 	for i in 20:
 		step()
-	assert(before == a.room.tick and a.room.peer_held)
+	assert(before == a.room.tick and a.room.peer_held and a.audio.paused and b.audio.paused)
 	b.action("arena")
 	for i in 20:
 		step()
@@ -144,8 +152,16 @@ func test():
 	before = b.room.tick
 	for i in 20:
 		step()
-	assert(b.room.tick == before)
+	assert(b.room.tick == before and b.audio.paused and a.audio.paused)
+	b.back()
 	a.back()
+	for i in 12:
+		step()
+	assert(a.audio.paused and b.audio.paused and b.room.tick == before)
+	b.back()
+	for i in 12:
+		step()
+	assert(!a.audio.paused and !b.audio.paused and b.room.tick > before)
 	print("PASS mixed AR readiness, coaching, tracking loss, arena fallback and shared pause")
 	for i in 3300:
 		step()

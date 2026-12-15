@@ -118,6 +118,11 @@ func pose(frame, a, i, level):
 		elif i == j:
 			hand = hand.lerp(shoulder+Vector3(.13*side,.51,.44),salute)
 		hand = hand.lerp(base[k+2],ready)
+		# Ease the free glove down during the greeting. With large
+		# knuckles, a full guard hides both visors in the close two-shot.
+		if i != j:
+			var yield_guard = smoothstep(5.43,6.12,time) * (1.-smoothstep(6.88,7.46,time))
+			hand = hand.lerp(shoulder+Vector3(-.06*side,-.23,.43),yield_guard)
 		var axis = base[k+3]
 		if i == j:
 			# Both faces meet on the same vertical plane. Shorter builds
@@ -176,17 +181,17 @@ func present(b, dt):
 	if time < WIDE:
 		var f = gate/CUT
 		var center = frame[i][0]
-		var eye = Vector3(-s*lerpf(5.17,3.67,f),.47+f*.79,1.21+f*1.54)
+		var eye = Vector3(-s*lerpf(5.24,4.14,f),.47+f*.79,1.21+f*1.54)
 		c.position = center+eye*a[i].height
 		c.fov = 38.
-		c.look_at(center+Vector3(-s*.45,1.34+.16*f,0.)*a[i].height)
+		c.look_at(center+Vector3(-s*.45,1.31+.048*f,0.)*a[i].height)
 		b.set_light(Vector4(center.x+s*.67,1.97,-.65,.83),Vector3(.1,.66,1.) if !i else Vector3(1.,.32,.08))
 	else:
 		var wide = smoothstep(WIDE,6.13,time)
 		var settle = smoothstep(6.78,DURATION,time)
-		var h = lerpf(4.66,1.58,wide)
-		var r = lerpf(10.3,3.39*maxf(a[0].height,a[1].height),wide)
-		var angle = lerpf(-.39,.16,wide)
+		var h = lerpf(4.66,2.18,wide)
+		var r = lerpf(10.3,3.57*maxf(a[0].height,a[1].height),wide)
+		var angle = lerpf(-.39,.02,wide)
 		b.angle = lerpf(angle,.27,settle)
 		r = lerpf(r,7.24*maxf(1.,maxf(a[0].height,a[1].height)*.995)+.19,settle)
 		c.position = Vector3(sin(b.angle)*r,lerpf(h,1.24,settle),cos(b.angle)*r)

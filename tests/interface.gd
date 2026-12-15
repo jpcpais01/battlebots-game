@@ -56,6 +56,20 @@ func test():
 	game.rebuild()
 	game._process(.05)
 	await paint()
+	assert(hud.comma(1234567) == "1,234,567")
+	# An OS-canceled touch or a focus loss must not activate a stale button.
+	var event = InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = hud.regions["settings"].get_center()
+	for cancel in [true, false]:
+		event.pressed = true
+		hud._input(event)
+		if !cancel:
+			hud.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		event.pressed = false
+		event.canceled = cancel
+		hud._input(event)
+		assert(game.page == "home" and hud.pressed.is_empty())
 	for id in [
 		"profile",
 		"name",
@@ -115,7 +129,15 @@ func test():
 	await tap("play")
 	assert(game.call_time >= 0. and hud.regions.size() == 1)
 	await tap("answer")
-	for id in ["duel","join","digit/0","digit/1","erase","clear_pin","back","back"]:
+	await tap("duel")
+	await tap("join")
+	assert(!hud.regions.has("erase") and !hud.regions.has("connect"))
+	for digit in "01234567":
+		await tap("digit/" + digit)
+	assert(hud.regions.has("connect") and !hud.regions.has("digit/0"))
+	await tap("erase")
+	assert(!hud.regions.has("connect") and hud.regions.has("digit/0"))
+	for id in ["clear_pin","back","back"]:
 		await tap(id)
 	assert(game.digits.is_empty() and !game.room)
 	await tap("normal")

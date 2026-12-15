@@ -2,6 +2,7 @@ extends Node
 # All sample rendering and room reflections are baked by tools/make_audio.py.
 # One bounded pool feeds three pan positions through a common safety limiter.
 const VOICES = 16
+static var active_mixers := 0
 const MIX = "Battle mix"
 const SIDES = ["Ring left", "Ring right"]
 const LOOPS = ["hangar", "crowd"]
@@ -76,6 +77,8 @@ func read_bank():
 
 
 func add_bus(label, target, effect):
+	if active_mixers > 1:
+		return
 	var slot = AudioServer.bus_count
 	AudioServer.add_bus()
 	AudioServer.set_bus_name(slot, label)
@@ -84,6 +87,7 @@ func add_bus(label, target, effect):
 
 
 func _ready():
+	active_mixers += 1
 	noise.randomize()
 	read_bank()
 	var limit = AudioEffectHardLimiter.new()
@@ -141,7 +145,7 @@ func scene(page):
 	cheer_wait = 0.
 	replay = false
 	paused = false
-	if page in ["fight", "voice", "result"] or beds[1].playing:
+	if page in ["fight", "voice", "result"] or beds[1].playing or bell_in > 0.:
 		stop_effects()
 	if page == "voice":
 		# Do not leave a loop running under microphone calibration.
@@ -185,7 +189,10 @@ func pause_match(value):
 	paused = value
 	if paused:
 		quiet_booth()
+		# Pip's delayed bell belongs to the count, not the effects pool.
+		var remaining = bell_in
 		stop_effects()
+		bell_in = remaining
 
 
 func _process(dt):
@@ -193,7 +200,7 @@ func _process(dt):
 		return
 	if can_comment():
 		booth.advance(dt, speaker, caller.playing)
-	if bell_in > 0.:
+	if bell_in > 0. and !paused:
 		bell_in -= dt
 		if bell_in <= 0.:
 			play("bell", -9., .83, 0., 3)
@@ -308,6 +315,9 @@ func _exit_tree():
 	stop_effects()
 	for bed in beds:
 		bed.stop()
+	active_mixers -= 1
+	if active_mixers > 0:
+		return
 	for label in [SIDES[1], SIDES[0], MIX]:
 		var slot = AudioServer.get_bus_index(label)
 		if slot > 0:

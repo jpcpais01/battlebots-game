@@ -5,6 +5,9 @@ uniform bool furniture=false;
 uniform float raised;
 uniform float upright;
 uniform bool flock=false;
+uniform bool handset=false;
+uniform float ring_time;
+uniform float flight_time;
 uniform sampler2D fibres : filter_linear_mipmap,repeat_enable;
 varying vec3 wp;
 varying vec3 normal_world;
@@ -12,9 +15,16 @@ varying vec3 local;
 void vertex(){
 	local=VERTEX;
 	if(flock){
-		float wing=COLOR.a-.55;
-		float beat=sin(TIME*4.4+VERTEX.z*4.);
-		VERTEX.y+=wing*(.49*beat-.24);
+		float span=abs(UV.x);
+		float phase=UV.y+flight_time*(.79+.1*sin(UV.y));
+		// Stagger brief flapping runs between glides. Bank about the
+		// body rather than swinging all six birds about one pivot.
+		float beat=sin(flight_time*7.7+UV.y-2.7*span);
+		float bend=smoothstep(.03,.81,sin(phase))*(.54*beat-.24);
+		float bank=.34*sin(phase*.82)+.12*sin(phase*1.41);
+		VERTEX.y+=span*bend+UV.x*bank+.12*sin(phase);
+		VERTEX.x+=.22*cos(phase*.51)-UV.x*.48*(bend*bend+bank*bank);
+		VERTEX.z+=.62*sin(phase*.53);
 	}
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 	normal_world=MODEL_NORMAL_MATRIX*NORMAL;
@@ -92,6 +102,29 @@ void fragment(){
 		col=shell*(.48+.65*diffuse+.22*n.y)*(.9+.16*noise.r)+.11*spec;
 	}
 	if(COLOR.a>.97) col=COLOR.rgb;
+	if(handset && local.z>.0235){
+		vec2 screen=local.xy;
+		if(local.z>.0268 && COLOR.g<.17 && COLOR.r<.1){
+			// A backlit dial expanding out of the pickup button. This
+			// stays in the glass plane through the cut and handoff.
+			float r=length(screen+vec2(.0,.093));
+			float halo=1./(1.+3300.*r*r);
+			float pulse=fract(r*9.4-ring_time*1.3);
+			float crest=1.-smoothstep(.0,.072,abs(pulse-.5));
+			float logo=length(screen-vec2(.0,.105));
+			col+=vec3(.0,.35,.33)*(halo*1.26+crest*halo*2.7);
+			col+=vec3(.58,.14,.037)/(1.+2800.*logo*logo);
+			col*=1.-.33*smoothstep(.058,.091,abs(screen.x));
+		}
+		// Clear coat catches the bright strip of sky between the palms.
+		// Camera-dependent highlights also read when the screen is off.
+		vec3 env=reflect(-v,n);
+		float band=env.x*.17+env.z*.12+screen.y+.53*screen.x;
+		float gleam=smoothstep(.025,.037,band)*(1.-smoothstep(.04,.142,band));
+		float edge=1.-max(0.,dot(n,v));
+		float rim=smoothstep(.088,.094,max(abs(screen.x),abs(screen.y)-.084));
+		col+=vec3(.68,.85,1.)*(.105*gleam+.26*edge*edge+.086*rim);
+	}
 	float distance_to_eye=length(wp-CAMERA_POSITION_WORLD);
 	float haze=smoothstep(6.,51.,distance_to_eye);
 	ALBEDO=mix(col,vec3(.612,.835,.95),.89*haze);

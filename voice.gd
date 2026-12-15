@@ -38,16 +38,34 @@ func _ready():
 		window.append(.5 - .5 * cos(TAU * i / (WINDOW - 1)))
 	var cfg = ConfigFile.new()
 	if cfg.load(FILE) == OK:
-		templates = cfg.get_value("mic", "features", templates)
-		enabled = cfg.get_value("mic", "enabled", false) and complete()
+		var stored = cfg.get_value("mic", "features", templates)
+		if stored is Array and stored.size() == PROMPTS.size():
+			for i in PROMPTS.size():
+				if valid_call(stored[i]):
+					templates[i] = stored[i]
+		var active = cfg.get_value("mic", "enabled", false)
+		enabled = active is bool and active and complete()
 	set_process(false)
+
+
+static func valid_call(sample):
+	if !(sample is Array) or sample.size() < 8 or sample.size() >= 90:
+		return false
+	for frame in sample:
+		if !(frame is PackedFloat32Array) or frame.size() != CENTERS.size():
+			return false
+		for band in frame:
+			if !is_finite(band) or absf(band) > 1.001:
+				return false
+	return true
 
 
 func save():
 	var cfg = ConfigFile.new()
 	cfg.set_value("mic", "features", templates)
 	cfg.set_value("mic", "enabled", enabled)
-	cfg.save(FILE)
+	if cfg.save(FILE) != OK:
+		hint = "Unable to save voice settings. Check storage."
 
 
 func complete():
@@ -88,7 +106,7 @@ func start_input():
 		capture.buffer_length = .32
 		AudioServer.add_bus_effect(bus, capture)
 		input = AudioStreamPlayer.new()
-		input.bus = "Voice input"
+		input.bus = AudioServer.get_bus_name(bus)
 		input.stream = AudioStreamMicrophone.new()
 		add_child(input)
 	source_rate = AudioServer.get_mix_rate()
@@ -108,6 +126,9 @@ func stop():
 	listening = false
 	pending = false
 	training = -1
+	phase = 0.
+	count = 0
+	sum = 0.
 	buf.clear()
 	frames.clear()
 	silence = 0
@@ -125,8 +146,10 @@ func remove():
 
 func _exit_tree():
 	stop()
-	if bus >= 0:
-		AudioServer.remove_bus(bus)
+	if input:
+		var slot = AudioServer.get_bus_index(input.bus)
+		if slot > 0 and AudioServer.get_bus_effect_count(slot) and AudioServer.get_bus_effect(slot, 0) == capture:
+			AudioServer.remove_bus(slot)
 
 
 func _process(dt):

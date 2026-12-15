@@ -52,6 +52,23 @@ func measure(b, hz):
 	assert(sim.clock > 0. and b.history.size() == 3)
 
 
+func check_aerial_pan(b):
+	# A sustained climb should show the same side of both bots on a
+	# 30 Hz phone and a 120 Hz display at the same instant.
+	b.delay = 0.
+	b.bots[0].position.y += 2.
+	b.suit.cinema = .72
+	var pans = []
+	for hz in [30, 60, 120]:
+		b.cut = 5.
+		b.angle = 0.
+		for frame in hz / 2:
+			b.camera(1. / hz)
+		var back = b.cam.global_basis.z
+		pans.append(atan2(back.x, back.z))
+		assert(absf(angle_difference(pans[0], pans.back())) < .001)
+
+
 func test():
 	root.size = Vector2i(1280,720)
 	game = preload("res://main.tscn").instantiate()
@@ -85,6 +102,7 @@ func test():
 	assert(game.arena.surface.get_shader_parameter("procession") == Vector2.ZERO)
 	game.start("sky")
 	assert(!game.bout.entrance and game.bout.delay == game.bout.WALKOUT)
+	check_aerial_pan(game.bout)
 	game.start("quick",true)
 	assert(!game.bout.entrance and game.bout.tracked_camera)
 	game.go("home")

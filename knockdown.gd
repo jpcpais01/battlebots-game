@@ -822,6 +822,15 @@ func solve_arm(a, p, k, j, s, shoulder, u, land):
 	# A nearly straight arm has little bending leverage. Bound the
 	# rate of folding when an interrupted spin carries its socket away.
 	var arm = hand - shoulder
+	# When a checked glove is trapped against the shoulder the
+	# endpoint axis is nearly undefined. Route the wrist around the
+	# shell as the socket drops, before solving the elbow bend.
+	var socket_clearance = .34 + .07 * (length - .5)
+	if arm.length_squared() < .36:
+		var free = smoothstep(0., .14, t) * (1. - smoothstep(.7, 1., reach))
+		var outside = Vector3(s * .92, -.28, .56).normalized()
+		var amount = (1. - smoothstep(.24, .60, arm.length())) * free
+		arm += outside * amount * maxf(0., socket_clearance - arm.dot(outside))
 	var flex = flex_start[j] + t * 7.8
 	if flex < PI * .5:
 		var minimum = 2. * length * cos(flex)

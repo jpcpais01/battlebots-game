@@ -124,6 +124,7 @@ func sweep(s, rows, color):
 
 func moving_panel(parent):
 	var blade = f.finish(parent)
+	blade.set_meta("armor_panel", true)
 	if !moving.has(j):
 		moving[j] = []
 	moving[j].append(blade)

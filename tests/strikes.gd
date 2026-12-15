@@ -148,7 +148,38 @@ func observe(a, old):
 		joint_flips += int(a.pose[i + 1].distance_to(old.pose[i + 1]) > .45)
 
 
+func check_helix():
+	# A checked low kick in this combination used to snap back to the
+	# mat in a single tick. Measure both links in the striker's space.
+	const Fixtures = preload("res://tests/finishers.gd")
+	var peak = Vector2.ZERO
+	for maker in Bout.Spec.FACTORIES:
+		for rival in Fixtures.PAIRS[0]:
+			var kit = [maker, maker, maker, maker, maker, maker]
+			var sim = Bout.new([kit, rival], 13)
+			Fixtures.prepare(sim, 1)
+			var a = sim.fighters[0]
+			var sampled = 0
+			for tick in 200:
+				var prior = a.pose
+				sim.tick(DT)
+				if a.state == "Low kick" and a.connected and a.clock > Bout.Rig.swing_end(a):
+					sampled += 1
+					peak.x = maxf(peak.x, prior[13].distance_to(a.pose[13]))
+					peak.y = maxf(peak.y, prior[14].distance_to(a.pose[14]))
+				elif sampled > 0:
+					break
+			if sampled < 8:
+				printerr("Missed Helix return ", kit, " vs ", rival)
+				return false
+	print("Helix peak knee / boot travel per tick ", peak)
+	return peak.x < .24 and peak.y < .29
+
+
 func _init():
+	if !check_helix():
+		quit(1)
+		return
 	for kit in KITS:
 		for move in Bout.MOVES:
 			if move not in Bout.GRABS:

@@ -229,6 +229,28 @@ func hangar():
 	return self
 
 
+# Pixel centres on the higher palm in each 128px supporter cell from
+# tools/bake_fans.py. Attach phone lights to hands on both mesh tiers.
+const PALM = [
+	Vector2i(100, 50), Vector2i(34, 82), Vector2i(44, 54), Vector2i(101, 42),
+	Vector2i(28, 37), Vector2i(83, 75), Vector2i(96, 48), Vector2i(28, 49),
+	Vector2i(100, 46), Vector2i(80, 87), Vector2i(47, 33), Vector2i(24, 41),
+	Vector2i(101, 50), Vector2i(95, 84), Vector2i(43, 56), Vector2i(97, 32),
+	Vector2i(30, 44), Vector2i(32, 74), Vector2i(88, 41), Vector2i(99, 32),
+	Vector2i(95, 34), Vector2i(37, 68), Vector2i(42, 76), Vector2i(44, 38),
+	Vector2i(37, 40), Vector2i(35, 75), Vector2i(101, 36), Vector2i(76, 61),
+	Vector2i(47, 53), Vector2i(90, 62), Vector2i(86, 54), Vector2i(28, 49),
+	Vector2i(78, 88), Vector2i(82, 74), Vector2i(36, 33), Vector2i(42, 42),
+	Vector2i(35, 83), Vector2i(39, 73), Vector2i(52, 69), Vector2i(30, 76),
+	Vector2i(40, 39), Vector2i(87, 71), Vector2i(88, 42), Vector2i(98, 31),
+	Vector2i(45, 31), Vector2i(51, 65), Vector2i(87, 36), Vector2i(79, 46),
+	Vector2i(31, 29), Vector2i(88, 77), Vector2i(97, 69), Vector2i(98, 68),
+	Vector2i(48, 56), Vector2i(77, 61), Vector2i(36, 29), Vector2i(101, 30),
+	Vector2i(83, 53), Vector2i(46, 77), Vector2i(87, 59), Vector2i(44, 44),
+	Vector2i(34, 53), Vector2i(48, 80), Vector2i(93, 33), Vector2i(40, 41),
+]
+
+
 # Bend the two outer columns with the cheer wave. Each spectator has
 # a separate depth and follows their section around the curved bowl.
 func supporter(mesh, variant, phase, front, phone):
@@ -236,7 +258,8 @@ func supporter(mesh, variant, phase, front, phone):
 	var span = [.11, .39, .61, .89] if front else [.11, .89]
 	var heights = [.136, .48, .927] if front else [.136, .927]
 	mesh.st.set_normal(mesh.trans.basis * Vector3.FORWARD)
-	mesh.st.set_color(Color(1., 1., 1., float(phone)))
+	var hand = PALM[variant]
+	mesh.st.set_color(Color(hand.x / 128., hand.y / 128., 1., float(phone)))
 	for column in span.size() - 1:
 		for row in heights.size() - 1:
 			for corner in [0, 1, 2, 2, 1, 3]:
@@ -262,7 +285,7 @@ func halo(mesh, center, size, color, code):
 
 const RADIUS = preload("res://spec.gd").FENCE
 const HALF = RADIUS * .414214
-const BRANDS = ["FORGE     /     INDUSTRIAL", "KITE     /     AERO", "BASTION     /     SYSTEMS", "VECTOR     /     MOTION", "SABLE     /     MANTIS", "RELAY     /     CURRENT"]
+const BRANDS = ["FORGE      INDUSTRIAL", "KITE      AERO", "BASTION      SYSTEMS", "VECTOR      MOTION", "SABLE      MANTIS", "RELAY      CURRENT"]
 var capacity := 0
 
 # Banks have different rake and seat spacing. Break up the upper rows
@@ -441,9 +464,9 @@ func arena(detailed := true):
 			beam.st.set_normal(Vector3.UP)
 			beam.st.add_vertex(beam.trans * Vector3((point.x - 2.) * HALF * .5, point.y, 0))
 		beam.vertices += 6
-		for x in [-1.43, 1.43]:
+		for x in [-1.97, 1.97]:
 			var loc = Vector3(x, 4.54, 2.11)
-			var bottom = Vector3(x * .6, .07, -.76)
+			var bottom = Vector3(signf(x) * .858, .07, -.76)
 			beam.paint("ffbb84" if i % 2 else "9cd3ff", true)
 			for idx in [0, 1, 2, 2, 1, 3]:
 				var vertex = [
@@ -467,7 +490,7 @@ func arena(detailed := true):
 		halo(beam, Vector3(0, .165, -.081), Vector2(HALF * 2., .29), tint, 9.)
 		halo(beam, Vector3(0, 1.998, -.071), Vector2(HALF * 2., .235), "60b4f1", 9.)
 		halo(beam, Vector3(-HALF, 1.04, -.163), Vector2(.51, 1.77), tint, 11.)
-		for x in [-1.52, 1.52]:
+		for x in [-2.06, 2.06]:
 			# Paired lamp bars on steel outriggers fixed to the balcony.
 			barrier.box(Vector3(x, 2.76, 1.96), Vector3(.59, .156, .207), "101727")
 			barrier.box(Vector3(x, 2.84, 1.955), Vector3(.606, .021, .24), "405465")
@@ -569,7 +592,7 @@ func set_event(label, color):
 		var panel = sponsor[i]
 		var bank = i >> 1
 		if i % 2 == 0:
-			panel.text = label.to_upper() + "    /    LIVE" if bank % 2 == 0 else "BATTLEBOTS    /    PRO"
+			panel.text = label.to_upper() + "      LIVE" if bank % 2 == 0 else "BATTLEBOTS      PRO"
 			panel.modulate = Color(color).lightened(.74)
 		else:
 			panel.text = BRANDS[bank % BRANDS.size()]

@@ -191,6 +191,12 @@ func poll(cam, dt):
 
 
 func apply_frame(cam, data, size, dt):
+	# A missing or invalid pose is a tracking hold, never a camera jump.
+	if data.size() < 31 or !is_finite(data[0]) or size.x <= 0 or size.y <= 0:
+		state = State.LOST if started else State.SCAN
+		place = false
+		coverage = 0
+		return
 	state = int(data[0])
 	waiting = waiting + dt if state == State.BUSY else 0.
 	scanning = scanning + dt if state == State.SCAN else 0.
@@ -210,6 +216,14 @@ func apply_frame(cam, data, size, dt):
 			screen.material_override.set_shader_parameter("down", c - a)
 	if !ready_to_place() and state != State.LOCKED:
 		return
+	var basis1 = Basis(Vector3(data[13], data[14], data[15]), Vector3(data[17], data[18], data[19]),
+			Vector3(data[21], data[22], data[23]))
+	var eye = Transform3D(basis1, Vector3(data[25], data[26], data[27]))
+	if !eye.is_finite() or absf(basis1.determinant() - 1.) > .05 or !is_finite(data[7]) or data[7] <= .01 or !Vector2(data[8], data[9]).is_finite():
+		state = State.LOST if started else State.SCAN
+		place = false
+		coverage = 0
+		return
 	coverage = int(data[29]) | (int(data[30]) << 16)
 	var distant = size_index == FAR
 	# A standing chassis is roughly 2.4 game units tall. Scale both together
@@ -219,9 +233,6 @@ func apply_frame(cam, data, size, dt):
 	var half_height = near_clip / data[7]
 	var offset = Vector2(data[8] * float(size.x) / size.y, data[9]) * half_height
 	cam.set_frustum(2. * half_height, offset, near_clip, (160. if distant else 60.) * units)
-	var basis1 = Basis(Vector3(data[13], data[14], data[15]), Vector3(data[17], data[18], data[19]),
-			Vector3(data[21], data[22], data[23]))
-	var eye = Transform3D(basis1, Vector3(data[25], data[26], data[27]))
 	if distant:
 		if state == State.FAR_PREVIEW:
 			# Invert the off-centre frustum at the reticle. Only the preview

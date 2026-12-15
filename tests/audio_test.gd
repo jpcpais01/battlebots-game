@@ -202,6 +202,10 @@ func check_pip(mix):
 		assert(mix.caller.stream.get_length() < .8)
 	assert(mix.bell_in > 0.)
 	var before = mix.serial
+	mix.pause_match(true)
+	mix._process(.8)
+	assert(mix.serial == before and mix.bell_in > 0.)
+	mix.pause_match(false)
 	mix._process(.4)
 	assert(mix.serial == before)
 	mix._process(.2)

@@ -6,6 +6,12 @@ The Android build targets ARM64 phones running Android 7.0 or later with OpenGL 
 
 An Android-first, landscape 3D spectator game built with Godot 4.7.2. The Android package uses the Godot release library and a local test signing identity. It has not been submitted to a store.
 
+## 1.1.2 — Keeping the action in view
+
+The team camera gives fighters room to move under the score strip. Replays return to the live angle gradually. A blocked kick now folds back from the point of contact. Damage follows moving panels, and each hot seam cools on its own.
+
+**Private duels require both phones to update.** Matching paint or skins get corner markers. Pausing or losing AR tracking holds commentary on both sides. Retrying placement keeps your chosen size and distance. Switching to Normal View during a pause keeps the fight paused.
+
 ## 1.1.1 — Back on your feet
 
 Pip still counts once a second. Watch the bot on the mat between calls. It can hold itself partway up, change hands, pull a heel closer or lose its grip. A successful recovery continues from those positions. Heavy damage and a missing limb change how the bot can support itself.
@@ -381,7 +387,7 @@ The live and replay cameras account for helmet height, moving fins, rotating ape
 
 ## Updating on Android
 
-Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 1.1.1 package uses Android version code 70 and the same signing certificate as 1.1.0 (code 69), 1.0.0 (code 68), 0.30.0 (code 67), 0.29.0 (code 66), 0.28.0 (code 65), 0.27.0 (code 64), 0.26.0 (code 63), 0.25.0 (code 62), 0.24.0 (code 61), 0.23.3 (code 60), 0.23.2 (code 59), 0.23.1 (code 58), 0.23.0 (code 57), 0.22.2 (code 56), 0.22.1 (code 55), 0.22.0 (code 54), 0.21.0 (code 53), 0.20.0 (code 52), 0.19.0 (code 51), 0.18.0 (code 50), 0.17.0 (code 49), 0.16.0 (code 48), 0.15.1 (code 47), 0.15.0 (code 46), 0.14.1 (code 45), 0.14.0 (code 44), 0.13.3 (code 43), 0.13.2 (code 42), 0.13.1 (code 41), 0.13.0 (code 40), 0.12.1 (code 39), 0.12.0 (code 38), 0.11.1 (code 37), 0.11.0 (code 36), 0.10.0 (code 35), 0.9.0 (code 34), 0.8.1 (code 33), 0.8.0 (code 32), 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
+Keep the installed game and open the newer APK to update it in place. Uninstalling can erase your garage, credits and career. The 1.1.2 package uses Android version code 71 and the same signing certificate as 1.1.1 (code 70), 1.1.0 (code 69), 1.0.0 (code 68), 0.30.0 (code 67), 0.29.0 (code 66), 0.28.0 (code 65), 0.27.0 (code 64), 0.26.0 (code 63), 0.25.0 (code 62), 0.24.0 (code 61), 0.23.3 (code 60), 0.23.2 (code 59), 0.23.1 (code 58), 0.23.0 (code 57), 0.22.2 (code 56), 0.22.1 (code 55), 0.22.0 (code 54), 0.21.0 (code 53), 0.20.0 (code 52), 0.19.0 (code 51), 0.18.0 (code 50), 0.17.0 (code 49), 0.16.0 (code 48), 0.15.1 (code 47), 0.15.0 (code 46), 0.14.1 (code 45), 0.14.0 (code 44), 0.13.3 (code 43), 0.13.2 (code 42), 0.13.1 (code 41), 0.13.0 (code 40), 0.12.1 (code 39), 0.12.0 (code 38), 0.11.1 (code 37), 0.11.0 (code 36), 0.10.0 (code 35), 0.9.0 (code 34), 0.8.1 (code 33), 0.8.0 (code 32), 0.7.4 (code 31), 0.7.3 (code 30), 0.7.2 (code 29), 0.7.1 (code 28), 0.7.0 (code 27), 0.6.10 (code 26), 0.6.9 (code 25), 0.6.8 (code 24), 0.6.7 (code 23), 0.6.6 (code 22), 0.6.5 (code 21), 0.6.4 (code 20), 0.6.3 (code 19), 0.6.2 (code 18), 0.6.1 (code 17), 0.6.0 (code 16), 0.5.6 (code 15), 0.5.5 (code 14), 0.5.4 (code 13), 0.5.3 (code 12), 0.5.2 (code 11), 0.5.1 (code 10) and 0.5.0 (code 9). Android normally blocks installing older version codes over newer ones.
 
 For each new build, increment Android `version/code` beyond the last distributed APK, keep `games.battlebots.pit` and use the same signing key. Compare the package and version with `aapt dump badging` and the certificate SHA-256 with `apksigner verify --print-certs` before sharing the APK.
 

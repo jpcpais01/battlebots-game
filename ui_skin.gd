@@ -92,6 +92,16 @@ func under(p):
 	return ""
 
 
+func _notification(what):
+	# A touch interrupted by a phone call, lock or OS gesture cannot
+	# complete a purchase or leave a bout on return.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		pressed = ""
+		hover = ""
+		dragged = false
+		queue_redraw()
+
+
 func _input(e):
 	if notes:
 		notes.handle(e)
@@ -105,7 +115,11 @@ func _input(e):
 		if e.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			if pressed == "trace_light" and game.ar and game.ar.matching:
 				game.ar.match_shadow(game.cam, e.position, false)
-			if drag_at.distance_to(e.position) > 10.:
+			# Allow a thumb to settle within the original button. Moving off
+			# it cancels the tap even if the pointer later passes back over it.
+			if pressed and target != pressed:
+				dragged = true
+			elif drag_at.distance_to(e.position) > (22. if pressed else 10.):
 				dragged = true
 			if (dragged and !notes and pressed == "" and (game.garage.visible or game.page == "skins")
 					and game.page in ["garage", "home", "shop", "skins"]
@@ -123,7 +137,7 @@ func _input(e):
 		else:
 			if pressed == "trace_light" and game.ar and game.ar.matching:
 				game.ar.match_shadow(game.cam, e.position, false)
-			elif pressed != "" and pressed == under(e.position) and !dragged:
+			elif !e.canceled and pressed != "" and pressed == under(e.position) and !dragged:
 				game.action(pressed)
 			pressed = ""
 			if OS.has_feature("mobile"):
@@ -133,6 +147,16 @@ func _input(e):
 func icon(kind, x, y, size, color = WHITE):
 	draw_set_transform(Vector2(x, y), 0., Vector2.ONE * (size / 32.))
 	match kind:
+		"link":
+			for sign1 in [-1, 1]:
+				var c = 8 * sign1
+				draw_arc(Vector2(c, -c * .5), 6.5, 0, TAU, 22, color, 2.8, true)
+			path([-6, 3, 6, -3], color, 3.)
+		"duo":
+			for side in [-1, 1]:
+				var c = 8 * side
+				path([c-5,-12, c+5,-12, c+5,-4, c,0, c-5,-4, c-5,-12], color, 2.2)
+				path([c-6,11, c-6,6, c-3,4, c+3,4, c+6,6, c+6,11], color, 2.4)
 		"scenery":
 			draw_circle(Vector2(7,-8), 4, color)
 			path([-14,10,-4,-7,4,5,8,0,15,10,-14,10], color, 2.5)
@@ -305,7 +329,7 @@ func overline(label, x, y, color = SKY):
 
 func button(id, label, x, y, dx, dy, primary = false, symbol = "", active = false):
 	region(id, x, y, dx, dy)
-	var held = pressed == id
+	var held = pressed == id and !dragged
 	var hot = hover == id or held
 	var top = Color("285879") if hot else Color("1d384ff5")
 	var base = Color("11283a") if hot else Color("081422f5")
@@ -427,15 +451,18 @@ func bar(label = "", shade = true):
 		button("sound", "", end - 129, my + 21, 60, 60, false, "sound")
 		end -= 152
 	var amount = comma(game.coins)
-	var width = heavy.get_string_size(amount, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+	var width = thick.get_string_size(amount, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
 	icon("credit", end - width - 43, my + 51, 27, GOLD)
 	txt(amount, end - 10, my + 50, 22, WHITE, 2, 2)
 
 
 func comma(amount):
-	if amount < 1000:
-		return str(amount)
-	return "%d,%03d" % [amount / 1000, amount % 1000]
+	var result = str(amount)
+	var cursor = result.length() - 3
+	while cursor > 0:
+		result = result.insert(cursor, ",")
+		cursor -= 3
+	return result
 
 
 func factory_label(kit, x, y):

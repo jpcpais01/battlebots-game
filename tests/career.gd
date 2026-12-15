@@ -50,6 +50,15 @@ func test():
 	game.action("paint/3")
 	game.action("equip/2")
 	assert(game.page == "shop")
+	# Force a write failure with no permissions or disk-space assumptions.
+	var blocked = game.SAVE + ".new"
+	assert(DirAccess.make_dir_absolute(blocked) == OK)
+	game.action("buy")
+	assert(game.coins == 1200 and !game.has_part(0, 2) and game.parts[0] == 0)
+	assert(game.notice.contains("Unable to save"))
+	game.action("paint/2")
+	assert(game.paint == 3)
+	assert(DirAccess.remove_absolute(blocked) == OK)
 	game.action("buy")
 	game.action("buy")
 	assert(game.coins == 960 and game.parts[0] == 2)
@@ -80,9 +89,19 @@ func test():
 	assert(game.bout.sim.advice == "Attack")
 	# Inject outcomes to deterministically exercise each tournament branch.
 	game.bout.sim.result = 0
+	assert(DirAccess.make_dir_absolute(blocked) == OK)
 	game.finish()
-	assert(game.runs[2] == 1 and game.coins == 1300)
+	game.finish()
+	assert(game.runs[2] == 1 and game.coins == 1300 and game.pending_reward)
+	game.action("retry_save")
+	assert(game.pending_reward and game.coins == 1300)
+	assert(DirAccess.remove_absolute(blocked) == OK)
+	game.action("retry_save")
+	assert(!game.pending_reward and game.coins == 1300)
 	game.action("back")
+	assert(!game.pending_reward)
+	var recovered = ConfigFile.new()
+	assert(recovered.load(game.SAVE) == OK and recovered.get_value("pilot", "coins") == 1300)
 	game.action("venue/4")
 	game.queue_free()
 	await process_frame
@@ -125,6 +144,15 @@ func test():
 		if game.page == "result":
 			break
 	assert(saw_replay and salute and game.page == "result" and game.fights == 5)
+	game.action("again")
+	game.action("duel")
+	game.action("join")
+	for i in 8:
+		game.action("digit/0")
+	game.action("connect")
+	game._process(.03)
+	assert(game.page == "home" and !game.room and game.choosing == "duel" and game.room_note)
+	print("PASS failed purchase rollback, idempotent payout retry and invalid post-fight invite")
 	print(
 		"PASS purchases, test mode, restart, cup rewards, loss, pause, coach, full fight, replay, stretcher"
 	)

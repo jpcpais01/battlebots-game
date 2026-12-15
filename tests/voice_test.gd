@@ -23,6 +23,10 @@ func tone(mic, i, scale1):
 func test(mic):
 	for i in 3:
 		mic.templates[i] = tone(mic, i, 1.)
+	assert(mic.valid_call(mic.templates[1]) and !mic.valid_call([]))
+	var bad = mic.templates[1].duplicate(true)
+	bad[1] = PackedFloat32Array([1.,2.])
+	assert(!mic.valid_call(bad))
 	for i in 3:
 		heard = -1
 		mic.match_call(tone(mic, i, 1.3))

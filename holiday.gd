@@ -166,7 +166,9 @@ func handset():
 	f.box(Vector3(0, .157, .025), Vector3(.049, .009, .002), "414650")
 	for i in 3:
 		f.box(Vector3((i - 1) * .025, -.03, -.022), Vector3(.013, .052, .003), "ff712b", 0, Z * .32)
-	phone = f.finish(seat, matte)
+	var glass = matte.duplicate()
+	glass.set_shader_parameter("handset", true)
+	phone = f.finish(seat, glass)
 	f = Forge.new()
 	f.box(Z * .026, Vector3(.17, .302, .003), "092033", .001, Vector3.ZERO, 1., true)
 	f.rod(Vector3(0, -.093, .027), Vector3(0, -.093, .029), .032, "24e6a1", 24, true)
@@ -183,7 +185,7 @@ func handset():
 			1.,
 			true
 		)
-	display = f.finish(phone, matte)
+	display = f.finish(phone, glass)
 	f = Forge.new()
 	f.ring(Vector3.ZERO, .037, .002, "54fff6", true, true, 0., TAU, 32)
 	pulse = f.finish(display, matte)
@@ -315,6 +317,8 @@ func pose(cam, elapsed, dt):
 	actor.pose(frame, clock)
 	var buzz = sin(86 * t) * (1. - smoothstep(1.23, 1.55, t))
 	display.visible = t > .12 and t < 3.12
+	if display.visible:
+		phone.material_override.set_shader_parameter("ring_time", t)
 	pulse.scale = Vector3.ONE * (1.17 + .16 * sin(t * 16.))
 	furnishings.set_shader_parameter("raised", lift)
 	furnishings.set_shader_parameter("upright", sit)

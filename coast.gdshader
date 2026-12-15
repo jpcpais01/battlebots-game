@@ -73,7 +73,13 @@ void fragment(){
 			shade+=.38*soft_box(q-vec2(0.,.05),vec2(.36,1.18),.35);
 			vec2 foot=vec2(abs(q.x)-.51,abs(q.y-.345)-.605);
 			shade+=.86*(1.-smoothstep(.025,.146,length(foot)));
-			shade+=.36*(1.-smoothstep(.11,.35,length(q-vec2(.977,.055))));
+			vec2 stool=q-vec2(.977,.055);
+			shade+=.32*(1.-smoothstep(.11,.35,length(stool)));
+			// Sand darkens at each of the tripod feet even inside the
+			// broad penumbra cast by the tabletop.
+			stool.x=abs(stool.x);
+			float pin=min(length(stool-vec2(.234,-.135)),length(stool-vec2(0.,.27)));
+			sand*=.43+.57*smoothstep(.019,.098,pin);
 			vec2 shadow_uv=.5+p*.139+vec2(.006,.003)*sin(1.57*t+p.y*2.);
 			float dapple=texture(fronds,clamp(shadow_uv,.001,.999)).r;
 			float undergrowth=smoothstep(1.34,2.1,abs(p.x)+.54*(stone.r-.5))*(1.-smoothstep(.36,1.65,abs(p.y)));
@@ -136,7 +142,7 @@ void fragment(){
 			float reef=smoothstep(8.,30.,edge+13.*coral.r+2.*stone.g);
 			float shelf=smoothstep(.45,.86,coral.r+.29*stone.g)*smoothstep(1.,6.,edge);
 			vec3 sea=mix(vec3(.29,.752,.656),vec3(.003,.638,.679),deep);
-			sea=mix(sea,vec3(.009,.289,.541),reef);
+			sea=mix(sea,vec3(.018,.335,.554),reef);
 			sea*=vec3(1.)-shelf*vec3(.58,.37,.22);
 			sea*=.94+.14*stone.r+resolved*(.25*height+.21*slope.y);
 			sea+=resolved*shore*ridge*vec3(-.084,.089,.057);
@@ -167,8 +173,10 @@ void fragment(){
 			}else{
 				bounce=mix(vec3(.938,.989,1.),vec3(.126,.52,.86),smoothstep(.0,.36,sky.y));
 			}
-			bounce=mix(bounce,vec3(.04,.265,.279)+.24*max(.0,sky.y),shade);
-			float beach=profile.r*profile.a;
+			bounce=mix(bounce,vec3(.059,.293,.311)+.26*max(.0,sky.y),shade);
+			// Beyond the baked coves, fade the last texel instead of
+			// extruding it as a triangular shelf out to the horizon.
+			float beach=profile.r*profile.a*(1.-smoothstep(52.,64.,range_m));
 			sea=mix(sea,vec3(.08,.76,.705),beach*.74);
 			sea+=vec3(.31,.41,.38)*beach*beach*smoothstep(.41,.73,wave.z+.2*stone.g);
 			// Reflect toward the plane of the sails. Each ripple sees

@@ -43,6 +43,7 @@ var damage_chart := PackedVector2Array()
 var replay_width = 0.
 var replay_side := -1.
 var replay_lift := 0.
+var live_angle := 0.
 var replay_cooldown = 5.
 var replay_delay = -1.
 var stretch
@@ -314,6 +315,17 @@ func crown(bot, box: AABB, n: Vector3) -> float:
 	return limit
 
 
+func lower_edge(bot, floor_plane: Vector3) -> float:
+	var low = bot.hips.global_position.dot(floor_plane) + .14
+	for limb in bot.limbs:
+		if limb[5].visible:
+			var boot = limb[5].global_transform
+			var toe = boot * Vector3(0, -.124, .27)
+			var heel = boot * Vector3(0, -.124, -.145)
+			low = maxf(low, maxf(toe.dot(floor_plane), heel.dot(floor_plane)))
+	return low
+
+
 func frame_fighters(dt: float, cut_now: bool):
 	# In camera space, y + slope*z <= 0 is the upper safe plane.
 	# Translate the camera up first. Only back away if the two bounds
@@ -328,13 +340,7 @@ func frame_fighters(dt: float, cut_now: bool):
 	for i in bots.size():
 		var bot = bots[i]
 		high = maxf(high, crown(bot, helmets[i], ceiling))
-		low = maxf(low, bot.hips.global_position.dot(floor_plane) + .14)
-		for limb in bot.limbs:
-			if limb[5].visible:
-				var boot = limb[5].global_transform
-				var toe = boot * Vector3(0, -.124, .27)
-				var heel = boot * Vector3(0, -.124, -.145)
-				low = maxf(low, maxf(toe.dot(floor_plane), heel.dot(floor_plane)))
+		low = maxf(low, lower_edge(bot, floor_plane))
 	# Reserve the visor under the clock, but keep the fighters dominant
 	# on screens that already have a large safe-area inset.
 	if suit:
@@ -512,6 +518,9 @@ func camera(dt):
 		var wide = smoothstep(.1, WALKOUT, delay)
 		radius += 2.85 * wide
 		h += 3.15 * wide
+	# Apply the aerial offset to the lens once. Feeding it back into
+	# the pan filter made the view rotate farther at higher frame rates.
+	var lens_angle = angle
 	if suit and exiting <= 0.:
 		# Widen into the climb, then look back across the rim on descent.
 		var lift = absf(diff.y)
@@ -526,13 +535,13 @@ func camera(dt):
 		mid.y = sweep_height
 		h = lerpf(h,.32 if style%2==0 else 3.14,air)
 		if slow < 0.:
-			angle += clampf(suit.cinema,-.34,.73)*.19*air
+			lens_angle += clampf(suit.cinema,-.34,.73)*.19*air
 		if delay > 0.:
 			var opening = smoothstep(.0,WALKOUT,delay)
 			h += opening*2.15
-			angle -= opening*1.14
+			lens_angle -= opening*1.14
 	cam.fov = 36.
-	cam.position = mid + Vector3(sin(angle) * radius, h, cos(angle) * radius)
+	cam.position = mid + Vector3(sin(lens_angle) * radius, h, cos(lens_angle) * radius)
 	var aim = mid + Vector3.UP * (1.31 if exiting == 0 else .87)
 	# One short impulse and a smaller settling motion. The previous free
 	# running oscillator aliased at 30 Hz and could reverse on contact.
@@ -673,6 +682,7 @@ func set_light(glow, color):
 func begin_replay():
 	highlight = history.duplicate() if counted_hit.is_empty() else counted_hit
 	counted_hit = []
+	live_angle = angle
 	if !tracked_camera and !director:
 		var closest = INF
 		for sample in highlight:
@@ -691,6 +701,9 @@ func end_replay():
 	if slow < 0:
 		return
 	slow = -1.
+	# Restore the ringside operator's bearing before the first live frame.
+	# The slow camera can finish on the other side of a turning fighter.
+	angle = live_angle
 	replay_cooldown = 14.
 	sound.replay = false
 	sound.stop_effects()

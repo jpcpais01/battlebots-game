@@ -5,6 +5,7 @@ const Forge = preload("res://forge.gd")
 const FloorPart = preload("res://floor_part.gd")
 const Y = Vector3.UP
 const Z = Vector3.BACK
+const COOL_TIME := 1.08
 var fence_radius := preload("res://spec.gd").FENCE
 var events = []
 var active = {}
@@ -38,26 +39,46 @@ func trace(parent, contact, outward):
 	var best = INF
 	var found = {}
 	var fallback = {}
-	for part in parent.get_children():
-		if !(part is MeshInstance3D) or !part.visible or part.has_meta("tear"):
+	# Moving vanes are mounted on the shell itself. Follow the struck
+	# vane as it swings without treating a cosmetic crown or torn wire
+	# as fresh armor. Only build this short list on an actual impact.
+	var plates = []
+	for shell in parent.get_children():
+		if !(shell is MeshInstance3D) or !shell.visible or shell.has_meta("tear"):
 			continue
+		plates.append(shell)
+		for blade in shell.get_children():
+			if blade.has_meta("armor_panel") and blade.visible:
+				plates.append(blade)
+	var direct = false
+	for part in plates:
 		var mesh = part.mesh
 		if !triangles.has(mesh):
 			triangles[mesh] = mesh.generate_triangle_mesh()
 		var p = part.to_local(contact)
-		var axis = (part.global_basis.inverse() * outward).normalized()
+		# Use common endpoints even for independently scaled wrist rods.
+		var ray = part.global_basis.inverse() * outward * parent.global_basis.y.length()
+		var axis = ray.normalized()
 		var center = mesh.get_aabb().get_center()
-		var score = p.distance_squared_to(center)
+		var score = (part.global_basis * (p - center)).length_squared()
 		if fallback.is_empty() or score < fallback.score:
 			fallback = {"node": part, "point": p, "axis": axis, "score": score}
-		var start = p + axis * .42
-		var hit = triangles[mesh].intersect_segment(start, p - axis * .49)
-		if !hit:
-			hit = triangles[mesh].intersect_segment(start, center)
-		if !hit:
+		var start = p + ray * .42
+		var hit = triangles[mesh].intersect_segment(start, p - ray * .49)
+		if hit:
+			# A grazing fallback on another mesh must never displace a
+			# real intersection along the impact ray.
+			if !direct:
+				best = INF
+				direct = true
+		elif direct:
 			continue
-		# Favor the first exposed surface over a hidden structural rib.
-		var distance = hit.position.distance_squared_to(start)
+		else:
+			hit = triangles[mesh].intersect_segment(start, center)
+			if !hit:
+				continue
+		# Compare in world units, including a telescoping wrist shaft.
+		var distance = (part.global_basis * (hit.position - start)).length_squared()
 		if distance < best:
 			best = distance
 			found = {"node": part, "point": hit.position, "axis": (axis * .31 + hit.normal).normalized()}
@@ -130,8 +151,8 @@ func internals(f, electric, fine):
 func torn_edge(parent, p, normal, zone, rupture, paint, tangent, fine, electric, severity):
 	var f = Forge.new(-1, fine)
 	var size = [.097, .149, .111, .126, .099, .134][zone]
-	var width = .81 if rupture else .39 + .17 * severity
-	var span = size * (1. if rupture else .53 + .46 * severity)
+	var width = .81 if rupture else .25 + .22 * severity
+	var span = size * (1. if rupture else .43 + .46 * severity)
 	var gaps = []
 	for i in 8:
 		var x = i / 3.5 - 1.
@@ -148,15 +169,15 @@ func torn_edge(parent, p, normal, zone, rupture, paint, tangent, fine, electric,
 		var last = []
 		for i in 8:
 			var g = gaps[i]
-			var flare = random.randf_range(.13, .57) * (1. - g.x * g.x)
+			var flare = random.randf_range(.08, .39) * (1. - g.x * g.x)
 			var y = g.y + g.z * side
 			var root = Vector3(g.x, y + side * .31, -.53)
 			var rim = Vector3(g.x, y, flare + .1)
-			var bend = rim + Vector3(.045, -side * .13, flare * .34)
-			var edge = bend - Z * .085
+			var bend = rim + Vector3(.045, -side * .088, flare * .34)
+			var edge = bend - Z * .047
 			var well = Vector3(g.x, g.y, -.38 if !rupture else -.1)
 			if i:
-				f.paint("080a10")
+				f.paint("090d15")
 				f.quad(last[4], well, edge, last[3])
 				f.paint("403c39" if i % 2 else "26313b")
 				f.quad(last[0], root, rim, last[1])
@@ -167,7 +188,7 @@ func torn_edge(parent, p, normal, zone, rupture, paint, tangent, fine, electric,
 				if i in [2, 5] and (rupture or side > 0):
 					# A strip still attached by one corner folds back on
 					# itself. Its underside is bare rolled steel.
-					var flap = bend + Vector3(.21, side * .31, .38)
+					var flap = bend + Vector3(.13, side * .29, .21 + .26 * flare)
 					var curl = flap + Vector3(-.16, side * .24, -.09)
 					f.paint(paint)
 					f.tri(last[2], bend, flap)
@@ -187,15 +208,34 @@ func torn_edge(parent, p, normal, zone, rupture, paint, tangent, fine, electric,
 		var b = Vector3(x - .13, -.15, .41)
 		var c = Vector3(x + .22, .21, .5)
 		var d = Vector3(x + .34, width, -.12)
-		var color = ["af321c", "ce9715", "101927", "c47740"][i]
+		var color = ["782619", "b67c22", "101927", "c47740"][i]
+		if !rupture:
+			# Uneven harness tension and different insulation between an
+			# electrical bus and a pressure line.
+			color = ["8e2a18", "b4842f"][i] if electric else ["101927", "57271b"][i]
+			b.z = .38 - .18 * i
+			c.z = .18 + .22 * i
+			b.x += .17 * i
+			c.x -= .24 * i
 		if rupture:
 			a = Vector3(x, -.12, .17)
 			b = Vector3(x * 1.3, .11 * i, .72)
 			c = b + Vector3(random.randf_range(-.54, .57), -.32, random.randf_range(.52, 1.03))
 			d = c + Vector3(.13 * (i - 1), -.37, .13)
-		f.rod(a, b, .077, color, 7 if fine else 6)
-		f.rod(b, c, .071, color, 7 if fine else 6)
-		f.rod(c, d, .056, "deb15e" if rupture else color, 7 if fine else 5)
+		var radius = .058 if rupture else (.047 if electric else .059)
+		if fine:
+			# Bend the insulation through the exit, with a steel ferrule
+			# around each cut end. Keep it in the same batched surface.
+			var first = a.lerp(b, .75)
+			var last = b.lerp(c, .26)
+			f.rod(a, first, radius, color, 5)
+			f.rod(first, last, radius, color, 5)
+			f.rod(last, c, radius, color, 5)
+			f.rod(c.lerp(last, .23), c.lerp(last, .09), radius * 1.31, "81919f", 5)
+		else:
+			f.rod(a, b, radius, color, 5)
+			f.rod(b, c, radius, color, 5)
+		f.rod(c, d, radius * .82, "c47740" if rupture else color, 5)
 		if rupture:
 			for j in [-1, 1]:
 				f.rod(d, d + Vector3(j * .109, -.19, .092), .023, "d88b51", 4)
@@ -393,6 +433,7 @@ func record(bot, hit, remaining, broken, when, world):
 	mat.set_shader_parameter("axis_grade", Vector4(axis.x, axis.y, axis.z, severity))
 	mat.set_shader_parameter("shear", Vector4(tangent.x, tangent.y, tangent.z, shear))
 	var previous = active.get(mesh)
+	var deepest_event = null
 	if previous:
 		previous.material.set_shader_parameter("flash", Vector4.ZERO)
 		var old = previous.material
@@ -406,6 +447,7 @@ func record(bot, hit, remaining, broken, when, world):
 			var deepest = old.get_shader_parameter("deep_axis")
 			if deepest != null and deepest.w > old.get_shader_parameter("prior_axis").w:
 				keep = "deep_"
+			deepest_event = previous.deepest if keep == "deep_" else previous.previous
 			for field in ["dent", "axis", "shear"]:
 				mat.set_shader_parameter("deep_" + field, old.get_shader_parameter(keep + field))
 	var electric = zone in [0, 2, 4] or hit[7] == 1
@@ -436,7 +478,7 @@ func record(bot, hit, remaining, broken, when, world):
 			retired.append(splits.pop_front())
 		splits.append(tip)
 	var entry = {
-		"splits": splits, "retired": retired,
+		"splits": splits, "retired": retired, "deepest": deepest_event,
 		"node": mesh, "material": mat, "point": point, "axis": axis, "grade": grade,
 		"tear": tip, "broken": broken, "when": when, "zone": zone, "previous": previous,
 		"contact": contact, "normal": normal, "power": hit[4], "source": bot, "side": side,
@@ -471,10 +513,20 @@ func seek(t):
 			e.tear.visible = true
 		cursor += 1
 	for entry in active.values():
-		var heat = maxf(0., 1. - (t - entry.when) / 1.08) * entry.force
+		var heat = maxf(0., 1. - (t - entry.when) / COOL_TIME) * entry.force
 		if heat != entry.get("heat", -1.):
 			entry.heat = heat
 			entry.material.set_shader_parameter("residual_heat", heat)
+			# A second hit does not quench the last one. Compute the heat
+			# of the two retained dents from the same clock in either
+			# replay direction. Once the newest is cold all three are.
+			if entry.previous:
+				var prior = entry.previous
+				var older = Vector2(maxf(0., 1. - (t - prior.when) / COOL_TIME) * prior.force, 0.)
+				if entry.deepest:
+					var deep = entry.deepest
+					older.y = maxf(0., 1. - (t - deep.when) / COOL_TIME) * deep.force
+				entry.material.set_shader_parameter("older_heat", older)
 	for item in debris:
 		var age = t - item.when
 		var obj = item.node

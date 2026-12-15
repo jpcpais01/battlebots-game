@@ -1,6 +1,7 @@
 extends RefCounted
 # Build an entire rigid assembly in one vertex-colored surface.
 const shader = preload("res://metal.gdshader")
+const FINISH_CODES = [.20, .24, .28, .32, .174, .344]
 static var alloy: ShaderMaterial
 var st = SurfaceTool.new()
 var tint: Color
@@ -103,8 +104,9 @@ func paint(col, lit = false):
 	elif col in ["1b2330", "394557", "090d15", "101927"]:
 		tint.a = 0.
 	else:
-		# .16 is generic. Workshop coatings run from .20 to .32.
-		tint.a = .20 + .04 * (maker if maker < 4 else (2 if maker == 4 else 1))
+		# Separate finish codes survive the 8-bit vertex color packing.
+		# Sable satin and Relay enamel sit inside the skin-print range.
+		tint.a = .16 if maker < 0 else FINISH_CODES[maker]
 	st.set_color(tint)
 
 

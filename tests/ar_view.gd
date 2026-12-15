@@ -60,7 +60,17 @@ func far_view():
 	pose[25] = 0.
 	pose[26] = 0.
 	pose[27] = 0.
+	game.action("size/2")
+	game.action("height/1")
 	game.action("size/3")
+	game.action("height/1")
+	game.action("distance/1")
+	game.action("retry")
+	staged = game.ar
+	assert(staged.size_index == AR.FAR and staged.height_index == 3 and staged.distance_index == 4)
+	assert(AR.LOCAL_CM[staged.local_index] == 100)
+	game.action("height/-1")
+	game.action("distance/-1")
 	assert(staged.diameter_cm() == 0)
 	sample_frame(AR.State.FAR_PREVIEW)
 	game._process(.05)
@@ -288,8 +298,16 @@ func test():
 	game._process(.1)
 	assert(b.visible and b.elapsed > before and !game.audio.paused)
 	game.action("back")
+	var frozen = game.cam.transform
+	var malformed = pose.duplicate()
+	malformed[7] = 0.
+	staged.apply_frame(game.cam, malformed, root.get_visible_rect().size, .03)
+	game._process(.05)
+	assert(game.cam.transform == frozen and !b.visible and !game.ar_tracking)
 	game.action("arena")
-	assert(!game.ar and game.bout == b and !game.paused and game.arena.visible)
+	assert(!game.ar and game.bout == b and game.paused and game.audio.paused and game.arena.visible)
+	game.action("back")
+	assert(!game.paused and !game.audio.paused)
 	assert(game.cam.projection == Camera3D.PROJECTION_PERSPECTIVE and b.referee.visible)
 	game._process(.05)
 	await snap("normal")

@@ -20,6 +20,12 @@ func run():
 	root.add_child(camera)
 	camera.fov = 34.
 	camera.look_at_from_position(Vector3(1., 1.33, 6.42), Vector3(0, 1.18, 0))
+	# Every lamp should lie on opaque pixels in the hand atlas.
+	var atlas = preload("res://supporters.png").get_image()
+	assert(Hall.PALM.size() == 64)
+	for i in Hall.PALM.size():
+		var texel = Vector2i(i % 8, i >> 3) * 128 + Hall.PALM[i]
+		assert(atlas.get_pixelv(texel).a > .8)
 	var full_faces = 0
 	for detailed in [true, false]:
 		RenderingServer.global_shader_parameter_set(&"economy", !detailed)
@@ -35,6 +41,9 @@ func run():
 		assert(hall.capacity >= (5500 if detailed else 2800))
 		assert(hall.sponsor[1].text != hall.sponsor[3].text)
 		assert(hall.sponsor.front().text.begins_with("CAPE TOWN"))
+		for sign in hall.sponsor + hall.banners:
+			for c in sign.text:
+				assert(sign.font.has_char(c.unicode_at(0)))
 		assert(!hall.fence.front().visible and hall.fence[4].visible)
 		assert(!hall.terraces.front().visible and hall.terraces[8].visible)
 		var faces = 0

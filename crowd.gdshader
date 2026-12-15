@@ -24,10 +24,11 @@ void vertex(){
 	float follow=sweep*sweep;
 	follow*=follow;
 	follow*=follow;
-	float lag=.12+.08*noise+.035*sector;
-	float reaction=smoothstep(.03,.63,cheer)*(1.-smoothstep(.80,1.,cheer+lag));
-	// Reach above the normal cheer on a last-second recovery.
-	reaction=max(reaction,1.42*smoothstep(.82,1.32,cheer));
+	// Stagger the crowd's threshold by seat and tier. Keep the roar
+	// rising across the count, including the jump at a late recovery.
+	float lag=.055+.044*noise+.041*smoothstep(1.,9.,row);
+	float reaction=.79*smoothstep(lag,.69+lag,cheer)
+		+.58*smoothstep(.73+lag,1.32+lag,cheer);
 	float response=reaction*(.7+.3*noise)+.095*follow;
 	// A roar travels out from the lower bowl. Fans catch alternating
 	// corner lights along the leading edge, including recorded reactions.
@@ -45,27 +46,31 @@ void vertex(){
 	vec2 side=abs(NORMAL.xz);
 	float warm=smoothstep(.26,.55,min(side.x,side.y));
 	vec3 lamp=mix(vec3(.58,.8,1.),vec3(1.,.72,.52),warm);
-	float key=(.163+.048*noise+.132*response+.245*follow)*(.4+.71*head);
+	float key=(.198+.049*noise+.143*response+.196*follow)*(.39+.72*head);
 	tint=(vec3(.018,.031,.061)+lamp*key+team*follow*.067);
 	float far_seat=smoothstep(2.,8.,row);
-	tint*=1.-.52*far_seat;
+	tint*=1.-.43*far_seat;
 	tint+=vec3(.018,.04,.083)*far_seat;
 	// Travelling light catches raised hands and shoulders across a section.
 	tint+=lamp*head*follow*(.086+.19*reaction);
 	tint+=wave*mix(vec3(.045,.31,.53),vec3(.59,.15,.04),warm)*(.33+.56*head);
 	// Phones rise section by section on the sound of the count.
 	// Use the replay clock, keeping each seat stable through a rewind.
-	float screen=smoothstep(.41,.98,sin(clock*1.17+phase*37.));
-	float capture=smoothstep(.74,1.,sin(clock*3.1+phase*17.-row*.43));
-	flash=COLOR.a*(screen*.76+capture*(.47+wave+response))* (1.+far_seat*.67);
-	tint+=flash*vec3(.038,.107,.185)*head;
+	float screen=smoothstep(.42,.98,sin(clock*1.17+phase*37.));
+	float capture=smoothstep(.87,1.,sin(clock*3.1+phase*17.-row*.43));
+	flash=COLOR.a*(screen*.61+capture*(.77+.53*wave+.86*response))*(1.+far_seat*.62);
+	tint+=flash*vec3(.067,.162,.26)*head;
 }
 void fragment(){
 	vec4 fan=texture(figures,UV);
 	ALPHA=fan.a;
 	ALPHA_SCISSOR_THRESHOLD=.43;
-	vec2 phone=fract(UV*8.)-vec2(.476,.648);
+	vec2 phone=fract(UV*8.)-COLOR.rg;
 	float d=dot(phone,phone);
-	float point=max(0.,1.-d*212.)+.28/(1.+104.*d);
-	ALBEDO=vec3(.009,.017,.031)+fan.rgb*tint+vec3(.59,.83,1.)*point*flash;
+	float point=max(0.,1.-d*332.)+.32/(1.+185.*d);
+	// A small dark case under the lamp. The atlas cutout and lamp move
+	// on the same coordinates even as individual arms stretch upwards.
+	float case_edge=max(abs(phone.x)*1.76,abs(phone.y));
+	float casing=COLOR.a*(1.-smoothstep(.038,.054,case_edge));
+	ALBEDO=vec3(.009,.017,.031)+fan.rgb*tint*(1.-.76*casing)+vec3(.64,.87,1.)*point*flash;
 }

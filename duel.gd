@@ -5,7 +5,7 @@ const Spec = preload("res://spec.gd")
 const Finisher = preload("res://finisher.gd")
 const Skins = preload("res://skin_book.gd")
 const PORT = 38741
-const VERSION = 111
+const VERSION = 112
 const CALLS = ["Attack", "Defend", "Head"]
 const MAX_TICK = 7200
 const LEAD = 15
@@ -42,6 +42,7 @@ var pulse := 0.
 var blocked := 0.
 var host_ip := ""
 var refused := 0.
+var version_mismatch := false
 var again := false
 var peer_again := false
 var round_id := 0
@@ -100,7 +101,7 @@ func open(entry, invite = "", ip = ""):
 	else:
 		code = invite
 		var octet := int(code.left(3))
-		if code.length() != 8 or !code.is_valid_int() or octet <= 0 or octet >= 255:
+		if code.length() != 8 or !code.is_valid_int() or code.left(1) in ["+", "-"] or octet <= 0 or octet >= 255:
 			fail("Check the eight digits and try again.")
 			return
 		host_ip = prefix + str(octet)
@@ -148,7 +149,12 @@ func lost():
 		stream = null
 		refused = .5
 	else:
-		fail("Opponent disconnected." if paired() else "Room unavailable. Check the code and Wi-Fi.")
+		if paired():
+			fail("Opponent disconnected.")
+		elif version_mismatch:
+			fail("Update both phones to the same version.")
+		else:
+			fail("Room unavailable. Check the code, Wi-Fi and game version.")
 
 
 func poll(dt):
@@ -205,7 +211,10 @@ func packet():
 
 
 func receive(data):
-	if data.size() < HEADER or data.size() > HEADER + 320 or data[0] != VERSION or data[1] != int(code):
+	if data.size() < HEADER or data.size() > HEADER + 320 or data[1] != int(code):
+		return false
+	if data[0] != VERSION:
+		version_mismatch = true
 		return false
 	if data[2] != match_seed and !(side and !paired() and data[2] > 0) and !(!side and data[2] == 0 and data[4] == 0):
 		return false

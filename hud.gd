@@ -47,7 +47,7 @@ func home():
 		return
 	fade(0, 0, w, 82 if game.beach else 128, Color("031627b5"), Color("03162700"), true)
 	fade(0, h, w, -184, Color("041120cc"), Color("04112000"), true)
-	fade(0, 0, 454, h, Color("031226ad"), Color("03122600"))
+	fade(0, 0, mx + 398, h, Color("031226c7"), Color("03122600"))
 	brand()
 	var edge = w - mx
 	for i in 3:
@@ -100,12 +100,15 @@ func bot_profile():
 	overline("PERFORMANCE", x, y)
 	for i in 4:
 		var row = y + 43 + i * 45
-		var value = mini(100, stats[i])
+		# Display the actual garage rating, including factory sets over 100.
+		var value = stats[i]
 		icon(Spec.focus[i].to_lower(), x + 12, row, 23, DIM)
 		txt(Spec.focus[i].to_upper(), x + 34, row, 17)
 		txt(value, x + 367, row, 19, WHITE, 2, 2)
 		rect(x + 135, row - 3, 170, 6, Color("2a4053"))
-		rect(x + 135, row - 3, 1.7 * value, 6, SKY)
+		rect(x + 135, row - 3, 170 * value / 120., 6, SKY)
+		for j in range(1, 6):
+			rect(x + 135 + j * 170. / 6., row - 3, 2, 6, DARK)
 	overline("SPECIAL ATTACKS", x, y + 231)
 	for i in 2:
 		var maker = game.parts[i + 4]
@@ -693,16 +696,17 @@ func body_status(i, edge, top, col):
 	if !hit and ratios[weak] > .65:
 		return
 	var integrity = ratios[zone]
-	if hit and zone >= 3:
-		integrity = b.display[i][8][(zone - 3) * 2 + hit.side]
-	var tint = condition_color(integrity)
 	var label = Spec.slots[zone].to_upper()
-	var value = condition_label(integrity)
-	if zone >= 3 and b.display[i][4][zone] >= 0:
-		var link_side = hit.side if hit else b.display[i][4][zone]
-		label = ("L " if link_side == 0 else "R ") + ["ARM", "FIST", "LEG"][zone - 3]
-		if b.display[i][4][zone] == link_side:
-			value = "OFF"
+	var missing = false
+	if zone >= 3:
+		var frame = b.display[i]
+		var first = (zone - 3) * 2
+		var link = hit.side if hit else int(frame[8][first] > frame[8][first + 1])
+		integrity = frame[8][first + link]
+		label = ("L " if link == 0 else "R ") + ["ARM", "FIST", "LEG"][zone - 3]
+		missing = frame[4][zone] == link or (zone == 4 and frame[4][3] == link)
+	var tint = CRITICAL if missing else condition_color(integrity)
+	var value = "OFF" if missing else condition_label(integrity)
 	var left = cx + 44 if !i else cx - 168
 	var y = top + 79
 	var alpha = 1.
@@ -718,9 +722,10 @@ func body_status(i, edge, top, col):
 
 func fighter_name(i):
 	if game.room:
-		return Spec.names[game.room.entries[i][6]] + ("  / YOU" if game.corner == i else "")
+		return Spec.names[game.room.entries[i][6]]
 	if game.match_type == "team":
-		return Spec.names[game.roster[i]]
+		var lineup = game.result_roster if game.page == "result" else game.roster
+		return Spec.names[lineup[i]]
 	return Spec.names[game.bot_name if !i else game.foe]
 
 
@@ -731,6 +736,18 @@ func fighter_color(i):
 	return SKY if i == 0 else Color("ff8853")
 
 
+func corner_name(i, x, y, size, ink, align, limit):
+	var label = fighter_name(i)
+	var local = game.room and game.corner == i
+	var available = limit - (58 if local else 0)
+	title(label, x, y, size, ink, align, available, .88, true)
+	if local:
+		var width = minf(available, DISPLAY.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * .88)
+		var center = x + (1 - align) * (width + 34.)
+		stripe(center - 24, y - 10, 44, 20, fighter_color(i))
+		txt("YOU", center, y, 13, DARK, 1, 2)
+
+
 func damage_report(i, cy):
 	var b = game.bout
 	var dx = minf(341., mid - mx - 174)
@@ -739,30 +756,32 @@ func damage_report(i, cy):
 	var ratios = part_ratios(i)
 	surface(x, cy - 168, dx, 336, Color("142638"), DARK, 18.)
 	stripe(x + 21, cy - 168, dx - 42, 4, col)
-	title(fighter_name(i), x + 21, cy - 130, 27, col, 0, dx - 85, .88, true)
+	corner_name(i, x + 21, cy - 130, 27, col, 0, dx - 85)
 	marque(b.bots[i].parts[1], x + dx - 33, cy - 130)
 	rect(x + 19, cy - 99, dx - 38, 1, LINE)
-	silhouette(Vector2(x + 73, cy + 29), .9, ratios, b.display[i])
+	var frame = b.display[i]
+	var inset = minf(133., dx - 199.)
+	silhouette(Vector2(x + inset * .5, cy + 29), inset / 154., ratios, frame)
 	for j in 6:
 		var y = cy - 73 + j * 40
 		var tint = condition_color(ratios[j])
-		txt(Spec.slots[j].to_upper(), x + 144, y, 16, WHITE)
-		var width = dx - 162
+		txt(Spec.slots[j].to_upper(), x + inset, y, 16, WHITE)
+		var width = dx - inset - 18
 		if j < 3:
 			txt(condition_label(ratios[j]), x + dx - 18, y, 17, tint, 2, 2)
-			rect(x + 144, y + 15, width, 4, Color("2d3b49"))
-			rect(x + 144, y + 15, width * ratios[j], 4, tint)
+			rect(x + inset, y + 15, width, 4, Color("2d3b49"))
+			rect(x + inset, y + 15, width * ratios[j], 4, tint)
 		else:
-			# Match the order of the two links on the silhouette.
-			var half = (width - 6.) * .5
+			# Put each link's reading directly above its own gauge.
+			var half = (width - 65.) * .5
 			for side in 2:
-				var ratio = b.display[i][8][(j - 3) * 2 + side]
-				var absent = j == 4 and b.display[i][4][3] == side
-				var left = x + 144 + side * (half + 6.)
-				var end = x + dx - 18 - (1 - side) * 49
-				var value = "×" if absent or ratio == 0. else condition_label(ratio)
+				var ratio = frame[8][(j - 3) * 2 + side]
+				var absent = frame[4][j] == side or (j == 4 and frame[4][3] == side)
+				var left = x + inset + 57. + side * (half + 8.)
+				var value = "×" if absent else condition_label(ratio)
 				var color = CRITICAL if absent else condition_color(ratio)
-				txt(value, end, y, 15, color, 2, 2)
+				txt("L" if !side else "R", left, y, 13, DIM, 0, 2)
+				txt(value, left + half, y, 15, color, 2, 2)
 				rect(left, y + 15, half, 4, Color("2d3b49"))
 				if !absent:
 					rect(left, y + 15, half * ratio, 4, color)
@@ -830,7 +849,7 @@ const ALPINE = preload("res://skybreak.jpg")
 
 func launch_picker():
 	var adjust = game.choosing == "sky"
-	modal("SKYBREAK" if adjust else "QUICK FIGHT", 1084, 578)
+	modal("SKYBREAK" if adjust else "PLAY", 1084, 578)
 	var y = h*.5-166
 	var x = mid-508
 	if adjust:
@@ -872,31 +891,34 @@ func launch_picker():
 		button("deploy","SUMMIT",x+468,y+330,265,74,true,"play")
 		button("sky_ar","AUGMENTED REALITY",x+749,y+330,267,74,false,"",true)
 		return
-	button("duel","MULTIPLAYER",x+434,y-99,252,59,true,"play")
-	button("team","2V2    /    TEAM FIGHT",x+706,y-99,310,59,false,"attack",true)
+	# Keep the solo routes together. Group the two social modes at the
+	# same visual weight, with space for readable labels at phone scale.
+	button("team", "2V2 TEAM FIGHT", x + 416, y - 99, 284, 59, false, "duo")
+	button("duel", "MULTIPLAYER", x + 716, y - 99, 300, 59, false, "link")
 	for i in 3:
-		var id = ["normal","sky","augmented"][i]
-		var col = [ORANGE,GOLD,SKY][i]
-		var left = x + i*344
+		var id = ["normal", "sky", "augmented"][i]
+		var col = [ORANGE, GOLD, SKY][i]
+		var left = x + i * 344
+		region(id, left, y, 328, 327)
 		var hot = hover == id or pressed == id
-		region(id,left,y,328,322)
-		var image = [VIEWS[0],ALPINE,VIEWS[1]][i]
-		var width = image.get_height()*1.512
-		draw_texture_rect_region(image,Rect2(left,y,328,217),
-				Rect2((image.get_width()-width)*.5,0,width,image.get_height()))
-		fade(left,y+138,328,79,Color("07142600"),Color("081522"),true)
-		fade(left,y+217,328,105,Color("081522"),Color("20364a" if hot else "10202e"),true)
-		if i == 1:
-			rect(left+16,y+14,105,28,Color("071321e8"))
-			txt("OPEN AIR",left+68,y+28,14,GOLD,1,2)
-		title(["NORMAL","SKYBREAK","AUGMENTED REALITY"][i],left+18,y+231,26,col,0,256,.93,true)
-		txt(["Arena broadcast","Flight, missiles and evasion","Fight on a real surface"][i],left+18,y+276,18,WHITE)
-		icon("next",left+298,y+231,24,col)
-		rect(left,y+319,328,3,col)
+		var base = Color("0d1d2c")
+		var image = [VIEWS[0], ALPINE, VIEWS[1]][i]
+		var width = image.get_height() * 328. / 217.
+		draw_texture_rect_region(image, Rect2(left, y, 328, 217),
+				Rect2((image.get_width() - width) * .5, 0, width, image.get_height()))
+		fade(left, y + 137, 328, 80, Color(base, 0.), base, true)
+		fade(left, y + 217, 328, 110, base, base.lerp(col, .24 if hot else .07), true)
+		surface(left + 15, y + 14, 108, 30, Color("102538ed"), Color("040e1cf5"), 6.)
+		rect(left + 15, y + 14, 3, 24, col)
+		title(["1V1", "OPEN AIR", "CAMERA"][i], left + 69, y + 29, 15, WHITE, 1)
+		title(["ARENA", "SKYBREAK", "AUGMENTED REALITY"][i], left + 19, y + 234, 27, col, 0, 255, .94, true)
+		txt(["Ringside broadcast", "Flight, missiles and evasion", "Fight on a real surface"][i], left + 19, y + 279, 18, WHITE)
+		icon("next", left + 301, y + 234, 23, WHITE if hot else col)
+		fade(left, y + 324, 328, 3, col, Color(col, .4))
 		if hot:
-			draw_rect(Rect2(left,y,328,322),col,false,2.)
-	txt("AR uses your rear camera and Google Play Services for AR (ARCore).",mid,y+358,17,WHITE,1)
-	txt("Google’s Privacy Policy applies. Choose a safe area away from traffic.",mid,y+388,17,DIM,1)
+			draw_rect(Rect2(left, y, 328, 327), col, false, 2.)
+	txt("AR uses your rear camera and Google Play Services for AR (ARCore).", mid, y + 365, 17, WHITE, 1)
+	txt("Google’s Privacy Policy applies. Choose a safe area away from traffic.", mid, y + 395, 17, DIM, 1)
 
 
 func team_picker():
@@ -929,10 +951,35 @@ func code_strip(code, x, y):
 	for i in 8:
 		var left = x + i * 54 + (15 if i >= 4 else 0)
 		var present = i < code.length()
-		rect(left, y, 47, 68, Color("112941"))
-		rect(left, y+65, 47, 3, SKY if present else ORANGE if i == code.length() else LINE)
+		var focus = i == code.length()
+		var tint = SKY if present else ORANGE if focus else LINE
+		var face = Color("142c40").lerp(tint, .16) if present or focus else Color("14283b")
+		surface(left, y, 47, 68, face, DARK, 6.)
+		rect(left + 6, y + 65, 41, 3, tint)
 		if present:
 			title(code[i], left + 23, y + 32, 36, WHITE, 1, 39, 1., true)
+		elif focus:
+			rect(left + 22, y + 21, 3, 25, ORANGE)
+
+
+func code_pad(x, y):
+	for i in 12:
+		var edit = i in [9, 11]
+		var label = ["DEL", "0", "CLEAR"][i - 9] if i >= 9 else str(i + 1)
+		var action = "erase" if i == 9 else "clear_pin" if i == 11 else "digit/" + label
+		var enabled = !game.digits.is_empty() if edit else game.digits.length() < 8
+		var hot = enabled and (hover == action or pressed == action)
+		var left = x + (i % 3) * 157
+		var row = y + int(i / 3) * 99
+		if enabled:
+			region(action, left, row, 144, 86)
+		var base = Color("173147") if hot else Color("0c1b2b")
+		var face = Color("275071") if hot else Color("18354d") if !edit else Color("102338")
+		surface(left, row, 144, 86, face, base)
+		var ink = (ORANGE if edit else WHITE) if enabled else Color("778fa4")
+		title(label, left + 72, row + 43, 18 if edit else 32, ink, 1, 110, .94, !edit)
+		if hot:
+			fade(left + 10, row + 83, 134, 3, ORANGE if edit else SKY, Color("00000000"))
 
 
 func room_corner(x, y, side, entry):
@@ -961,21 +1008,10 @@ func room_picker():
 		if game.digits.length() == 8:
 			button("connect","JOIN FIGHT",x+4,y+438,438,71,true,"play")
 		else:
-			txt("Waiting for all 8 digits",x+220,y+475,18,DIM,1)
-		for i in 12:
-			var n = (i+1) % 10
-			var label = str(n)
-			var action = "digit/" + label
-			if i == 9:
-				action = "erase"
-				label = "DEL"
-			if i == 10:
-				action = "digit/0"
-				label = "0"
-			if i == 11:
-				action = "clear_pin"
-				label = "CLEAR"
-			button(action,label,mid+28+(i%3)*157,y+139+floori(i/3.)*99,144,86,false,"",i < 9 or i == 10)
+			surface(x + 4, y + 438, 438, 71, Color("172b40"), Color("0d2032"))
+			title("JOIN FIGHT", x + 32, y + 474, 20, DIM)
+			txt("%d / 8" % game.digits.length(), x + 416, y + 474, 20, SKY, 2, 2)
+		code_pad(mid + 28, y + 139)
 		return
 	if !room:
 		draw_texture_rect(VIEWS[0],Rect2(x,y+130,453,220),false)
@@ -993,7 +1029,10 @@ func room_picker():
 		title("ROOM CODE" if !room.side else "CONNECTING",mid,y+177,33,WHITE,1,700,.9,true)
 		code_strip(room.code,mid-220,y+221)
 		txt("Share this code with one friend." if !room.side else "Looking for the host on this network…",mid,y+345,22,WHITE,1)
-		txt("Use the same Wi-Fi or hotspot and keep this screen open.",mid,y+388,18,DIM,1)
+		if room.version_mismatch:
+			txt("Versions differ. Update both phones and try again.",mid,y+388,18,ORANGE,1)
+		else:
+			txt("Use the same Wi-Fi or hotspot and keep this screen open.",mid,y+388,18,DIM,1)
 		for i in 3:
 			draw_circle(Vector2(mid-24+i*24,y+457),5,Color(SKY,.6+.4*sin(game.time*4.-i)))
 		return
@@ -1171,7 +1210,9 @@ func team_report(i, cy):
 		var px = x+95+(j%2)*(dx-100)*.5
 		var py = y-17+30*int(j/2)
 		txt(Spec.slots[j].to_upper(),px,py,13,DIM)
-		txt("×" if frame[4][j]>=0 else str(roundi(100.*ratios[j])),px+(dx-100)*.5-12,py,16,condition_color(ratios[j]),2,2)
+		var lost = frame[4][j] >= 0 or (j == 4 and frame[4][3] >= 0)
+		var tint = CRITICAL if lost else condition_color(ratios[j])
+		txt("×" if lost else condition_label(ratios[j]), px+(dx-100)*.5-12, py, 15, tint, 2, 2)
 
 
 func loss_trail(i, hp, x, y, span, height):
@@ -1196,16 +1237,20 @@ func team_strip(i, top):
 	var y = top + 55 * int(i/2)
 	var hp = clampf(frame[6]/155.,0.,1.)
 	var count = frame[9]
-	var label = str(ceili(hp*100.))+"%"
+	var label = condition_label(hp)
 	if count:
 		label = "OUT" if count < 0 else "DOWN" if count == 1 else "COUNT  "+str(count-1)
 	var color = DIM if count < 0 else GOLD if count else tint
 	fight_panel(x,y,dx,51,Color("102437ee"),Color("050e1dd4"),7.)
-	region("inspect/"+str(i),x,y,dx,51)
+	region("inspect/"+str(i),x,y-1,dx,54)
 	silhouette(Vector2(x+dx-24 if right else x+24,y+25),.216,part_ratios(i),frame)
 	var left = x+14 if right else x+47
 	var span = dx-61
-	title(fighter_name(i),left+span*right,y+16,18,WHITE if count>=0 else DIM,2*right,span-102,.92,true)
+	var name_edge = left + span * right
+	var inward = 1 - 2 * right
+	for j in 1 + int(i / 2):
+		draw_circle(Vector2(name_edge + inward * (4 + 9 * j), y + 16), 3.2, color)
+	title(fighter_name(i), name_edge + inward * 24, y+16, 18, WHITE if count>=0 else DIM, 2*right, span-120, .92, true)
 	txt(label,left+span*(1-right),y+16,16,color,2*(1-right),2)
 	rect(left,y+31,span,6,Color("2a4259"))
 	if count >= 0:
@@ -1216,8 +1261,6 @@ func team_strip(i, top):
 			rect(start, y+31, span*hp, 1, tint.lightened(.43))
 		var energy = frame[7]*.01
 		rect(left+span*(1.-energy)*right,y+41,span*energy,2,WHITE)
-	for j in 1+int(i/2):
-		draw_circle(Vector2(left+span*.54+j*8,y+16),2.6,tint)
 
 
 func score_strip(i, top):
@@ -1235,7 +1278,7 @@ func score_strip(i, top):
 	fight_panel(x - 12, top, dx + 24, 68, Color("0d1f30e8"), Color("050d1bba"), 9.)
 	fade(outer, top + 1, side * dx * .77, 34, Color(col,.21), Color(col,0.))
 	stripe(outer + (0 if !i else -4), top + 10, 4, 19, col, 3.)
-	title(fighter_name(i), outer + side * 14, top + 20, 20, WHITE, i*2, dx - 93, .88, true)
+	corner_name(i, outer + side * 14, top + 20, 20, WHITE, i*2, dx - 93)
 	txt(condition_label(hp), inner, top + 20, 18, col if hp > .25 else CRITICAL, 2 - i*2, 2, true)
 	var y = top + 37
 	rect(x, y, dx, 8, Color("344658"))
@@ -1336,7 +1379,7 @@ func count_plate(y, count):
 	if pulse > .0:
 		draw_arc(dial, 32. + 5. * (1. - pulse), 0., TAU, 48, Color(tint, .42 * pulse), 2., true)
 	txt(str(beat) if beat else "–", dial.x, center, 35 + roundi(5 * pulse), WHITE, 1, 2, true)
-	title(fighter_name(count.target), left + 92, center - 22, 16, corner, 0, 175)
+	corner_name(count.target, left + 92, center - 22, 16, corner, 0, 175)
 	title(label, left + 92, center + 2, 23, tint, 0, 174)
 	for i in count.LIMIT:
 		var color = tint if i < beat else Color("344658")
@@ -1445,7 +1488,7 @@ func introductions(b, y):
 	var show = b.entrance
 	var t = show.time
 	var right = w - hud_x
-	var label = Spec.venues[game.cup].to_upper() if game.match_type == "cup" else "QUICK FIGHT"
+	var label = "MULTIPLAYER" if game.room else Spec.venues[game.cup].to_upper() if game.match_type == "cup" else "QUICK FIGHT"
 	fight_panel(hud_x,hud_top+4,236,36,Color("132537db"),Color("060d18ec"))
 	stripe(hud_x,hud_top+4,4,36,ORANGE,0.)
 	txt("LIVE",hud_x+17,hud_top+22,16,ORANGE,0,2)
@@ -1462,15 +1505,15 @@ func introductions(b, y):
 		stripe(x+5,y-98,247,2,color)
 		txt("BLUE CORNER" if !i else "ORANGE CORNER",x+22,y-78,16,color,0,2)
 		txt("%d KG   /   %d CM" % [stats[4],stats[5]],x+333,y-78,16,WHITE,2,1)
-		title(fighter_name(i),x+20,y-43,42,WHITE,0,293,.88,true)
+		corner_name(i, x + 20, y - 43, 42, WHITE, 0, 293)
 		factory_label(b.bots[i].parts,x+22,y-5)
 	elif t < 5.94:
 		var rise = smoothstep(show.WIDE,show.WIDE+.26,t)*(1.-smoothstep(5.58,5.94,t))
 		var top = y+84.-rise*88.
 		fight_panel(mid-266,top-28,532,56,Color("122942ee"),Color("030913f4"))
-		title(fighter_name(0),mid-42,top,27,fighter_color(0),2,204)
+		corner_name(0, mid - 42, top, 27, fighter_color(0), 2, 204)
 		title("VS",mid,top,18,WHITE,1)
-		title(fighter_name(1),mid+42,top,27,fighter_color(1),0,204)
+		corner_name(1, mid + 42, top, 27, fighter_color(1), 0, 204)
 	region("skip",right-210,y-35,132,70)
 	fight_panel(right-201,y-22,119,44,Color("102336cf"),Color("050d19c9"))
 	title("SKIP",right-158,y,17,WHITE,1)
@@ -1478,6 +1521,33 @@ func introductions(b, y):
 	region("back",right-70,y-35,70,70)
 	fight_panel(right-50,y-25,50,50,Color("102336dc"),Color("050d19dc"),9.)
 	icon("pause",right-25,y,22,WHITE)
+
+
+# When both players use the same finish, keep their corners identifiable
+# through camera cuts and AR orbits without recoloring either player's kit.
+func duel_markers(b):
+	var entries = game.room.entries
+	if entries[0][8] != entries[1][8] or (entries[0][8] == 0 and entries[0][7] != entries[1][7]):
+		return
+	var camera = game.cam
+	var up = camera.global_basis.y
+	for i in 2:
+		var bot = b.bots[i]
+		var head = bot.head.global_position
+		if camera.is_position_behind(head):
+			continue
+		var roof = b.crown(bot, b.helmets[i], up)
+		var point = camera.unproject_position(head + up * (roof - head.dot(up)))
+		var x = point.x
+		var y = point.y - 17.
+		var clear = minf(y - hud_top - 99., h - hud_bottom - 88. - y)
+		clear = minf(clear, minf(x, w - x) - hud_x)
+		if clear <= 0.:
+			continue
+		var alpha = smoothstep(0., 22., clear)
+		var shape = [x - 11, y - 4, x, y + 2, x + 11, y - 4]
+		path(shape, Color("04101b", .86 * alpha), 9.)
+		path(shape, Color(fighter_color(i), alpha), 5.)
 
 
 func live():
@@ -1496,6 +1566,8 @@ func live():
 	if b.entrance:
 		introductions(b,y)
 		return
+	if game.room:
+		duel_markers(b)
 	if b.sim.team:
 		for i in 4:
 			team_strip(i, top)
@@ -1585,6 +1657,10 @@ func damage_timeline(y):
 		txt("FRIENDLY",x+609,y-21,16,DIM,1,2)
 		title("1V1",x+609,y+8,24,WHITE,1)
 		return
+	if game.pending_reward:
+		txt("+%d UNSAVED" % game.payout, x + 609, y - 42, 16, ORANGE, 1, 2)
+		button("retry_save", "RETRY SAVE", x + 523, y - 26, 176, 54)
+		return
 	txt("EARNINGS", x + 609, y - 40, 16, DIM, 1, 2)
 	icon("credit", x + 563, y + 1, 30, GOLD)
 	txt("+" + str(game.payout), x + 630, y + 1, 27, GOLD, 1, 2, true)
@@ -1631,7 +1707,7 @@ func results():
 		if sim.team:
 			txt(fighter_name(i)+"  +  "+fighter_name(i+2),mid-351+702*i,top+225,23,fighter_color(i),i*2,2,true)
 		else:
-			title(fighter_name(i), mid - 351 + 702 * i, top + 225, 24, fighter_color(i), i * 2, 216, .88, true)
+			corner_name(i, mid - 351 + 702 * i, top + 225, 24, fighter_color(i), i * 2, 216)
 	for j in 3:
 		var y = top + 272 + j * 39
 		var a = sim.fighters[0]
@@ -1709,15 +1785,20 @@ func _draw():
 		"fight":
 			live()
 		"result":
-			results()
+			# The next lineup can already have replaced the completed bout's roster.
+			if !game.choosing:
+				results()
 	if notes:
 		history()
 	elif game.choosing:
 		view_picker()
 	elif game.bubble > 0:
 		var y = my + 95 + 12 * smoothstep(0., .18, game.bubble)
-		surface(mid - 172, y, 344, 52, Color("1a3b4e"), DARK)
-		stripe(mid - 165, y + 48, 330 * clampf(game.bubble / 2.15, 0., 1.), 3, SKY)
-		txt(game.notice, mid, y + 26, 18, WHITE, 1)
+		var length = heavy.get_string_size(game.notice, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+		var width = clampf(length + 44, 344., w - 2. * mx)
+		var left = mid - width * .5
+		surface(left, y, width, 52, Color("1a3b4e"), DARK)
+		stripe(left + 7, y + 48, (width - 14) * clampf(game.bubble / 2.15, 0., 1.), 3, SKY)
+		txt(game.notice, mid, y + 26, 18, WHITE, 1, 1, false, minf(1., (width - 30.) / maxf(length, 1.)))
 	if game.fade > 0:
 		rect(0, 0, w, h, Color(.018, .034, .057, game.fade))

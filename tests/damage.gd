@@ -138,13 +138,45 @@ func check_impacts(e):
 	fx.eco = economy
 
 
+func check_panels():
+	var wear = preload("res://damage.gd").new()
+	var fixture = Node3D.new()
+	root.add_child(fixture)
+	var shell = MeshInstance3D.new()
+	shell.mesh = BoxMesh.new()
+	shell.mesh.size = Vector3(.3, .3, .04)
+	fixture.add_child(shell)
+	var vane = MeshInstance3D.new()
+	vane.mesh = shell.mesh
+	shell.add_child(vane)
+	vane.set_meta("armor_panel", true)
+	vane.position.z = .12
+	var target = Vector3.BACK * .17
+	var strike = wear.trace(fixture, target, Vector3.BACK)
+	assert(strike.node == vane)
+	assert(is_equal_approx(vane.to_global(strike.point).z, .14))
+	# Aim past the vane. A shorter fallback toward its center should
+	# not steal a direct hit on the back shell.
+	vane.position.x = .18
+	assert(wear.trace(fixture, target, Vector3.BACK).node == shell)
+	vane.position.x = 0.
+	vane.visible = false
+	assert(wear.trace(fixture, target, Vector3.BACK).node == shell)
+	vane.visible = true
+	shell.visible = false
+	assert(wear.trace(fixture, target, Vector3.BACK).is_empty())
+	fixture.free()
+	print("PASS moving panel contact, direct ray priority and hidden shells")
+
+
 func run():
+	check_panels()
 	check_floor()
 	game.set_process(false)
 	game.audio.enabled = false
-	for maker in 4:
+	for maker in preload("res://spec.gd").FACTORIES:
 		game.parts = [maker, maker, maker, maker, maker, maker]
-		game.skins.equipped = [0, 3, 8, 12][maker]
+		game.skins.equipped = [0, 3, 8, 12, 0, 15, 20][maker]
 		game.start("quick")
 		game.action("skip")
 		b = game.bout
@@ -177,6 +209,14 @@ func run():
 		assert(scrape.previous == second and scrape.tear == null and second.tear.visible)
 		assert(scrape.material.get_shader_parameter("shear").w > .65)
 		assert(scrape.material.get_shader_parameter("deep_dent") == first.material.get_shader_parameter("dent"))
+		# Older cuts cool independently through both directions of replay.
+		var warmth = scrape.material.get_shader_parameter("older_heat")
+		assert(is_equal_approx(warmth.x, second.force * (1. - .02 / 1.08)))
+		assert(is_equal_approx(warmth.y, first.force * (1. - .24 / 1.08)))
+		b.wear.seek(2.)
+		assert(scrape.material.get_shader_parameter("older_heat") == Vector2.ZERO)
+		b.wear.seek(.34)
+		assert(scrape.material.get_shader_parameter("older_heat") == warmth)
 		assert(scrape.force < second.force)
 		assert(scrape.material.get_shader_parameter("axis_grade").w < .6)
 		var broken = hit(13, -1., .51)
@@ -239,5 +279,5 @@ func run():
 		assert(b.impacts.hot == 0 and b.impacts.cool == 0)
 		assert(b.wear.cursor == 9)
 		await process_frame
-	print("PASS grounded arm contacts, damage tracking, all six slots on four kits, replay rewind, bounded sparks, moving jets, Eco, oil and debris")
+	print("PASS grounded arm contacts, damage tracking, all six slots on six kits, replay rewind, bounded sparks, moving jets, Eco, oil and debris")
 	quit()

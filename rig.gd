@@ -1551,7 +1551,15 @@ static func solve(kit, p, time):
 						tucked += Vector3(-s * .068, .294, .207)
 					"Cyclone Kick":
 						tucked += Vector3(s * .201, .09, -.168)
-				foot = foot.lerp(tucked, chamber).lerp(target, kick)
+				if action == "Quake Stomp":
+					# Bring the heel forward before lifting. A straight line
+					# from a trailing boot can pass too close to the hip,
+					# making the knee whip over the top of the shin.
+					var arc_lift = sin(PI * chamber)
+					foot = foot.lerp(tucked, chamber) + Vector3(.085 * s, -.216, .23) * arc_lift
+				else:
+					foot = foot.lerp(tucked, chamber)
+				foot = foot.lerp(target, kick)
 				foot += Vector3(s * arc + p.cast, .23 + high * .125, -.185 * high) * arc_out
 				foot.x -= (s * arc * .53 + p.cast) * p.through
 				# A round kick folds forward of the hip on the way back.
@@ -1650,37 +1658,55 @@ static func solve(kit, p, time):
 	return frame
 
 
-# On a checked kick, the solved ankle may be well off the motor's
-# requested path. Gather from the last real contact instead of jumping to
-# the unopposed animation when a guard clears the boot.
-static func gather(a, pose, dt: float):
-	var time = reset_time(a) - a.clock
-	if time < .012:
+# Integrated velocity trapezoid. Accelerate through the first fifth,
+# carry a constant rate and brake into the landing.
+static func return_weight(u: float) -> float:
+	if u < .2:
+		return 1. - 3.125 * u * u
+	if u > .8:
+		return 3.125 * (1. - u) * (1. - u)
+	return 1.125 - 1.25 * u
+
+
+# Fold the actual, possibly checked leg back under the fighter. Interpolate
+# the individual link directions, not an ankle through the hip. The latter
+# can flip the knee through a singularity or run out of time to land.
+static func gather(a, pose, dt: float, plant: Vector3):
+	var end = swing_end(a)
+	var remaining = reset_time(a) - a.clock
+	if remaining <= 0.:
 		return
 	var j = int(a.side > 0)
 	var k = 4 + 8 * j
 	var hip: Vector3 = pose[k]
-	var goal: Vector3 = pose[k + 2]
-	var old: Vector3 = a.pose[k + 2]
-	var length = .595 * Spec.leg_scale[a.kit[5]]
-	var rate = 10.4 * length / .595
-	var step = (goal - old).limit_length(rate * dt)
-	var foot = goal.lerp(old + step, smoothstep(.012, .094, time))
-	var ray = foot - hip
-	foot = hip + ray.limit_length(length * 1.994)
+	var span = .595 * Spec.leg_scale[a.kit[5]]
+	var foot = hip + (plant - hip).limit_length(span * 1.994)
+	var pole = Vector3(a.side * .273, 0., 1.)
+	var knee = joint(hip, foot, pole, span)
+	var duration = reset_time(a) - end
+	var u = (a.clock - end) / duration
+	# Remaining fraction to cover this tick. Rebase after every constraint
+	# so a boot brushing the guard doesn't snap back to its unopposed path.
+	var weight = return_weight(u)
+	var prior = return_weight(maxf(0., u - dt / duration))
+	var next = 1. - weight / maxf(.00001, prior)
+	var shin = foot - knee
+	var upper = a.pose[k+1] - a.pose[k]
+	var lower = a.pose[k+2] - a.pose[k+1]
+	# Bring the shin under the thigh first so even a short return clears
+	# the surface, then let the knee accept load on the final approach.
+	var fold = next * (1. + .49 * (1. - next) * (1. - u))
+	knee = hip + upper.slerp(knee - hip, next)
+	foot = knee + lower.slerp(shin, fold)
+	if foot.y < .125:
+		foot.y = .125
+		foot = hip + (foot - hip).limit_length(span * 1.994)
+		knee = joint(hip, foot, knee - (hip + foot) * .5, span)
+	pose[k+1] = knee
+	pose[k+2] = foot
 	var axis = (foot - hip).normalized()
-	var prev = (old - a.pose[k]).normalized()
-	var carry = Quaternion(prev, axis) * (a.pose[k + 1] - a.pose[k])
-	var pole = carry.slide(axis).normalized()
-	var aim = (pose[k + 1] - hip).slide(axis).normalized()
-	var turn = pole.signed_angle_to(aim, axis)
-	var cap = lerpf(PI, 13. * dt, smoothstep(.01, .09, time))
-	pole = pole.rotated(axis, clampf(turn, -cap, cap))
-	pose[k + 1] = joint(hip, foot, pole, length)
-	pose[k + 2] = foot
-	if a.motor.has("pos") and time > .09:
-		a.motor.pos += foot - goal
-		a.motor.velocity = a.motor.velocity.limit_length(rate)
+	a.body.axes[j+2] = axis
+	a.body.bends[j+2] = (knee - hip).slide(axis).normalized()
 
 
 # A stagger or combination blends poses in body space, but support

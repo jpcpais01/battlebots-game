@@ -193,13 +193,23 @@ func shore():
 		var p = Vector3(
 			rng.randf_range(-2., 2.), rng.randf_range(-.6, .6), rng.randf_range(-1., 1.)
 		)
-		# Encode wing span in alpha to keep each flock in a single draw.
+		# Span and phase share one UV stream. The folded outer wing can
+		# lag behind the shoulder without tearing the tapered body.
+		var profile = [
+			Vector3(0, .0, -.145), Vector3(.026, .019, -.046),
+			Vector3(.121, .067, -.037), Vector3(.232, .094, .001),
+			Vector3(.31, .092, .081), Vector3(.202, .074, .059),
+			Vector3(.116, .053, .047), Vector3(.022, .012, .061),
+			Vector3(.051, .012, .129), Vector3.ZERO, Vector3(0, .014, .11)
+		]
 		for side in [-1, 1]:
-			for vertex in [Vector3.ZERO,Vector3(.134,.075,0),Vector3(.31,.089,.056),
-					Vector3(.134,.075,0),Vector3(.31,.089,.056),Vector3(.162,.046,.084)]:
-				f.st.set_color(Color(.18,.29,.35,.55+vertex.x))
+			for id in [0,1,9, 9,1,7, 7,8,10, 7,10,9, 1,2,6, 6,7,1, 2,3,5, 5,6,2, 3,4,5]:
+				var vertex = profile[id]
+				vertex.x *= side
+				f.st.set_uv(Vector2(vertex.x, i * 2.4))
+				f.st.set_color(Color("1d2732") if id in [3,4,5] else Color("364453"))
 				f.st.set_normal(Y)
-				f.st.add_vertex(p+Vector3(vertex.x*side,vertex.y,vertex.z))
+				f.st.add_vertex(p + vertex)
 				f.vertices += 1
 	var wings = matte.duplicate()
 	wings.set_shader_parameter("flock", true)
@@ -210,6 +220,7 @@ func drift(t):
 	# Keep the boat and its projected reflection on the same clock as
 	# the waves, including a return from another screen.
 	coast.set_shader_parameter("sea_time", t)
+	grove.material_override.set_shader_parameter("wind_time", t)
 	boat.material_override.set_shader_parameter("sea_time", t)
 	var x = -5. + 2. * sin(t * .084)
 	var phase = 1.65 * (11. + .18 * x - 3.1 + .36 * sin(x * 1.1)) + t * 1.84 - 2.45
@@ -218,4 +229,4 @@ func drift(t):
 	boat.rotation.z = -.039 * sin(phase) + .012 * sin(t * 2.7)
 	coast.set_shader_parameter("vessel_pose", Vector2(boat.position.y, boat.rotation.z))
 	gulls.position = Vector3(sin(t * .12) * 7., 2.46 + .34 * sin(t * .71), -13.)
-	gulls.rotation.z = .14 * sin(t * .8)
+	gulls.material_override.set_shader_parameter("flight_time", t)

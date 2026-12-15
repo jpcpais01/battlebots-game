@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, fog_disabled;
 
 global uniform bool economy;
+uniform float wind_time;
 uniform sampler2D fibres : filter_linear_mipmap,repeat_enable;
 varying vec3 world;
 varying vec3 facing;
@@ -9,9 +10,9 @@ varying vec3 facing;
 void vertex() {
 	// Trunk and crown move together. Blades ripple toward their tips.
 	float high = smoothstep(.44,2.4,VERTEX.y);
-	float gust = sin(VERTEX.x*.98 + VERTEX.z*.4 + TIME*1.52);
+	float gust = sin(VERTEX.x*.98 + VERTEX.z*.4 + wind_time*1.52);
 	float blade = smoothstep(.34,.48,COLOR.a);
-	float flex = sin(2.38*TIME+VERTEX.z*3.1+VERTEX.x*1.6);
+	float flex = sin(2.38*wind_time+VERTEX.z*3.1+VERTEX.x*1.6);
 	VERTEX.xz += vec2(.065,.037)*gust*high + vec2(.021,.008)*flex*smoothstep(.04,.77,VERTEX.y);
 	VERTEX.y += (.035*high*blade+.009)*flex*smoothstep(.08,.38,VERTEX.y);
 	world = (MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
@@ -38,7 +39,10 @@ void fragment() {
 		float ring = fract(t*32.+.39*bark.g+.08*sin(UV.x*12.56+t*11.));
 		float scar = smoothstep(.66,.93,ring)-smoothstep(.0,.125,ring);
 		float value = .78+.48*(bark.r-.5)+.57*(bark.g-.5)+.225*scar;
-		col *= vec3(.51,.56,.64)+lit*(.64+.48*light);
+		col *= vec3(.57,.60,.68)+lit*(.67+.55*light);
+		// Backlight rakes across the raised edges of old leaf scars.
+		float glint = smoothstep(.34,.95,1.-dot(v,n))*(.32+.68*light);
+		col += vec3(.42,.27,.15)*glint*(.85+.9*scar);
 		col *= value*(.48+.52*smoothstep(.0,.68,world.y))*(1.-.49*smoothstep(1.9,2.68,world.y));
 	}else if(kind<.32){
 		col *= (.48+.28*fleck+.33*n.y+.35*lit);
@@ -67,7 +71,11 @@ void fragment() {
 		col = mix(col,edge,.49*smoothstep(.63,1.,t)+.19*u);
 		float streak = cos(23.*u+3.*t);
 		col *= (.93+.085*fleck+.045*streak)*(.68+.29*lit+.2*t+.09*n.y);
-		col += (.072+.04*light)*smoothstep(.62,1.,t);
+		// Warm light passing through thin, fluted petal edges.
+		float vein = smoothstep(.54,1.,streak)*(.74+.26*fleck);
+		float falloff = smoothstep(.31,.98,t);
+		col += vec3(.138,.061,.025)*vein*falloff;
+		col += vec3(.26,.119,.06)*light*falloff*(.79+.21*u);
 	}
 	ALBEDO=col;
 }

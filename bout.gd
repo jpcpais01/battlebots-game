@@ -837,8 +837,16 @@ func sample(a, dt = 0.):
 	var pose = Rig.solve(a.kit, p, clock)
 	if a.down > 0. and a.fall.working:
 		a.fall.join_rise(a, pose, dt)
-	if a.down == 0. and a.state in KICKS and a.connected and dt > 0. and a.clock > Rig.swing_end(a):
-		Rig.gather(a, pose, dt)
+	if a.down == 0. and a.state in KICKS and a.connected and a.clock > Rig.swing_end(a):
+		if dt > 0.:
+			Rig.gather(a, pose, dt, p[int(a.side > 0)])
+		elif a.stop_time > 0.:
+			# A same-tick suspension correction can move the hip again.
+			# Transport the folded leg instead of replaying the old motor.
+			var k = 12 if a.side > 0 else 4
+			var shift = pose[k] - a.pose[k]
+			pose[k+1] = a.pose[k+1] + shift
+			pose[k+2] = a.pose[k+2] + shift
 	if !a.blend_from.is_empty():
 		var age = a.clock - a.blend_start
 		if age >= a.blend_time:
@@ -1393,7 +1401,7 @@ func stop_strike(a, b, hit, dt, clash = false, block = false):
 	var span = minf(.09, a.exit * .40) * give
 	# Reserve time to gather the leg or fold the arm after a late contact.
 	var reset = a.clock + span + (.29 if a.state in KICKS else .191)
-	if !finishing or finishing.final_blow():
+	if !finishing or finishing.final_blow() or a.state in KICKS:
 		a.duration = maxf(a.duration, reset / Rig.CHAIN_AT)
 	a.stop_time = a.clock
 	a.follow = {"source": k, "normal": hit[2], "span": span,
@@ -1455,7 +1463,10 @@ func separate_links(a, b, dt):
 	var changed = false
 	var best_depth = INF
 	var best_pose = []
-	for pass_index in 7:
+	# A boot inside a layered guard may need to clear several links.
+	# Most contacts exit as soon as the surface is free.
+	const MAX_PASSES = 10
+	for pass_index in MAX_PASSES:
 		var depth = .003
 		var axis = Vector3.ZERO
 		var joint = -1
@@ -1505,7 +1516,7 @@ func separate_links(a, b, dt):
 		if depth < best_depth:
 			best_depth = depth
 			best_pose = [p[link + 1], p[link + 2], p[link + 3]]
-		if pass_index == 6:
+		if pass_index == MAX_PASSES - 1:
 			p[link + 1] = best_pose[0]
 			p[link + 2] = best_pose[1]
 			p[link + 3] = best_pose[2]

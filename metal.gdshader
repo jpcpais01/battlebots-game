@@ -11,6 +11,7 @@ uniform sampler2D markings : filter_linear_mipmap,repeat_disable;
 uniform sampler2D studio : filter_linear_mipmap,repeat_disable;
 uniform vec4 flash; // world position and intensity
 uniform vec3 flash_color;
+uniform vec2 older_heat = vec2(0.);
 #include "res://wear.gdshaderinc"
 varying vec3 wp;
 varying vec3 lp;
@@ -223,19 +224,23 @@ void fragment(){
 	float powder=step(.18,code)-step(.22,code);
 	float pearl=step(.22,code)-step(.26,code)+ceramic;
 	float matte=step(.26,code)-step(.30,code)+slate;
-	float anodized=step(.30,code)-step(.35,code)+indigo;
+	float anodized=step(.30,code)-step(.334,code)+indigo;
+	float satin=step(.167,code)-step(.18,code);
+	float enamel=step(.334,code)-step(.35,code);
 
 	// UV2 holds wide and short-range visibility baked into the assembly.
 	float cavity=clamp(1.-UV2.x*.55-UV2.y*.31,.18,1.);
 	float grain=finish.r+.56*finish.g;
 	float rough=3.62-1.11*paint-1.97*bare-.41*glass+1.26*cast
-			+.27*powder+1.06*matte-1.04*pearl-.62*anodized;
+			+.27*powder+1.06*matte-.95*pearl-.59*anodized+.56*satin-.87*enamel;
 	rough=clamp(rough-.91*gloss+grain*1.28-finish.a*.94+.73*recess-1.09*lip,.65,5.);
 	// Widen the reflection cone where a single pixel covers a large arc
 	// of a bevel or dent. Retain sharp softboxes on broad polished faces.
 	vec3 dx=dFdx(n), dy=dFdy(n);
 	float spread=min(1.,5.*(dot(dx,dx)+dot(dy,dy)));
-	rough=min(5.,rough+spread*1.35);
+	// Curvature drives both the width of the bank reflected off the
+	// bevel and the prefilter for thin chrome details at fight distance.
+	rough=min(5.,rough+spread*1.75);
 	vec3 spec=environment(r,rough);
 	float ar=room_key.w;
 	// Follow the same light ray from each visible fragment to the measured
@@ -266,7 +271,8 @@ void fragment(){
 		vec3 kick=vec3(0.);
 		vec3 direct=vec3(1.,.853,.69);
 		vec3 local_light=vec3(1.);
-		float bulb=max(0.,dot(r,mix(vec3(-.407,.778,.479),room_key.xyz,ar)));
+		vec3 bank=mix(vec3(-.407,.778,.479),room_key.xyz,ar);
+		float bulb=max(0.,dot(r,bank));
 		float lobe=bulb*bulb;
 		lobe*=lobe;
 		lobe*=lobe;
@@ -281,7 +287,9 @@ void fragment(){
 			// Reserve the bright reflected stripe for glancing views.
 			vec3 banks=vec3(.36,.60,.87)*edge*edge*edge*edge*edge
 					+vec3(.84,.402,.195)*amber*amber*amber*amber*amber*amber;
-			illumination+=banks*.53+vec3(.225,.244,.283)*facing;
+			// Reflected floor fill falls away below the horizon. Keep
+			// recesses readable without flattening downward-facing panels.
+			illumination+=banks*.53+vec3(.173,.193,.237)*facing*(.32+.94*sky);
 			rim=banks*(.025+1.18*grazing)+fresnel*vec3(.056,.114,.21);
 			rim+=vec3(.28,.47,.68)*smoothstep(.80,.995,r.x)*(.046+grazing);
 			kick=vec3(.35,.52,.71)*fresnel*edge*edge;
@@ -313,24 +321,42 @@ void fragment(){
 		albedo*=1.+grain*(.21+.21*cast-.11*pearl)+finish.b*(composite*.86+slate*.39);
 		// Direct paint and conductive metal have different reflection tints.
 		vec3 substrate=albedo*albedo;
-		c=substrate*illumination*(1.-bare*.72-.214*pearl);
+		c=substrate*illumination*(1.-bare*.72-.214*pearl-.18*satin-.11*enamel);
 		vec3 f0=mix(vec3(.032+paint*.055+pearl*.041),substrate*.87+.022,bare);
 		f0=mix(f0,vec3(.072,.124,.198),glass);
-		f0+=anodized*vec3(.124,.041,.27)*(1.-facing);
-		vec3 tint=mix(vec3(1.),albedo,paint*.45+cast*.51);
+		f0+=satin*vec3(.084,.046,.023)+enamel*vec3(.017,.051,.07);
+		// On anodized rails the colored oxide filters the reflection
+		// twice. Keep the violet color shift on the exposed titanium.
+		f0+=anodized*mix(albedo*albedo*.21,vec3(.124,.041,.27),indigo)*(1.-facing);
+		vec3 tint=mix(vec3(1.),albedo,paint*.56+cast*.51+.33*(anodized-indigo));
 		c+=spec*mix(f0*tint,vec3(.79),fresnel)*(1.-matte*.48)*(.32+.68*visibility);
-		// Narrow, long strip reflections separate dark mechanisms from the far wall.
-		float strip=smoothstep(.53,.87,r.y)*(1.-smoothstep(.88,.97,r.y));
-		c+=vec3(.59,.82,1.)*strip*visibility*tint*(.067+.21*bare+.094*slate)*(1.-ar*.8);
+		// Window reflections retain the metal's tint. Painted faces
+		// reflect a neutral clear layer over their colored base.
+		float strip=smoothstep(.57,.84,r.y)*(1.-smoothstep(.85,.96,r.y));
+		vec3 finish_tint=mix(vec3(1.),albedo,(bare-glass)*.78+.36*satin);
+		c+=vec3(.59,.82,1.)*strip*visibility*finish_tint*(.034+.21*bare+.052*slate)*(1.-ar);
 		c+=rim;
-		c+=vec3(.035,.094,.16)*pearl*fresnel+vec3(.065,.021,.19)*anodized*(1.-facing);
-		// Curved clearcoat gets a broad softbox and a tighter hotspot
-		// from the warm bank. Suppress the brightest glints on rough metal.
+		c+=vec3(.035,.094,.16)*pearl*fresnel+mix(albedo*albedo*.32,vec3(.065,.021,.19),indigo)*anodized*(1.-facing);
+		// Anisotropic return on brushed alloy. Project the brush direction
+		// into the surface, then widen the bank along that axis. Where
+		// the axis meets the normal the lobe naturally becomes circular.
+		vec3 brush=MODEL_MATRIX[1].xyz;
+		float grain_axis=dot(r-bank,brush-n*dot(n,brush));
+		float rolled=(bare-glass-cast)+satin;
+		float width=min(1.,bulb+.37*grain_axis*grain_axis*rolled);
+		width*=width;
+		width*=width;
+		width*=width;
+		float coat=clamp(1.11-.213*rough,.12,.97);
 		float hot=lobe*lobe;
 		float gleam=mix(hot*hot*hot*hot,hot*.22,spread);
-		c+=(.13*hot+.92*gleam)*direct*visibility*(1.-.78*matte);
-		c*=cavity*(.61+.39*visibility)*(1.-.925*recess);
-		c+=lip*(spec*.19+vec3(.12,.16,.22));
+		vec3 reflection=finish_tint*width*(.046+.28*rolled)*(1.-.6*spread);
+		reflection+=mix(finish_tint,vec3(1.),paint)*gleam*coat*(1.55-.9*rolled);
+		c+=reflection*direct*visibility;
+		// Turn milled panel edges into polished metal on the lit edge
+		// only. A seam under the guard should stay in shadow.
+		c*=cavity*(.49+.51*visibility)*(1.-.95*recess);
+		c+=lip*(spec*.19+vec3(.12,.16,.22)*key)*visibility;
 		// Narrow, cool kick along the silhouette, including dark underframes.
 		c+=kick;
 		c+=max(0.,finish.a)*(.19+key)*vec3(.29,.34,.41);
@@ -377,8 +403,8 @@ void fragment(){
 	}
 	if(dent.w>0.){
 		float brittle=max(ceramic,glass);
-		if(deep_dent.w>0.) c=scuff(c,lp,deep_dent,deep_axis,deep_shear,spec,key,0.,brittle);
-		if(prior_dent.w>0.) c=scuff(c,lp,prior_dent,prior_axis,prior_shear,spec,key,0.,brittle);
+		if(deep_dent.w>0.) c=scuff(c,lp,deep_dent,deep_axis,deep_shear,spec,key,older_heat.y,brittle);
+		if(prior_dent.w>0.) c=scuff(c,lp,prior_dent,prior_axis,prior_shear,spec,key,older_heat.x,brittle);
 		c=scuff(c,lp,dent,axis_grade,shear,spec,key,residual_heat,brittle);
 	}
 	if(summit_light){

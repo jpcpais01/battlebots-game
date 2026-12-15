@@ -49,6 +49,9 @@ var match_type = ""
 var boost = 0
 var foe = 1
 var roster = []
+var result_roster = []
+var pending_reward := false
+var walkout_pending := false
 var lineup = []
 var bout
 var paused = false
@@ -220,6 +223,7 @@ func save():
 	error = dir.rename(pending, SAVE)
 	if error == OK:
 		valid_save = true
+		pending_reward = false
 	return error
 
 
@@ -313,6 +317,9 @@ func leave_room():
 
 func room_menu(view = "duel"):
 	leave_room()
+	# A fresh invite must not be interpreted as a rematch on the results screen.
+	if page == "result":
+		go("home")
 	choosing = view
 	fade = .22
 
@@ -351,8 +358,31 @@ func network(dt):
 			room.reset_round()
 		if room_round < room.round_id:
 			room_round = room.round_id
-			go("home")
+			go("home", true)
 			choosing = "lobby"
+
+
+func match_audio():
+	# Pause and tracking loss are independent holds. Releasing one should
+	# never start a mic, count or commentary while another is still active.
+	var remote_hold = room != null and (!room.peer_ready or room.peer_held or room.blocked > .44)
+	var hold = paused or (ar != null and !ar_tracking) or remote_hold
+	if hold:
+		if !audio.paused:
+			voice.stop()
+			audio.coach_listening = false
+			audio.pause_match(true)
+		return
+	if !audio.paused and !walkout_pending:
+		return
+	audio.pause_match(false)
+	if walkout_pending:
+		walkout_pending = false
+		if !bout.entrance:
+			audio.play("walkout", -9.)
+		audio.reaction(.68)
+	if voice.enabled and bout.sim.result < 0:
+		voice.begin(-1)
 
 
 func play_duel(dt):
@@ -360,18 +390,22 @@ func play_duel(dt):
 		room.ready = true
 		room.pulse = 0.
 	if !room.peer_ready or room.peer_held or room.held:
+		match_audio()
 		return
 	if room.limit <= room.tick and room.local_result < 0:
 		room.blocked += dt
 	else:
 		room.blocked = 0.
+	match_audio()
 	# Drift correction is deliberately small. The fixed step never changes.
 	var drift = clampf((room.peer_tick - room.tick) * .006, -.04, .055)
 	bout.update(dt * (1. + drift))
 
 
-func go(next):
-	if room and next == "home" and page != "result":
+func go(next, keep_room = false):
+	if page == "result" and pending_reward:
+		save()
+	if room and next == "home" and !keep_room:
 		leave_room()
 	selecting_finisher = false
 	profile = false
@@ -392,6 +426,7 @@ func go(next):
 	if next == "shop" and page != "shop":
 		shop_from = page
 	voice.stop()
+	voice.hint = ""
 	audio.coach_listening = false
 	if (page == "shop" and next != "shop") or factory:
 		factory = false
@@ -400,6 +435,8 @@ func go(next):
 	page = next
 	fade = .54
 	bubble = 0.
+	if pending_reward and page != "result":
+		tell("Unsaved rewards · Free up space")
 	paused = false
 	var holiday = page == "home" and beach
 	garage.visible = !holiday and page in ["home", "garage", "shop", "settings", "graphics", "voice"]
@@ -481,6 +518,7 @@ func draw_teams():
 
 
 func start(kind, in_room = false):
+	walkout_pending = false
 	view_origin = "world" if kind == "cup" else "home"
 	match_type = kind
 	if bout:
@@ -546,12 +584,8 @@ func start(kind, in_room = false):
 
 
 func walkout():
-	audio.pause_match(false)
-	if !bout.entrance:
-		audio.play("walkout", -9.)
-	audio.reaction(.68)
-	if voice.enabled:
-		voice.begin(-1)
+	walkout_pending = true
+	match_audio()
 
 
 func close_ar():
@@ -569,14 +603,11 @@ func close_ar():
 func switch_to_arena():
 	var opening = !ar.started
 	close_ar()
-	paused = false
 	fade = .45
 	if opening:
 		walkout()
 	else:
-		audio.pause_match(false)
-		if voice.enabled:
-			voice.begin(-1)
+		match_audio()
 
 
 func track_room(dt):
@@ -586,20 +617,19 @@ func track_room(dt):
 	ar_tracking = locked
 	bout.visible = locked or ar.ready_to_place()
 	lighting.visible = bout.visible
-	if !locked and tracking:
-		voice.stop()
-		audio.pause_match(true)
-	elif locked and !ar.started:
+	if locked and !ar.started:
 		ar.started = true
 		walkout()
-	elif locked and !tracking and !paused:
-		audio.pause_match(false)
-		if voice.enabled:
-			voice.begin(-1)
+	elif locked != tracking:
+		match_audio()
 	return locked
 
 
 func finish():
+	if page != "fight":
+		return
+	if match_type == "team":
+		result_roster = roster.duplicate()
 	var won = bout.sim.result == corner
 	if room:
 		# Friendly matches never mutate progression or award currency.
@@ -620,7 +650,7 @@ func finish():
 	if match_type == "cup":
 		runs[cup] = round_no if won and round_no < 3 else 0
 	coins += payout
-	save()
+	pending_reward = save() != OK
 	go("result")
 	audio.play(("cup" if match_type == "cup" and round_no == 3 else "win") if won else "loss", -8.)
 
@@ -652,7 +682,13 @@ func back():
 		ar.matching = false
 		return
 	if ar and !ar.started:
-		go(view_origin)
+		# There is no simulation to rewind before AR placement. Keep an
+		# existing pairing so Back lets either player change their view.
+		if room and !room.ready:
+			go("home", true)
+			choosing = "lobby"
+		else:
+			go(view_origin)
 		return
 	if ar and ar.state != AR.State.LOCKED:
 		switch_to_arena()
@@ -660,13 +696,9 @@ func back():
 	match page:
 		"fight":
 			paused = !paused
-			audio.pause_match(paused)
+			match_audio()
 			if bout.entrance:
-				bout.entrance.score.stream_paused = paused
-			if paused:
-				voice.stop()
-			elif voice.enabled:
-				voice.begin(-1)
+				bout.entrance.score.stream_paused = paused or !audio.enabled
 		"voice", "graphics":
 			go("settings")
 		"shop":
@@ -729,11 +761,49 @@ func open_case():
 		gallery.spool.play()
 
 
+func install_part(maker, buy):
+	if maker not in Spec.FACTORIES and !(slot == 4 and maker == Spec.FLARE):
+		return
+	var cost = 0 if has_part(slot, maker) else Spec.price(slot, maker)
+	if cost and !buy:
+		preview = maker
+		audio.play("select", -15.)
+		go("shop")
+		rebuild()
+		return
+	if cost > coins:
+		audio.play("error", -12.)
+		tell("Fight to earn more credits")
+		return
+	var previous = parts[slot]
+	var inventory = owned[slot]
+	if cost:
+		coins -= cost
+		owned[slot] |= 1 << maker
+	parts[slot] = maker
+	if save() != OK:
+		coins += cost
+		owned[slot] = inventory
+		parts[slot] = previous
+		audio.play("error", -12.)
+		tell("Unable to save. Try again.")
+		return
+	if cost:
+		audio.play("buy", -12.)
+	if page != "shop":
+		rebuild()
+	audio.play("fit", -10., 1.1 - .04 * slot)
+	tell("Part equipped")
+
+
 func action(id):
 	hud.queue_redraw()
 	audio.interface(id.get_slice("/", 0))
 	var idx = int(id.get_slice("/", 1)) if "/" in id else 0
 	match id.get_slice("/", 0):
+		"retry_save":
+			if page == "result" and pending_reward:
+				tell("Rewards saved" if save() == OK else "Free up space and retry")
 		"finishers":
 			selecting_finisher = page == "garage"
 		"finisher":
@@ -886,9 +956,17 @@ func action(id):
 				ar.place = true
 		"retry":
 			if ar and !ar.started:
+				var retry = AR.new()
+				retry.size_index = ar.size_index
+				retry.local_index = ar.local_index
+				retry.distance_index = ar.distance_index
+				retry.height_index = ar.height_index
 				ar.close()
 				ar.queue_free()
-				ar = AR.new()
+				ar = retry
+				ar_tracking = false
+				bout.visible = false
+				lighting.visible = false
 				add_child(ar)
 				ar.open(ar_light)
 		"venue", "pin":
@@ -903,10 +981,14 @@ func action(id):
 			rebuild()
 			audio.preview(idx)
 		"fitset":
-			if factory and set_owned(preview) == 6:
+			if factory and preview in Spec.FACTORIES and set_owned(preview) == 6:
+				var previous = parts.duplicate()
 				parts.fill(preview)
+				if save() != OK:
+					parts = previous
+					tell("Unable to save. Try again.")
+					return
 				audio.play("fit", -8.)
-				save()
 				tell(Spec.makers[preview] + " equipped")
 		"findpart":
 			for i in 6:
@@ -921,44 +1003,31 @@ func action(id):
 				factory = false
 				rebuild()
 		"equip":
-			if has_part(slot, idx):
-				parts[slot] = idx
-				audio.play("fit", -10., 1.1 - .04 * slot)
-				save()
-				rebuild()
-				tell("Part equipped")
-			else:
-				preview = idx
-				audio.play("select", -15.)
-				go("shop")
-				rebuild()
+			install_part(idx, false)
 		"preview":
 			preview = idx
 			rebuild()
 		"buy":
-			if !has_part(slot, preview):
-				var cost = Spec.price(slot, preview)
-				if cost > coins:
-					audio.play("error", -12.)
-					tell("Fight to earn more credits")
-					return
-				coins -= cost
-				owned[slot] |= 1 << preview
-				audio.play("buy", -12.)
-			audio.play("fit", -11.)
-			parts[slot] = preview
-			save()
-			tell("Part equipped")
+			install_part(preview, true)
 		"paint":
-			if skins.equipped:
-				tell("Base paint applied. Restore in Skins.")
+			var previous = paint
+			var skin = skins.equipped
 			skins.equipped = 0
 			paint = idx
+			if save() != OK:
+				paint = previous
+				skins.equipped = skin
+				tell("Unable to save. Try again.")
+				return
+			if skin:
+				tell("Base paint applied. Restore in Skins.")
 			rebuild()
-			save()
 		"name":
+			var previous = bot_name
 			bot_name = (bot_name + 1) % Spec.names.size()
-			save()
+			if save() != OK:
+				bot_name = previous
+				tell("Unable to save. Try again.")
 		"sound":
 			quiet = !quiet
 			audio.enabled = !quiet
@@ -969,20 +1038,27 @@ func action(id):
 			if page != "fight" and page != "result":
 				set_graphics(id.get_slice("/", 0), idx)
 		"unlock":
+			var previous = parts.duplicate()
 			unlock = !unlock
 			if !unlock:
 				for j in 6:
 					if !has_part(j, parts[j]):
 						parts[j] = 0
+			if save() != OK:
+				unlock = !unlock
+				parts = previous
+				tell("Unable to save. Try again.")
+			elif !unlock:
 				rebuild()
-			save()
 		"coach":
+			if page != "fight" or (ar and !ar_tracking) or idx not in [0,1,2]:
+				return
 			if !bout or bout.entrance or paused or bout.slow >= 0. or bout.sim.result >= 0:
 				return
 			if !bout.sim.team and (bout.sim.count or bout.sim.fighters[corner].down > .18 or bout.sim.fighters[corner].rest > .1):
 				return
 			if room:
-				if !room.peer_ready or room.peer_held or bout.delay > 0. or idx not in [0,1,2]:
+				if !room.peer_ready or room.peer_held or room.blocked > .44 or bout.delay > 0.:
 					return
 				room.pending = idx
 				room.pulse = 0.
@@ -1006,12 +1082,15 @@ func _notification(what):
 		if hud:
 			if what == NOTIFICATION_APPLICATION_PAUSED:
 				voice.stop()
+				voice.hint = ""
 			save()
 			if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 				back()
 			elif what == NOTIFICATION_APPLICATION_PAUSED and page == "fight" and (!ar or ar.started):
 				paused = true
-				audio.pause_match(true)
+				match_audio()
+				if room:
+					network(0.)
 		if what == NOTIFICATION_WM_CLOSE_REQUEST:
 			get_tree().quit()
 
@@ -1052,11 +1131,11 @@ func _process(dt):
 				audio.play("reveal", -14., 1.1 - skins.RARITY[skins.selected] * .063)
 		gallery.update(self, dt)
 	elif garage.visible:
-		hero.rotation.y = lerp_angle(hero.rotation.y, rotation_target, minf(1, dt * 11.))
+		hero.rotation.y = lerp_angle(hero.rotation.y, rotation_target, 1. - exp(-12. * dt))
 		hero.pose({}, time)
 		var customizing = page in ["garage", "shop"]
 		var fit = garage_fit * (1.062 if customizing else 1.)
-		var scale_cam = lerpf(cam.position.z / 6.3, fit, minf(1., dt * 8.))
+		var scale_cam = lerpf(cam.position.z / 6.3, fit, 1. - exp(-9. * dt))
 		cam.position = Vector3(0, 1.87, 6.3 * scale_cam)
 		cam.look_at(Vector3(0, (1.219 if customizing else 1.32) * scale_cam, 0))
 	elif page == "world":

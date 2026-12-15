@@ -67,10 +67,15 @@ func check_surf(beach):
 	# Absolute time should give identical motion on either side of a cut.
 	beach.drift(1.34)
 	var pose = beach.boat.transform
+	var flock = beach.gulls.transform
+	assert(beach.gulls.mesh.get_surface_count() == 1)
 	beach.drift(2.37)
 	assert(absf(beach.boat.position.y-pose.origin.y) > .01)
 	beach.drift(1.34)
 	assert(beach.boat.transform.is_equal_approx(pose))
+	assert(beach.gulls.transform.is_equal_approx(flock))
+	assert(is_equal_approx(beach.gulls.material_override.get_shader_parameter("flight_time"), 1.34))
+	assert(is_equal_approx(beach.grove.material_override.get_shader_parameter("wind_time"), 1.34))
 	assert(is_equal_approx(beach.coast.get_shader_parameter("sea_time"),1.34))
 	assert(is_equal_approx(beach.boat.material_override.get_shader_parameter("sea_time"),1.34))
 	var water_pose = Vector2(pose.origin.y, beach.boat.rotation.z)

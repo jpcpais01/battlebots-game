@@ -3,11 +3,20 @@ render_mode unshaded, cull_disabled, fog_disabled;
 uniform sampler2D slopes : filter_linear_mipmap,repeat_disable;
 varying vec3 world;
 void vertex(){
+	// Break up the ruler-straight outer slope on the lowest-detail,
+	// farthest islands. Their mapped shorelines stay at sea level.
+	if(length(VERTEX.xz)>52.){
+		float x=UV.x;
+		float outcrop=smoothstep(.56,.82,x)*(1.-smoothstep(.82,1.,x));
+		float relief=.35+.26*sin(x*35.)+.18*sin(x*102.)+.13*sin(x*347.);
+		VERTEX.y+=outcrop*relief*smoothstep(.0,.28,VERTEX.y);
+		VERTEX.y*=1.-.91*smoothstep(.84,.9,x);
+	}
 	world=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 }
 void fragment(){
 	float range_m=length(world-CAMERA_POSITION_WORLD);
-	float mist=.024+.79*smoothstep(27.,78.,range_m);
+	float mist=.024+.76*smoothstep(27.,78.,range_m);
 	vec3 air=mix(vec3(.32,.68,.77),vec3(.69,.85,.94),smoothstep(27.,77.,range_m));
 	vec3 lit=COLOR.rgb;
 	if(UV.y>0.){

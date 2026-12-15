@@ -58,6 +58,12 @@ func test():
 	print("Seed ",game.rng_seed," lineup ",game.lineup)
 	game._process(.03)
 	await shot("open")
+	for i in 4:
+		var id = "inspect/" + str(i)
+		var area = hud.regions[id]
+		assert(area.size.y >= 52 and root.get_visible_rect().encloses(area))
+		for other in hud.regions:
+			assert(other == id or !area.intersects(hud.regions[other]))
 	b.delay = 0.
 	for i in 200:
 		game._process(.05)
@@ -88,6 +94,16 @@ func test():
 			break
 	assert(game.page == "result" and game.fights == 1)
 	await shot("summary")
+	var names = []
+	for i in 4:
+		names.append(hud.fighter_name(i))
+	await tap("again")
+	await tap("shuffle")
+	await tap("back")
+	await tap("back")
+	assert(game.page == "result" and !game.choosing)
+	for i in 4:
+		assert(hud.fighter_name(i) == names[i])
 	await tap("again")
 	assert(game.choosing == "team")
 	await tap("augmented")
