@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["1.1.3", "In-game updates", "Open Settings and tap Check for Updates. See the latest Android version and file size before downloading. BattleBots checks the file and signing certificate before you approve installation in Android."],
 	["1.1.2", "Keeping the action in view", "Follow all four fighters with wider team shots and a smoother return from replay. Watch kicks fold back off a block and heat fade from each dent. Matching multiplayer colors now get corner markers. Pausing holds both booths. Update both phones for private fights."],
 	["1.1.1", "Back on your feet", "Watch a downed bot brace, shift its weight and reach for support between Pip’s calls. All 37 parts have new weight and durability tuning. Both players need this update for private duels."],
 	["1.1.0", "Multiplayer", "Challenge a friend to a private 1v1. Create a room under Play and share your code. Bring your own bot, finish and finisher. Choose arena or AR independently, guide your own corner and vote for a rematch. Friendly fights leave your career and credits unchanged."],

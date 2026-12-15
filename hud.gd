@@ -532,7 +532,76 @@ func settings():
 		stripe(sx + (137 if active else 109), cy + 20, 29, 29, SKY if active else DIM, 6)
 		rect(x, cy + 80, 661, 1, LINE)
 	button("voice", "VOICE COACH", x, y + 378, 287, 68, false, "mic")
-	txt("%d WINS    /    %d FIGHTS" % [game.wins, game.fights], x + 663, y + 413, 18, DIM, 2, 2)
+	var stats_y = h * .5 - 250 if game.updater else y + 413
+	txt("%d WINS    /    %d FIGHTS" % [game.wins, game.fights], x + 663, stats_y, 18, DIM, 2, 2)
+	if game.updater:
+		button("updates", "CHECK FOR UPDATES", x + 307, y + 378, 355, 68, false, "next")
+
+
+func updates():
+	modal("GAME UPDATES", 740, 448)
+	var x = mid - 327.
+	var y = h * .5 - 224.
+	var data = game.update_status.split("|")
+	var state = data[0]
+	var version = data[1]
+	var total = float(data[2])
+	var progress = clampf(float(data[3]) / maxf(total, 1.), 0., 1.)
+	var installed = PatchNotes.RELEASES[0][0]
+	txt("INSTALLED   " + installed, x + 654, y + 54, 17, SKY, 2, 2)
+	var heading = "Checking GitHub"
+	var detail = "Looking for the latest Android release…"
+	var action = ""
+	var label = ""
+	var accent = SKY
+	match state:
+		"current":
+			heading = "You’re up to date"
+			detail = "This is the latest Android release."
+		"offer":
+			heading = "Version " + version + " available"
+			detail = "Download from GitHub. You decide when to install."
+			action = "update_download"
+			label = "DOWNLOAD   %.1f MB" % (total / 1000000.)
+		"downloading":
+			heading = "Downloading   %d%%" % floori(progress * 100.)
+			detail = "%.1f of %.1f MB   •   BattleBots %s" % [float(data[3]) / 1000000., total / 1000000., version]
+		"verifying":
+			heading = "Verifying update"
+			detail = "Checking the file and signing certificate…"
+		"ready":
+			heading = "Version " + version + " verified"
+			detail = "Approve the update in Android. Keep the game installed."
+			action = "update_install"
+			label = "INSTALL UPDATE"
+		"permission":
+			heading = "Permission needed"
+			detail = "Allow installs from BattleBots, then return here."
+			action = "update_install"
+			label = "OPEN SETTINGS"
+		"checking":
+			pass
+		_:
+			accent = ORANGE
+			heading = "Update unavailable"
+			detail = {
+				"storage": "Free up space for the download and installation.",
+				"limited": "GitHub is limiting requests. Try again later.",
+				"pending": "The release is being prepared. Try again shortly.",
+				"invalid": "The update failed verification. Nothing was installed.",
+				"installer": "Android could not open the installer. Check device restrictions."
+			}.get(state, "Check your internet connection and try again.")
+			action = "update_retry"
+			label = "TRY AGAIN"
+	title(heading, x, y + 163, 34, WHITE, 0, 650.)
+	txt(detail, x, y + 215, 19, DIM)
+	rect(x, y + 263, 654., 5., LINE)
+	rect(x, y + 263, 654. * (progress if state == "downloading" else 1.), 5., accent)
+	if action:
+		button("leave_updates", "LATER", x, y + 330, 215, 72)
+		button(action, label, x + 235, y + 330, 419, 72, true)
+	else:
+		button("leave_updates", "CLOSE" if state == "current" else "CANCEL", x, y + 330, 654, 72)
 
 
 func voice_settings():
@@ -1778,6 +1847,8 @@ func _draw():
 			world()
 		"settings":
 			settings()
+		"updates":
+			updates()
 		"graphics":
 			graphics()
 		"voice":

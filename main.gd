@@ -22,6 +22,9 @@ var lighting = preload("res://ground.gd").new()
 var arena
 var globe
 var hud
+var updater = Engine.get_singleton("GameUpdates") if Engine.has_singleton("GameUpdates") else null
+var update_status := ""
+var update_poll := 0.
 var audio
 var time = 0.
 var page = "home"
@@ -403,6 +406,9 @@ func play_duel(dt):
 
 
 func go(next, keep_room = false):
+	if page == "updates" and next != "updates":
+		updater.cancel()
+		update_status = ""
 	if page == "result" and pending_reward:
 		save()
 	if room and next == "home" and !keep_room:
@@ -439,7 +445,7 @@ func go(next, keep_room = false):
 		tell("Unsaved rewards · Free up space")
 	paused = false
 	var holiday = page == "home" and beach
-	garage.visible = !holiday and page in ["home", "garage", "shop", "settings", "graphics", "voice"]
+	garage.visible = !holiday and page in ["home", "garage", "shop", "settings", "graphics", "voice", "updates"]
 	var summit = page in ["fight","result"] and match_type == "sky"
 	RenderingServer.global_shader_parameter_set(&"summit_light", summit)
 	arena.visible = page in ["fight", "result"] and !summit
@@ -699,7 +705,7 @@ func back():
 			match_audio()
 			if bout.entrance:
 				bout.entrance.score.stream_paused = paused or !audio.enabled
-		"voice", "graphics":
+		"voice", "graphics", "updates":
 			go("settings")
 		"shop":
 			go(shop_from)
@@ -814,7 +820,7 @@ func action(id):
 				if save() != OK:
 					finisher = previous
 					tell("Could not save finisher")
-		"back", "inspect":
+		"back", "inspect", "leave_updates":
 			back()
 		"background":
 			beach = !beach
@@ -835,6 +841,25 @@ func action(id):
 				call_time = -1.
 				choosing = "quick"
 				fade = .27
+		"updates":
+			if page == "settings" and updater:
+				go("updates")
+				updater.check()
+				update_status = updater.status()
+		"update_retry", "update_download", "update_install":
+			if page != "updates" or updater == null:
+				return
+			match id:
+				"update_retry":
+					updater.check()
+				"update_download":
+					updater.download()
+				"update_install":
+					if save() != OK:
+						tell("Unable to save. Free up space and retry.")
+						return
+					updater.install()
+			update_status = updater.status()
 		"notes":
 			if page == "home" and !choosing:
 				hud.open_notes()
@@ -1100,6 +1125,14 @@ func _process(dt):
 	if room:
 		network(dt)
 	var redraw = room != null or fade > 0 or bubble > 0 or page in ["fight", "world", "voice"]
+	if page == "updates":
+		update_poll -= dt
+		if update_poll <= 0.:
+			update_poll = .1
+			var latest = updater.status()
+			if latest != update_status:
+				update_status = latest
+				redraw = true
 	dt = minf(dt, .12)
 	time += dt
 	bubble -= dt

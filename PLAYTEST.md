@@ -1,5 +1,13 @@
 # Playtest record
 
+## 1.1.3 — In-game Android updates
+
+- Added a manual update check in Android Settings. GitHub metadata and APK transfer run off the game thread. The app verifies the asset digest, package ID, release name, higher version code and current signer before offering the installer. Back cancels the active operation. Android retains control of permission and confirmation.
+- The JVM release client downloaded the live 1.1.2 APK from GitHub and matched all 65,774,896 bytes to the previous signed build. Exercised numeric version ordering, pending uploads, prereleases, wrong URLs, truncated data, excess bytes and checksum mismatch.
+- Android 14 simulation with Robolectric passed rejection of lower or unchanged codes, mismatched versions, package names and signers. Verified the per-app settings intent, read-only installer grant and private content URI. The test read the file through the provider and confirmed an unrelated cache file could not be shared.
+- Godot 4.7.2 on Linux with isolated profiles. The simulated updater passed at 1280×720, 960×540 and 800×360, including cancellation, network and storage errors, retry, permission and confirmation. Checked the rendered dialogs. All 78 existing interface taps and the 72-entry release history passed. A short graphics test reported live audio objects on shutdown at 800×360. The extracted APK test at 1280×720 closed cleanly.
+- Rebuilt the ARM64 host with the AR bridge and updater. Verified 232 game entries, package games.battlebots.pit, code 72, 16 KiB alignment, v2/v3 signatures and the same certificate as code 71. The extracted game passed desktop profile recovery and the update interface test. No physical phone was attached, so the final Android installation and return from device settings remain untested on hardware.
+
 ## 1.1.2 — Keeping the action in view
 
 - Reproduced a boot snapping back to its mark after a blocked kick. The rig now gathers the leg from the last contact, keeps its bend through a hip correction and reserves landing time. Also corrected wrist turns during falls. Across 12 controlled Helix returns against two opponents at 60 Hz, the largest one-tick knee and boot movements in fighter space dropped from 0.924 and 1.354 to 0.128 and 0.173 game units. No unsupported kicks in 3,025 checked samples. One of 215 impacts still exceeded 5 cm of overlap, a Rocket Knee at 5.025 cm.
