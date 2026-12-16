@@ -1,16 +1,20 @@
 """Bake the original Skybreak panorama. Run with Python, NumPy, SciPy and Pillow."""
+import sys
 from pathlib import Path
 import numpy as np
 from scipy.ndimage import map_coordinates, gaussian_filter
 from PIL import Image
 
-rng = np.random.default_rng(35872)
-W, H = 4096, 1536
+tiger = "--tiger" in sys.argv
+rng = np.random.default_rng(52793 if tiger else 35872)
+W, H = 4096, 1024 if tiger else 1536
 theta = np.arange(W, dtype='f') * (2*np.pi / W)
-sun = -0.88
+sun = -2.104 if tiger else -0.88
 x = np.cos(theta - sun)
 z = np.sin(theta - sun)
-slope = (.75 - np.arange(H, dtype='f') * 1.5 / H)[:, None]
+height = 1.07 if tiger else 1.5
+top = .811 if tiger else .75
+slope = (top - np.arange(H, dtype='f') * height / H)[:, None]
 def mix(a, b, t):
     return a + (b - a) * t
 def sat(a):
@@ -29,7 +33,7 @@ def noise(h, w, sy, sx, octaves, gain=.56, ridge=False):
 sky = np.zeros((H,W,3),dtype='f')
 blue = np.array([21.,86.,148.])
 gold = np.array([255.,175.,87.])
-glare = np.sqrt((slope-.125)**2 + (1.-x)*1.75)
+glare = np.sqrt((slope-(.892 if tiger else .125))**2 + (1.-x)*1.75)
 cloud = noise(H,W,24,7,9)
 wisp = noise(H,W,54,10,7)
 fog = np.exp(-np.maximum(slope,0)*4.6)
@@ -59,6 +63,17 @@ for layer in range(4):
     y -= (.032+layer*.024)*np.cos(3*theta+layer*.47)
     y -= .095*np.exp(-8*(1-x))
     y = (y*.55 - .036) - .04*layer/3
+    if tiger:
+        # Tall massifs behind two lower, wooded spurs. Glacial cirques
+        # and projecting ridges are oriented along the down-valley fall line.
+        skirt = np.maximum(0.,1.-abs(t-.37)*1.71)
+        peaks = .5+.5*np.cos(13*theta+layer*2.7+.61*np.sin(theta*6))
+        spur = noise(R,W,3,44,7,.524,True)
+        y = (.065*mass+.08*folded+.036*spur+.008*seam+.006*strata)
+        y += [.24,.261,.147,.089][layer]+skirt*(.226+.145*peaks)
+        y -= [.15,.204,.272,.357][layer]+.77*t**3
+        y -= .115*np.sin(4*theta+layer*.42)
+        y = y*.83-.031
     y = gaussian_filter(y,.54)
     gy,gx = np.gradient(gaussian_filter(y,.54))
     nx,nz = -gx*W/(2*np.pi), -gy*R/.52
@@ -73,12 +88,19 @@ for layer in range(4):
     lit *= 1-.86*shadow
     snow = sat((upward*.67+.11*folded + .045*strata + 3.7*y-.72+(.148-.049*layer))*6.2)
     haze = sat((.57-.127*layer)+sat((.023-y)*5.5)*.57+.29*np.exp(-glare[600]*3.))
+    if tiger:
+        snow=sat((.38*upward+.053*folded+.041*strata+1.57*y-.569)*8.71)
+        haze=sat(.355-.086*layer+sat((.29-y)*3.)*.419+.142*np.exp(-glare[448]*3.))
     rgb = np.empty((R,W,3),dtype='f')
     for k in range(3):
         rock = (14,32,55)[k]+upward*18 + (163,106,65)[k]*lit + seam*7 + strata*4
         ice = (120,162,200)[k]+(173,98,48)[k]*lit + upward*30
+        if tiger:
+            pine=(16,49,47)[k]+lit*(89,86,47)[k]+seam*13.+strata*5.
+            rock=mix(rock,pine,sat((.218-y+upward*.045)*9))
+            ice=(94,132,174)[k]+lit*(147,109,66)[k]+upward*15.
         rgb[:,:,k] = mix(mix(rock,ice,snow), (200,216,232)[k],haze)
-    v = (.75-y)*H/1.5
+    v = (top-y)*H/height
     for j in range(R-1):
         lo = np.ceil(v[j]).astype(int)
         hi = np.ceil(v[j+1]).astype(int)
@@ -91,11 +113,11 @@ for layer in range(4):
 # Sunlit cloud inversion below the rock line.
 banks = noise(H,W,38,12,8,.68)
 base = gaussian_filter(banks, (6,3))
-body = sat((-slope-.075+base*.038+banks*.013)*10.5)
+body = sat((-slope+(.077 if tiger else -.075)+base*.038+banks*.013)*10.5)
 scatter = sat(.46+base*.29+np.gradient(gaussian_filter(banks,2),axis=0)*1.85+.085*wisp)
 for k in range(3):
     high = mix((72,119,164)[k],(253,239,218)[k],scatter)
     sky[:,:,k] = mix(sky[:,:,k],high,body)
     sky[:,:,k] += rng.standard_normal((H,W),dtype="f")*1.7 + (114,68,31)[k]*np.exp(-glare*5.7)+(230,226,194)[k]*np.exp(-(glare/.027)**2)
-path = Path(__file__).resolve().parents[2] / "summit.jpg"
+path = Path(__file__).resolve().parents[2] / ("venues/himalaya.jpg" if tiger else "summit.jpg")
 Image.fromarray(np.clip(sky,0,255).astype('uint8')).save(path,quality=95,subsampling=0)

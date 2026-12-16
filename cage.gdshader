@@ -2,9 +2,13 @@ shader_type spatial;
 render_mode unshaded,cull_disabled;
 // The fence is thin in screen space. Light the rails and links per vertex.
 uniform bool venue;
+uniform int place;
+uniform sampler2D relief : repeat_enable,filter_linear_mipmap;
+varying vec3 position;
 varying vec3 tint;
 void vertex(){
 	vec3 p=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
+	position=p;
 	vec3 n=MODEL_NORMAL_MATRIX*NORMAL;
 	vec3 eye=normalize(CAMERA_POSITION_WORLD-p);
 	if(venue){
@@ -30,4 +34,16 @@ void vertex(){
 		if(COLOR.a>.92) tint=COLOR.rgb*1.14;
 	}
 }
-void fragment(){ ALBEDO=tint; }
+void fragment(){
+	vec3 c=tint;
+	if(place>0){
+		vec2 xy=vec2(max(abs(position.x),abs(position.z))+
+			min(abs(position.x),abs(position.z))*2.,position.y);
+		vec3 finish=texture(relief,xy*vec2(.26,1.3)).rgb-.5;
+		float wear=place==2?finish.b:finish.g;
+		c*=1.+wear*.56+finish.b*.27;
+		c+=vec3(.127,.116,.108)*smoothstep(.192,.379,finish.b);
+		c*=.47+.53*smoothstep(-.13,.37,position.y);
+	}
+	ALBEDO=c;
+}

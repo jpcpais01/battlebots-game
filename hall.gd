@@ -7,6 +7,8 @@ var sponsor = []
 var surface
 var mat
 var people
+var upper
+const Spectators = preload("res://venues/spectators.gd")
 var haze_mat
 var terraces = []
 var seed_rng = RandomNumberGenerator.new()
@@ -230,47 +232,18 @@ func hangar():
 	return self
 
 
-# Pixel centres on the higher palm in each 128px supporter cell from
-# tools/bake_fans.py. Attach phone lights to hands on both mesh tiers.
-const PALM = [
-	Vector2i(100, 50), Vector2i(34, 82), Vector2i(44, 54), Vector2i(101, 42),
-	Vector2i(28, 37), Vector2i(83, 75), Vector2i(96, 48), Vector2i(28, 49),
-	Vector2i(100, 46), Vector2i(80, 87), Vector2i(47, 33), Vector2i(24, 41),
-	Vector2i(101, 50), Vector2i(95, 84), Vector2i(43, 56), Vector2i(97, 32),
-	Vector2i(30, 44), Vector2i(32, 74), Vector2i(88, 41), Vector2i(99, 32),
-	Vector2i(95, 34), Vector2i(37, 68), Vector2i(42, 76), Vector2i(44, 38),
-	Vector2i(37, 40), Vector2i(35, 75), Vector2i(101, 36), Vector2i(76, 61),
-	Vector2i(47, 53), Vector2i(90, 62), Vector2i(86, 54), Vector2i(28, 49),
-	Vector2i(78, 88), Vector2i(82, 74), Vector2i(36, 33), Vector2i(42, 42),
-	Vector2i(35, 83), Vector2i(39, 73), Vector2i(52, 69), Vector2i(30, 76),
-	Vector2i(40, 39), Vector2i(87, 71), Vector2i(88, 42), Vector2i(98, 31),
-	Vector2i(45, 31), Vector2i(51, 65), Vector2i(87, 36), Vector2i(79, 46),
-	Vector2i(31, 29), Vector2i(88, 77), Vector2i(97, 69), Vector2i(98, 68),
-	Vector2i(48, 56), Vector2i(77, 61), Vector2i(36, 29), Vector2i(101, 30),
-	Vector2i(83, 53), Vector2i(46, 77), Vector2i(87, 59), Vector2i(44, 44),
-	Vector2i(34, 53), Vector2i(48, 80), Vector2i(93, 33), Vector2i(40, 41),
-]
-
-
-# Bend the two outer columns with the cheer wave. Each spectator has
-# a separate depth and follows their section around the curved bowl.
-func supporter(mesh, variant, phase, front, phone):
+# Distant tiers use orthographic captures of the same spectators. Use only
+# the central part of each cell to avoid excess alpha overdraw at grazing angles.
+func supporter(mesh, variant, phase):
 	var cell = Vector2(variant % 8, variant >> 3)
-	var span = [.11, .39, .61, .89] if front else [.11, .89]
-	var heights = [.136, .48, .927] if front else [.136, .927]
 	mesh.st.set_normal(mesh.trans.basis * Vector3.FORWARD)
-	var hand = PALM[variant]
-	mesh.st.set_color(Color(hand.x / 128., hand.y / 128., 1., float(phone)))
-	for column in span.size() - 1:
-		for row in heights.size() - 1:
-			for corner in [0, 1, 2, 2, 1, 3]:
-				var u = span[column + corner % 2]
-				var v = heights[row + (corner >> 1)]
-				var offset = Vector3((u - .5) * 1.36, .92 - v * 1.36, -.12 + .28 * absf(u - .5))
-				mesh.st.set_uv((cell + Vector2(u, v)) / 8.)
-				mesh.st.set_uv2(Vector2(phase, smoothstep(.11, .38, absf(u - .5)) * (1. - v) if front else 0.))
-				mesh.st.add_vertex(mesh.trans * offset)
-				mesh.vertices += 1
+	for index in [0,1,2,2,1,3]:
+		var u = .236 + (index%2)*.528
+		var v = .027 + (index>>1)*.93
+		mesh.st.set_uv((cell + Vector2(u,v))/8.)
+		mesh.st.set_uv2(Vector2(phase,1.-v))
+		mesh.st.add_vertex(mesh.trans * Vector3((u-.5)*1.9,1.405-v*1.9,-.08))
+		mesh.vertices+=1
 
 
 func halo(mesh, center, size, color, code):
@@ -556,49 +529,62 @@ func arena(detailed := true):
 
 func seat_crowd(rows, detailed):
 	var sections = []
+	var near = []
 	for i in 16:
 		sections.append(Forge.new())
-	# Lay out seats in the same octagonal sections as the two balconies.
-	# Each bank starts behind its fascia, with clear aisles at the ends.
+		near.append([])
 	for row in rows.size():
 		var seat = rows[row]
 		var count = int(seat.z)
 		var pitch = (seat.x * .82843 - .98) / count
-		capacity += 8 * count
 		for side in 8:
-			var angle = TAU * side / 8.
 			if location_id == 2 and side % 2 == 0:
-				capacity -= count
 				continue
+			capacity += count
+			var angle = TAU * side / 8.
 			var turn = Basis(Vector3.UP, angle)
 			for i in count:
-				var x = (i - .5 * (count - 1) + seed_rng.randf_range(-.21, .21)) * pitch
-				var p = turn * Vector3(x, seat.y + seed_rng.randf_range(-.025, .103),
-					seat.x + seed_rng.randf_range(-.059, .059))
-				var crowd = sections[posmod(side * 2 - int(x < 0.), 16)]
-				var phase = seed_rng.randf() * TAU
-				# Tag complete figures occupying the two temporary walkout aisles.
-				if side in [2,6] and absf(x) < 2.45 and seat.x < 8.6:
-					phase += TAU * 2.
-				var lean = seed_rng.randf_range(-.128, .128)
-				var size = seed_rng.randf_range(.76, .95)
-				var yaw = angle + x / seat.x + seed_rng.randf_range(-.17, .17)
-				var facing = Basis.from_euler(Vector3(0, yaw, lean)).scaled(Vector3.ONE * size)
-				crowd.trans = Transform3D(facing, p)
-				supporter(crowd, seed_rng.randi_range(0, 63), phase, detailed and row < 2, seed_rng.randf() < .19)
+				var x = (i - .5*(count-1) + seed_rng.randf_range(-.089,.089)) * pitch
+				var block = posmod(side*2 - int(x < 0.),16)
+				var yaw = angle + x / seat.x + seed_rng.randf_range(-.107,.107)
+				var p = turn * Vector3(x, seat.y, seat.x + seed_rng.randf_range(-.039,.039))
+				var size = seed_rng.randf_range(.873,1.05)
+				var facing = Basis(Vector3.UP,yaw).scaled(Vector3(.956,size,size))
+				var face = (i*17 + row*13 + side*29) % 64
+				if seat.x < 10.83:
+					# Lower banks sit on the steps. The first row has room for knees behind the rail.
+					p.y += .041 if !location_id else .101
+					var params = Color((face+.5)/64.,seed_rng.randf(),seed_rng.randf(),seed_rng.randf())
+					near[block].append([Transform3D(facing,p),params])
+				else:
+					var crowd = sections[block]
+					facing = facing.scaled(Vector3(.92,.837,.92))
+					crowd.trans = Transform3D(facing,p)
+					supporter(crowd, face, seed_rng.randf()*TAU)
 	people = ShaderMaterial.new()
-	people.shader = preload("res://crowd.gdshader")
-	people.set_shader_parameter("figures", preload("res://supporters.png"))
-	for section in sections:
-		if section.vertices:
-			terraces.append(section.finish(self, people))
-		else:
+	people.shader = preload("res://venues/ringside.gdshader")
+	people.set_shader_parameter("wardrobe",preload("res://venues/portraits.png"))
+	if !location_id:
+		upper = ShaderMaterial.new()
+		upper.shader = preload("res://crowd.gdshader")
+		upper.set_shader_parameter("figures",preload("res://supporters.png"))
+	for i in 16:
+		if near[i].is_empty():
 			terraces.append(null)
+			continue
+		var node = Spectators.bank(near[i],people,detailed)
+		add_child(node)
+		terraces.append(node)
+		if sections[i].vertices:
+			sections[i].finish(node, upper)
 
 
 func set_event(label, color):
 	surface.set_shader_parameter("accent", Color(color))
+	people.set_shader_parameter("focus",Vector2.ZERO)
 	people.set_shader_parameter("team", Color(color).lightened(.28))
+	if upper:
+		upper.set_shader_parameter("team",Color(color).lightened(.28))
 	for i in sponsor.size():
 		var panel = sponsor[i]
 		var bank = i >> 1
@@ -624,6 +610,9 @@ func sight(cam, cheer, clock = 0.):
 		if terraces[i]:
 			terraces[i].visible = cam.global_basis.z.dot(Vector3(sin(a), 0, cos(a))) < .43
 	people.set_shader_parameter("cheer", cheer)
+	if upper:
+		upper.set_shader_parameter("cheer",cheer)
+		upper.set_shader_parameter("clock",clock)
 	haze_mat.set_shader_parameter("clock", clock)
 	haze_mat.set_shader_parameter("surge", minf(1., cheer))
 	people.set_shader_parameter("clock", clock)

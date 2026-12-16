@@ -14,10 +14,10 @@ void fragment(){
 	vec3 sky;
 	float sun=max(0.,dot(d,normalize(vec3(-.81,1.,.48))));
 	if(place==3){
-		vec2 uv=vec2(a/TAU+.168,clamp(.576-h*.68,.003,.997));
-		uv.x+=clock*.00051*smoothstep(.15,.55,h);
+		vec2 uv=vec2(a/TAU+.039,clamp((.811-1.42*h)/1.07,.003,.997));
+		uv.x+=sin(clock*.093)*.003*smoothstep(.64,.83,h);
 		sky=textureLod(ridge,uv,.12).rgb;
-		sky=mix((sky-vec3(.64,.71,.74))*1.28+vec3(.61,.72,.82),vec3(.094,.324,.558),smoothstep(.69,.94,h));
+		sky=mix(sky*vec3(.901,.96,1.04)+vec3(.029,.013,.024),vec3(.094,.324,.558),smoothstep(.69,.94,h));
 		sky+=vec3(.98,.716,.327)*pow(sun,22.);
 	}else{
 		bool night=place==2;

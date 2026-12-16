@@ -20,12 +20,11 @@ func run():
 	root.add_child(camera)
 	camera.fov = 34.
 	camera.look_at_from_position(Vector3(1., 1.33, 6.42), Vector3(0, 1.18, 0))
-	# Every lamp should lie on opaque pixels in the hand atlas.
+	# Every distant seat cell contains a full silhouette.
 	var atlas = preload("res://supporters.png").get_image()
-	assert(Hall.PALM.size() == 64)
-	for i in Hall.PALM.size():
-		var texel = Vector2i(i % 8, i >> 3) * 128 + Hall.PALM[i]
-		assert(atlas.get_pixelv(texel).a > .8)
+	for i in 64:
+		var cell = atlas.get_region(Rect2i(i%8*128, (i>>3)*128,128,128))
+		assert(cell.get_used_rect().size.y>61)
 	var full_faces = 0
 	for detailed in [true, false]:
 		RenderingServer.global_shader_parameter_set(&"economy", !detailed)
@@ -48,7 +47,10 @@ func run():
 		assert(!hall.terraces.front().visible and hall.terraces[8].visible)
 		var faces = 0
 		for sector in hall.terraces:
-			faces += sector.mesh.surface_get_array_index_len(0) / 3
+			var row = sector.multimesh
+			assert(row.use_custom_data and row.instance_count>10)
+			faces += row.mesh.surface_get_array_index_len(0) * row.instance_count / 3
+			faces += sector.get_child(0).mesh.surface_get_array_index_len(0) / 3
 		if detailed:
 			full_faces = faces
 		else:

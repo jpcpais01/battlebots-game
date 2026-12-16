@@ -129,9 +129,6 @@ def window(x,y,z,w,h,shutter,balcony):
             rect(x+k*.143,y-.49,z-.738,.031,.61,'25212a',IRON)
         if not eco and rand.random()<.66:
             box(x+.25,y-.51,z-.79,.81,.19,.19,'ad4b2b')
-            for j in range(14):
-                rect(x+between(-.14,.65),y-between(.24,.42),z-.9-j*.003,.13,between(.12,.25),
-                     pick(['d71c44','436029','587637','284a33','f3605b']))
         elif rand.random()<.56:
             rect(x,y-.71,z-.79,.91,.98,pick(['ab2433','b43832','126773','edd5a3']),TILE)
     else:
@@ -174,6 +171,7 @@ def praca():
             arch(x,2.71,z,1.49,.97,'ffe6c3')
             rect(x,2.,18.32,3.67,4.32,'493332')
             rect(x,1.94,18.3,1.92,2.98,'252533')
+            rect(x,4.53,17.64,3.67,.47,'77553a')
             for s in (-1,1):
                 rect(x+s*.77,1.91,18.25,.04,2.94,'ae8451')
             box(x,4.53,z+.17,3.64,.25,.82,'f6d5aa')
@@ -447,12 +445,272 @@ def bhutan():
         else:
             for k in (-1,1):
                 for j in range(3):
-                    fir((4.92+between(-1.6,1.3))*k,-2.,between(13.71,17.),between(5,11))
+                    fir((6.01+between(-1.6,1.3))*k,-2.,between(16.71,19.),between(4,8))
                 lathe(k*3.89,11.52,[(1.26,.105,'',0),(5.87,.064,'714124',TIMBER),(6.13,.14,'e4a241',GILT),(6.33,.012,'edc99a',GILT)],7)
                 rect(k*3.89,4.23,11.48,.57,2.95,'e8a234' if k<0 else 'be311a',TILE)
             garland(-3.89,3.89,5.42,11.51,1.56,22,['195983','db4032','e6e3c9','dfa22c','1e8173'])
         for j in range(7 if eco else 13):
             fir(between(-14,14),-9.,between(24,38),between(10,20))
+
+
+
+GROVE,IVY,NEON,LATTICE=12,13,14,15
+
+
+def gardens():
+    # Two tree species, a bank of flowers and hanging leaves. Paint at 2x,
+    # including the light and occlusion inside each individual spray.
+    from PIL import Image, ImageDraw
+    sheet=Image.new('RGBA',(2048,2048))
+    rng=random.Random(3842)
+    u=rng.uniform
+    for species in range(4):
+        im=Image.new('RGBA',(1024,1024))
+        draw=ImageDraw.Draw(im)
+        def twig(x,y,l,a,r):
+            end=(x+sin(a)*l,y-cos(a)*l)
+            draw.line((x,y,*end),fill=(59,46,33),width=int(r))
+            draw.line((x-r*.3,y,*end),fill=(103,85,58),width=int(r*.31))
+            return end
+        def cluster(x,y,w,h,flowers=False):
+            for j in range(280):
+                t=u(0,tau)
+                d=sqrt(u(0,1))
+                px=x+cos(t)*d*w
+                py=y+sin(t)*d*h
+                val=(.67-.32*sin(t)*d)*u(.55,1.31)
+                if species==1:
+                    col=[78,109,66]
+                else:
+                    col=rng.choice([[128,148,61],[71,115,59],[111,135,49]])
+                if flowers and j>174 and d<.78:
+                    col=rng.choice([[252,61,83],[254,126,126],[219,28,58],[249,172,174]])
+                    val*=1.24
+                tint=tuple(min(255,int(c*val)) for c in col)
+                a=u(0,tau)
+                r=u(4,16) if species!=1 else u(4,9)
+                dx,dy=r*cos(a),r*sin(a)
+                draw.polygon([(px-dx,py-dy),(px-dy*.54,py+dx*.54),
+                              (px+dx,py+dy),(px+dy*.54,py-dx*.54)],fill=tint)
+        bunches=[]
+        if species==0:
+            x,y=twig(506,1024,399,.04,47)
+            for i in range(21):
+                a=u(-1.28,1.28)
+                tx,ty=twig(x,y,u(117,258),a,21)
+                for j in range(5):
+                    b=a+u(-.91,.91)
+                    p,q=twig(tx,ty,u(69,142),b,7)
+                    bunches.append((p,q,91,u(54,89),False))
+        elif species==1:
+            twig(512,1024,975,0.,18)
+            for j in range(34):
+                d=(j+1)/34
+                for sign in (-1,1):
+                    a=sign*u(1.11,1.89)
+                    l=u(182,471)*(1-d)**.63+12
+                    x,y=twig(512,964-899*d,l,a,7)
+                    for k in range(6):
+                        t=u(.05,1)
+                        bunches.append((512+sin(a)*l*t,964-899*d-cos(a)*l*t-42*sin(pi*t),
+                                        14+35*(1-d),u(10,21),False))
+        else:
+            for j in range(89):
+                x=u(55,968)
+                y=u(208,535)
+                bunches.append((x,y,65,u(47,98),False))
+                if j%7==0:
+                    for k in range(rng.randint(2,8)):
+                        bunches.append((x+u(-21,21),y+53*k,43,61,False))
+            for j in range(51):
+                bunches.append((u(71,954),u(156,512),61,75,True))
+        for bunch in sorted(bunches,key=lambda b:-b[1]):
+            cluster(*bunch)
+        sheet.paste(im,((species%2)*1024,(species//2)*1024))
+    # Mip in premultiplied space, unpremultiply in the material.
+    (out/'grove.raw').write_bytes(sheet.resize((1024,1024),Image.Resampling.LANCZOS).convert('RGBa').tobytes())
+
+
+def plant(x,y,z,w,h,kind,yaw=0):
+    dx,dz=.5*w*cos(yaw),.5*w*sin(yaw)
+    uv=[((kind%2+u)*.5,(kind//2+v)*.5) for u,v in ((.009,.993),(.991,.993),(.991,.007),(.009,.007))]
+    quad((x-dx,y,z-dz),(x+dx,y,z+dz),(x+dx,y+h,z+dz),(x-dx,y+h,z-dz),'ffffff',GROVE if kind<2 else IVY,uv)
+
+
+def square():
+    r=random.Random(94)
+    for side in range(4):
+        face(side*pi/2)
+        for j in range(10):
+            # Paned café doors, lit transoms, shop cornices and scalloped blinds.
+            x=(j-4.5)*3.63
+            rect(x,1.68,18.19,2.77,3.38,'222332')
+            for k in range(5):
+                b=x+(k-2)*.49
+                rect(b,1.57,18.155,.444,1.87,r.choice(['86634a','795536','685651','473a32']),GLASS)
+                rect(b,2.76,18.149,.431,.41,r.choice(['ee9c47','ffc773','ffc080']),GLOW)
+                if not eco:
+                    rect(b,1.67,18.139,.45,.041,'322421')
+                    rect(b,1.84,18.131,.031,1.89,'322421')
+            box(x,3.09,18.14,2.83,.13,.31,'996843')
+            box(x,3.24,18.17,3.03,.12,.43,'693f25')
+            for sign in (-1,1):
+                box(x+sign*1.39,1.71,18.18,.124,3.36,.21,'63422d',TIMBER)
+            if j%2==0:
+                plant(x,2.73,17.92,2.8,.93,2+j%3%2)
+        for j in range(-2,3):
+            for k in (-1,0,1):
+                if (side+j+k)%3:
+                    plant(j*7.26+k*2.28,5.13,16.065,1.57,.96,2+k%2)
+        for sign in (-1,1):
+            # Mature trees flank the square, with lower potted citrus in the aisles.
+            for x,z,h in [(13.2,13.4,8.52),(6.,13.75,6.11)]:
+                x*=sign
+                for a in (0.,1.16,-.71) if not eco else (0.,1.16):
+                    plant(x,0,z,h*.78,h+r.uniform(-.42,.27),0,a)
+                lathe(x,z,[(0,.51,'',0),(.66,.65,'af5134',0),(.77,.71,'cb7448',0)],8)
+        # Beaded lines of festival lamps between the tall posts.
+        for j in range(29):
+            x=(j-14)*.819
+            y=4.89+.94*(x/12)**2
+            if j<28:
+                beam((x,y,10.97),(x+.82,4.89+.94*((x+.82)/12)**2,10.97),.014,'402928')
+            rect(x,y-.07,10.97,.055,.16,'372526')
+            rect(x,y-.16,10.95,.095,.117,'ffcd7a',GLOW)
+    for side in range(8):
+        face(side*pi/4)
+        for j in range(15):
+            x=(j-7)*.63
+            for k in range(5):
+                a,b=k*pi/5,(k+1)*pi/5
+                q=x-.314*cos(a)
+                t=x-.314*cos(b)
+                quad((q,3.061-.145*sin(a),10.616),(t,3.061-.145*sin(b),10.616),
+                     (t,3.117,10.616),(q,3.117,10.616),'a2302d' if j%2 else 'f6e2b9')
+            if not eco:
+                beam((x,3.05,10.74),(x,4.018,13.4),.026,'47352c')
+        for q in (-1,1):
+            beam((4.2*q,2.28,10.91),(3.36*q,3.18,10.75),.057,'483630')
+            beam((0,2.28,10.91),(.86*q,3.18,10.75),.057,'483630')
+
+def harbour():
+    # Observation wheel on the east pier. Rim light travels around the spokes.
+    face(pi*.5)
+    x,y,z=4,12,44
+    for s in (-1,1):
+        for d in (-1,1):
+            beam((x+s*4.98,-2,z+2*d),(x,y,z+d*1.6),.26,'6183a8')
+            beam((x+s*4.96,-2,z+2*d-.31),(x,y,z+d*1.6-.31),.052,'eb8f5a',GLOW)
+    for j in range(64):
+        a,b=j*tau/64,(j+1)*tau/64
+        def rim(t,r,h):
+            return x+r*cos(t),y+r*sin(t),z+h
+        for d in (-1,1):
+            beam(rim(a,11,d),rim(b,11,d),.063,'b6deff',NEON)
+            beam(rim(a,10,d),rim(b,10,d),.042,'fd608c',NEON)
+            beam(rim(a,11,d),rim(b,10,d),.028,'a182c9',GLOW)
+        if j%2==0:
+            beam(rim(a,1,0),rim(a,10,-1),.036,'7fd7fe',NEON)
+            cx,cy,_=rim(a,11.31,0)
+            box(cx,cy,z,.96,.91,1.64,'392941')
+            rect(cx,cy,z-.84,.87,.51,'ffbf84' if j%4 else '93ecff',GLOW)
+    box(x,y,z,1.48,1.47,3.3,'93cdff',GLOW)
+    for s in range(4):
+        face(s*pi/2)
+        # Rooftop antennae, setbacks, staggered lit curtain walls, harbor cranes.
+        for k in (-3,-1,1,3):
+            x=k*17.64
+            h=26+(k*27+s*9)%21
+            tint=['4797fb','67c3fb','fa9178','45ceb8'][(k+s)%4]
+            for j in range(4):
+                w=9.74-j*1.34
+                box(x,h+j*2-19,109,w,38,w*1.23,'21548a',CITY)
+                rect(x,h+j*2,108.92-w*.615,w,.24,tint,GLOW)
+            box(x,h+8,109,.3,5,.3,'18243d')
+            box(x,h+10.58,109,.46,.54,.43,'ff5b49',GLOW)
+        for k in (-1,1):
+            x=k*(29 if s%2 else 43)
+            beam((x,0,42),(x-2*k,9,42),.279,'904547')
+            beam((x+4*k,0,42),(x-2*k,9,42),.233,'904547')
+            beam((x,4,42),(x-8*k,10,42),.196,'cb7631')
+            beam((x-2*k,9,42),(x-8*k,10,42),.053,'93959e')
+            beam((x-8*k,10,42),(x-8*k,4,42),.046,'9e9a98')
+            box(x-8*k,10.28,42,.35,.37,.45,'fe6641',GLOW)
+        if s%2==0:
+            for k in range(-29,30):
+                for sign in (-1,1):
+                    beam((k*1.84,2.13,57.58),(k*1.84+sign*.91,3.24,57.58),.048,'91abc7')
+                rect(k*1.84,2.69,57.55,.128,.16,'ffcc71',GLOW)
+    for s in range(8):
+        face(s*pi/4)
+        for sign in (-1,1):
+            for i in range(9):
+                x=sign*(5.68+.187*i)
+                y=1.69+.512*i
+                beam((x-.19,y,13.83),(x+.19,y+.13,13.83),.045,'9779b5')
+                rect(x,y,13.81,.16,.037,'f8ffff',GLOW)
+            for k in (-1,1):
+                beam((5.18*sign,.6,14+k*.34),(7.63*sign,6.36,14+k*.34),.049,'5686a7')
+            if s%2:
+                for j in range(10):
+                    beam((sign*j*.73,5.65,14),(sign*(j+.48)*.73,6.1,14),.046,'708bab')
+                    beam((sign*(j+1)*.73,5.65,14),(sign*(j+.48)*.73,6.1,14),.046,'708bab')
+                box(sign*3.67,5.65,14,7.36,.082,.15,'769ccd',GLOW)
+
+
+def valley():
+    r=random.Random(184)
+    for i in range(8):
+        face(i*pi/4)
+        # Offset groves at four depths in front of the distant ridgeline.
+        for j in range(17 if not eco else 9):
+            x=r.uniform(-18,18)
+            h=r.uniform(12,21)
+            z=r.uniform(18,39)
+            plant(x,-17+.34*abs(x),z,h*.727,h,1,r.uniform(-.49,.49))
+        for sign in (-1,1):
+            if i%2==0:
+                for j in range(4 if not eco else 2):
+                    plant(sign*(4.8+.97*j),-3.4,13.7+.66*j,5.24,7.11+3.46*r.random(),1,r.uniform(-.5,.5))
+        for j in range(-4,5):
+            # Polychrome painted eaves below the parapets.
+            box(j*1.02,1.04,11.06,.153,.44,.51,'7f2516',TIMBER)
+            rect(j*1.02,1.09,10.79,.139,.24,'f1a432',GILT)
+            rect(j*1.02,.83,11.21,.84,.32,'ab2c22',LATTICE)
+        if i%2==0:
+            continue
+        w=7.61
+        for f in range(3 if i in (3,7) else 2):
+            h=1.06+f*3.71
+            v=19.1-w*.365
+            # Recessed carved shutters, supporting beams, lintels and painted
+            # brackets. Give the side walls the details seen from the corner.
+            for side in (0,-1,1):
+                if side:
+                    face(i*pi/4)
+                    ox,_,oz=world((.4,0,19.1))
+                    face(i*pi/4+side*pi*.5,ox,oz)
+                x=.4 if not side else 0
+                z=v if not side else -.5*w
+                width=w if not side else w*.715
+                if side:
+                    rect(0,h+1.32,z-.03,width,2.18,'9c3d21',TIMBER)
+                    for k in range(-1,2):
+                        rect(k*width*.26,h+1.33,z-.045,width*.19,1.41,'261818',LATTICE)
+                for k in range(-3,4):
+                    px=x+k*width*.154
+                    box(px,h+1.43,z-.238,.139,1.83,.21,'712621',TIMBER)
+                    for dy in (.7,1.93,2.21):
+                        rect(px,h+dy,z-.356,.137,.142,'e8ac38',GILT)
+                for k in (.385,2.166,2.377):
+                    rect(x,h+k,z-.391,width*1.07,.116,'cf6329',LATTICE)
+                if not eco and not side:
+                    for j in range(-8,9):
+                        a=x+width*j*.064
+                        beam((a,h+2.36,z-.36),(a,h+2.73,z-1.21),.074,'691f1d')
+                        rect(a,h+2.64,z-1.233,.123,.14,'eac081',GILT)
+                face(i*pi/4)
+            w*=.79
 
 
 def bake(name):
@@ -471,7 +729,7 @@ def bake(name):
     if name!='tokyo':
         # Static sun projection and cosine-weighted two-radius sky occlusion.
         scene=EmbreeScene()
-        opaque=xyz[~np.isin(kind[::4],[PINE,CLOTH])]
+        opaque=xyz[~np.isin(kind[::4],[PINE,CLOTH,GROVE,IVY])]
         mesh=TriangleMesh(scene,np.ascontiguousarray(opaque[:,[0,1,2,2,3,0],:].reshape(-1,3,3)))
         start=np.ascontiguousarray(pts*.96+np.repeat(center,4,0)*.04+norm*.021,np.float32)
         sky=np.zeros(len(start))
@@ -535,4 +793,7 @@ for name,build in [('praca',praca),('tokyo',tokyo),('bhutan',bhutan)]:
         faces.clear()
         rand.seed(1583)
         build()
+        if name=='praca' and not eco:
+            gardens()
+        {'praca':square,'tokyo':harbour,'bhutan':valley}[name]()
         bake(name)

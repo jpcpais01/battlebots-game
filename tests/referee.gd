@@ -63,6 +63,8 @@ func test():
 		assert(right.cross(Vector3.UP).dot(point - mid) < -.65)
 		saw_flinch = saw_flinch or ref.flinch > .8
 		saw_check = saw_check or ref.checking > .74
+		if b.history.size()>1:
+			assert(absf(b.history[-1][4]-b.history[-2][4])<.144)
 		assert(is_equal_approx(b.history.back()[1], b.WALKOUT + b.sim.clock))
 		if b.slow >= 0:
 			final_replay = final_replay or b.sim.result >= 0

@@ -20,8 +20,8 @@ func boot():
 	game.go("home")
 
 
-func sample(clock):
-	game.arena.sight(game.cam, .69, clock)
+func sample(clock, reaction=.69):
+	game.arena.sight(game.cam, reaction, clock)
 	await process_frame
 	await RenderingServer.frame_post_draw
 	return root.get_texture().get_image().get_data()
@@ -49,6 +49,12 @@ func test():
 			assert(venue.fence.size() == 8 and venue.banners.size() == 8)
 			assert(venue.wings.size() == (9 if index == 2 else 8))
 			assert(venue.capacity > 60)
+			var audience = 0
+			for bank in venue.terraces:
+				if bank:
+					audience += bank.multimesh.instance_count
+					assert(bank.multimesh.mesh == venue.Spectators.model(quality==0))
+			assert(audience==venue.capacity)
 			if quality == 0:
 				seats[index] = venue.capacity
 			else:
@@ -57,12 +63,16 @@ func test():
 			for n in 97:
 				game._process(1. / 30.)
 			assert(venue.footing.times.size() > 0)
+			var center = (game.bout.bots[0].position+game.bout.bots[1].position)*.5
+			assert(venue.people.get_shader_parameter("focus").is_equal_approx(Vector2(center.x,center.z)))
 			assert(!game.bout.entrance and game.bout.sim.fence_radius == game.Spec.FENCE)
 			game.cam.look_at_from_position(Vector3(.5, 1.4, 6.4), Vector3(0, 1.8, 0))
 			game.cam.fov = 46.
 			game.hud.hide()
 			await sample(1.)
 			var live = await sample(2.)
+			var roar = await sample(2.,1.4)
+			assert(roar!=live)
 			var later = await sample(4.)
 			var replay = await sample(2.)
 			assert(live != later and live == replay)

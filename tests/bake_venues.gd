@@ -11,7 +11,7 @@ func write(name, resource):
 
 func texture(name, file, w, h, format):
 	var image = Image.create_from_data(w, h, false, format, FileAccess.get_file_as_bytes(source.path_join(file)))
-	if format == Image.FORMAT_RGB8 or name == "pine":
+	if format == Image.FORMAT_RGB8 or name in ["pine", "grove"]:
 		image.generate_mipmaps()
 	write(name, ImageTexture.create_from_image(image))
 
@@ -19,6 +19,7 @@ func texture(name, file, w, h, format):
 func _init():
 	source = OS.get_cmdline_user_args()[0]
 	texture("pine", "pine.raw", 1024, 1024, Image.FORMAT_R8)
+	texture("grove", "grove.raw", 1024, 1024, Image.FORMAT_RGBA8)
 	for city in ["praca", "tokyo", "bhutan"]:
 		if city == "tokyo":
 			texture("harbour", "tokyo.water", 2048, 384, Image.FORMAT_RGB8)

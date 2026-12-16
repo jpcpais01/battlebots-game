@@ -24,6 +24,8 @@ var exiting = 0.
 var accumulator = 0.
 var cheer = 0.
 var stand_response = 0.
+var audience_drive = 0.
+var audience_pose = 0.
 var shake := 0.
 var last_impact := -1.
 var lit := false
@@ -287,6 +289,15 @@ func apply(frame, t):
 		poses[i] = data[2]
 		bot.pose(data[2], t)
 		bot.damage(data[3], data[4])
+	if !sim.sky:
+		# Use the actual displayed positions even on a replay or during walkouts.
+		var focus = Vector3.ZERO
+		var watching = 0
+		for i in bots.size():
+			if !director or frame[i][9] >= 0:
+				focus += bots[i].position
+				watching += 1
+		venue.people.set_shader_parameter("focus",Vector2(focus.x,focus.z)/maxi(1,watching))
 	if director:
 		director.label_bots(bots, frame)
 
@@ -811,7 +822,15 @@ func update(dt):
 			var drone = referee.advance(sim, HEIGHTS[style])
 			# Replay viewing time never advances a rotor or actuator. The
 			# damage trace, replay and first live pose share this same phase.
-			var tick = [key, WALKOUT + sim.clock, foley.take(), drone, cheer, flash, flash_rgb]
+			# The audio hits immediately. Pass the visual impulse through two
+			# short lags on the fight clock so a knockdown cannot teleport
+			# hundreds of seated fans to standing in the same frame.
+			if history.is_empty():
+				audience_drive = stand_response
+				audience_pose = stand_response
+			audience_drive = lerpf(audience_drive, cheer, .189)
+			audience_pose = lerpf(audience_pose, audience_drive, .147)
+			var tick = [key, WALKOUT + sim.clock, foley.take(), drone, audience_pose, flash, flash_rgb]
 			for i in bots.size():
 				tick.append(fx[i].record(key[i], bots[i].scale.y))
 			if suit:

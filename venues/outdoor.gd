@@ -22,11 +22,14 @@ func build(index, detailed):
 	architecture.shader = preload("res://venues/architecture.gdshader")
 	surface = ShaderMaterial.new()
 	surface.shader = preload("res://venues/surface.gdshader")
+	surface.set_shader_parameter("relief",preload("res://venues/relief.jpg"))
 	var sun = load("res://venues/" + city + "_sun.res") if index != 2 else null
 	for shader in [surface, architecture]:
 		shader.set_shader_parameter("place", index)
 		shader.set_shader_parameter("shadow_map", sun)
 		shader.set_shader_parameter("finish_map", preload("res://finish.png"))
+	if index != 2:
+		architecture.set_shader_parameter("grove",load("res://venues/grove.res"))
 	if index == 2:
 		architecture.set_shader_parameter("windows",load("res://facade.res"))
 		architecture.set_shader_parameter("waterfront",load("res://venues/harbour.res"))
@@ -46,7 +49,7 @@ func build(index, detailed):
 	horizon.set_shader_parameter("clouds", preload("res://weather.png"))
 	if index == 3:
 		architecture.set_shader_parameter("pine",load("res://venues/pine.res"))
-		horizon.set_shader_parameter("ridge",load("res://summit.jpg"))
+		horizon.set_shader_parameter("ridge",load("res://venues/himalaya.jpg"))
 	dome.mesh = BoxMesh.new()
 	dome.scale = Vector3.ONE*500.
 	dome.material_override = horizon
@@ -57,6 +60,8 @@ func build(index, detailed):
 	var metal = ShaderMaterial.new()
 	metal.shader = preload("res://cage.gdshader")
 	metal.set_shader_parameter("venue", true)
+	metal.set_shader_parameter("place",index)
+	metal.set_shader_parameter("relief",preload("res://venues/relief.jpg"))
 	var deck_mesh = Forge.new()
 	deck_mesh.paint("ffffff")
 	var rows = []
@@ -100,7 +105,18 @@ func bank(side, turn, metal, detailed, rows):
 		f.box(Vector3(x,.46,.046),Vector3(.114,.94,.18),frame,.009)
 		f.box(Vector3(x,.927,.046),Vector3(.157,.071,.21),trim,.009)
 		if plaza:
-			f.box(Vector3(x+.63,.442,-.013),Vector3(1.122,.013,.012),"641c14")
+			for h in [.184,.498]:
+				f.box(Vector3(x+.63,h,-.013),Vector3(1.122,.011,.012),"481917")
+			for s in [-1,1]:
+				f.box(Vector3(x+s*.092,.38,-.019),Vector3(.046,.511,.047),"39191a")
+				f.box(Vector3(x+s*.092,.384,-.048),Vector3(.013,.476,.016),"d8a968")
+		elif !neon:
+			for k in range(-1,2):
+				f.box(Vector3(x+.628+k*.292,.48,.009),Vector3(.052,.227,.054),trim)
+			f.box(Vector3(x,.812,-.035),Vector3(.137,.099,.063),"ab5429")
+		else:
+			for k in 6:
+				f.box(Vector3(x+.128+k*.046,.258,-.029),Vector3(.019,.084,.013),trim,0.,Vector3(0,0,-.39),1.,true)
 		if detailed:
 			for h in [.14,.59,.79]:
 				f.rod(Vector3(x,h,-.052),Vector3(x,h,-.071),.021,trim,6)
@@ -110,12 +126,30 @@ func bank(side, turn, metal, detailed, rows):
 		elif !plaza:
 			for s in [-1,1]:
 				f.box(Vector3(x+.63,.59,.031),Vector3(.064,.55,.067),frame,0.,Vector3(0,0,s*.97))
+	# Cap the apron and tie the steps to the ground. Keep the entrances open.
 	if !neon or side%2:
+		var riser = "532524" if plaza else "161e2c" if neon else "321e1c"
+		var top = rows.back()
+		var end = top.x-RADIUS+.33
+		f.box(Vector3(0,top.y*.5,end),Vector3(top.x*.83,top.y+.55,.16),riser)
+		f.box(Vector3(0,top.y+.29,end),Vector3(top.x*.83,.067,.19),trim)
 		for row in rows:
 			var width = row.x*.82843
-			f.box(Vector3(0,row.y-.32,row.x-RADIUS),Vector3(width,.61,.618 if detailed else 1.24),
+			f.box(Vector3(0,row.y*.5-.088,row.x-RADIUS),Vector3(width,row.y+.146,.624 if detailed else 1.24),
 				"64332a" if plaza else "242532" if neon else "503426")
 			f.box(Vector3(0,row.y-.032,row.x-RADIUS-.29),Vector3(width,.049,.107),"998779" if !neon else "434d69")
+			for sign_pos in [-1,1]:
+				var x = (width*.5-.165)*sign_pos
+				var z = row.x-RADIUS
+				f.box(Vector3(x,row.y+.032,z),Vector3(.32,.107,.52),riser)
+				f.box(Vector3(x,row.y+.072,z-.27),Vector3(.304,.027,.039),trim,0.,Vector3.ZERO,1.,true)
+				f.box(Vector3(x,row.y+.376,z+.12),Vector3(.046,.729,.052),frame)
+				f.box(Vector3(x,row.y+.74,z+.12),Vector3(.08,.069,.089),trim)
+		for s in [-1,1]:
+			var a = Vector3(s*(rows[0].x*.4142-.164),rows[0].y+.73,rows[0].x-RADIUS+.12)
+			var b = Vector3(s*(top.x*.4142-.164),top.y+.73,top.x-RADIUS+.12)
+			f.rod(a,b,.032,trim,6)
+			f.rod(a-Vector3.UP*.326,b-Vector3.UP*.326,.019,frame,5)
 	if neon:
 		halo(glow,Vector3(0,.876,.02),Vector2(span,.49),trim,9.)
 		halo(glow,Vector3(0,.29,-.026),Vector2(span,.32),trim,9.)
@@ -124,9 +158,29 @@ func bank(side, turn, metal, detailed, rows):
 			f.box(loc,Vector3(.32,.23,.26),"0a111c")
 			f.box(loc-Vector3.BACK*.14,Vector3(.287,.127,.03),"d6f5ff",0.,Vector3.ZERO,1,true)
 			halo(glow,loc-Vector3.BACK*.19,Vector2(1.86,.97),"96e5ff",7.)
+	if !neon:
+		# Individual lamps follow the catenary of the suspended festival cables.
+		if plaza and side%2==0:
+			for j in range(-14,15):
+				var x = j*.819
+				var y = 4.73+.94*pow(x/12.,2.)
+				halo(glow,Vector3(x,y,10.896-RADIUS),Vector2(.78,.74),"ffbe6c",7.)
+	else:
+		for x in [-7.3,7.3]:
+			halo(glow,Vector3(x,6.21,13.55-RADIUS),Vector2(4.8,2.3),"78c5ff",7.)
+		if side%2:
+			halo(glow,Vector3(0,6.14,13.58-RADIUS),Vector2(15.,2.4),"539afe",9.)
+		if side==2:
+			for j in 32:
+				var a = j*PI/16.
+				var p = Vector3(4.+11.31*cos(a),12.+11.31*sin(a),42.9-RADIUS)
+				halo(glow,p,Vector2(3.1,3.1),"5bceff" if j%2 else "fb7491",7.)
+		if side%2==0:
+			for j in range(-10,11):
+				halo(glow,Vector3(j*10.,5.56,57.59-RADIUS),Vector2(4.86,3.86),"ffd492",7.)
 	var section = f.finish(self,metal)
 	fence.append(section)
-	if neon:
+	if glow.vertices:
 		glow.finish(section,haze_mat)
 	var sign = Label3D.new()
 	sign.font = preload("res://pitlane.ttf")
