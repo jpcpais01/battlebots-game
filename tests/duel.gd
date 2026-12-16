@@ -107,6 +107,10 @@ func test():
 	assert(!Duel.valid([0,1,1,1,1,1,0,0,0,6]))
 	assert(!a.room.receive(PackedInt32Array([1,2])))
 	print("PASS invalid invite, lobby, profile validation and pairing")
+	a.action("venues")
+	a.action("stage/2")
+	b.action("venues")
+	b.action("stage/1")
 	a.action("ringside")
 	for n in 50:
 		step()
@@ -143,6 +147,7 @@ func test():
 		step()
 	assert(before == a.room.tick and a.room.peer_held and a.audio.paused and b.audio.paused)
 	b.action("arena")
+	assert(a.arena.location_id == 2 and b.arena.location_id == 1)
 	for i in 20:
 		step()
 	assert(a.room.tick > before and b.bout.sim.fence_radius == a.bout.sim.fence_radius)

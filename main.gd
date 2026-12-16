@@ -1,5 +1,6 @@
 extends Node3D
 const WorkshopLight = ["ff922e", "23f5ff", "ffc344", "bf62ff", "", "ff4251", "35ffa6"]
+const Outdoor = preload("res://venues/outdoor.gd")
 const Hall = preload("res://hall.gd")
 const Chassis = preload("res://chassis.gd")
 const Spec = preload("res://spec.gd")
@@ -73,6 +74,8 @@ var ar_light = LightMode.FULL
 var quiet = false
 const AR = preload("res://ar_view.gd")
 var ar
+var location_id := 0
+var selecting_venue := false
 var choosing = ""
 const Duel = preload("res://duel.gd")
 var room
@@ -130,7 +133,7 @@ func _ready():
 	add_child(lighting)
 	garage = Hall.new().hangar()
 	add_child(garage)
-	arena = Hall.new().arena(full_detail)
+	arena = build_arena()
 	add_child(arena)
 	globe = Globe.new()
 	add_child(globe)
@@ -144,6 +147,7 @@ func _ready():
 
 
 const fields = [
+	"location_id",
 	"finisher",
 	"boost",
 	"beach",
@@ -172,6 +176,8 @@ func valid_field(key, value):
 	if typeof(initial) != typeof(value):
 		return false
 	match key:
+		"location_id":
+			return value >= 0 and value < Outdoor.NAMES.size()
 		"parts", "owned", "runs", "cups":
 			if value.size() != initial.size():
 				return false
@@ -258,14 +264,30 @@ func set_graphics(option, index):
 			ar_light = index
 	configure_quality()
 	if old_detail != full_detail:
-		var old_arena = arena
-		arena = Hall.new().arena(full_detail)
-		arena.visible = old_arena.visible
-		add_child(arena)
-		old_arena.queue_free()
+		replace_arena()
 		rebuild()
 	if save() != OK:
 		tell("Could not save graphics settings")
+
+
+func build_arena():
+	if !location_id:
+		return Hall.new().arena(full_detail)
+	return Outdoor.new().build(location_id, full_detail)
+
+
+func replace_arena():
+	var old_arena = arena
+	arena = build_arena()
+	arena.visible = old_arena.visible
+	add_child(arena)
+	old_arena.hide()
+	old_arena.queue_free()
+
+
+func sync_venue_light():
+	lighting.venue_light = arena.location_id if arena.visible and !ar else 0
+	RenderingServer.global_shader_parameter_set(&"venue_light", lighting.venue_light)
 
 
 func configure_quality():
@@ -323,6 +345,7 @@ func room_menu(view = "duel"):
 	# A fresh invite must not be interpreted as a rematch on the results screen.
 	if page == "result":
 		go("home")
+	selecting_venue = false
 	choosing = view
 	fade = .22
 
@@ -418,6 +441,7 @@ func go(next, keep_room = false):
 	call_time = -1.
 	if island and island.visible:
 		island.leave(garage)
+	selecting_venue = false
 	choosing = ""
 	if page == "skins":
 		hero.reparent(garage, false)
@@ -449,6 +473,7 @@ func go(next, keep_room = false):
 	var summit = page in ["fight","result"] and match_type == "sky"
 	RenderingServer.global_shader_parameter_set(&"summit_light", summit)
 	arena.visible = page in ["fight", "result"] and !summit
+	sync_venue_light()
 	lighting.visible = garage.visible or arena.visible or page == "skins" or summit
 	if !lighting.visible:
 		lighting.trim_slots(0)
@@ -539,6 +564,9 @@ func start(kind, in_room = false):
 		foe = (cup * 2 + round_no + 1) % Spec.names.size()
 		if foe == bot_name:
 			foe = (foe + 1) % Spec.names.size()
+	# The venue is local presentation. Never change room seeds or floor dimensions.
+	if kind != "sky" and arena.location_id != location_id:
+		replace_arena()
 	arena.set_event(
 		Spec.venues[cup] if kind == "cup" else "2 V 2" if kind == "team" else "1 V 1",
 		["28b2e8", "e56d21", "df2950", "1dbd92", "714eef"][cup] if kind == "cup" else "41729d"
@@ -576,6 +604,7 @@ func start(kind, in_room = false):
 		ar = AR.new()
 		add_child(ar)
 		arena.visible = false
+		sync_venue_light()
 		bout.tracked_camera = true
 		bout.referee.visible = false
 		bout.visible = false
@@ -602,6 +631,7 @@ func close_ar():
 	cam.set_perspective(36., .05, 4000.)
 	bout.visible = true
 	arena.visible = !bout.suit
+	sync_venue_light()
 	lighting.visible = true
 	bout.return_to_arena()
 
@@ -662,6 +692,10 @@ func finish():
 
 
 func back():
+	if selecting_venue:
+		selecting_venue = false
+		hud.queue_redraw()
+		return
 	if selecting_finisher:
 		selecting_finisher = false
 		hud.queue_redraw()
@@ -938,6 +972,15 @@ func action(id):
 		"fight", "again", "cup":
 			fade = .32
 			choosing = "quick" if id == "fight" else match_type if id == "again" else "cup"
+		"venues":
+			selecting_venue = choosing in ["quick", "cup", "team", "lobby"]
+		"stage":
+			if selecting_venue and valid_field("location_id", idx) and id == "stage/" + str(idx):
+				selecting_venue = false
+				location_id = idx
+				fade = .18
+				if save() != OK:
+					tell("Could not save arena preference")
 		"team", "shuffle":
 			if choosing in ["quick", "team"]:
 				draw_teams()

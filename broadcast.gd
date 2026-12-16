@@ -797,6 +797,8 @@ func update(dt):
 			cheer = move_toward(cheer, 0., .63 / 60.)
 			flash.w = move_toward(flash.w, 0., 2.08 / 60.)
 			sim.tick(1. / 60)
+			if !suit and !tracked_camera and venue.location_id:
+				venue.footing.record(sim)
 			if duel:
 				duel.observe(sim)
 			for event in sim.events:

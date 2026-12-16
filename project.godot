@@ -23,6 +23,10 @@ textures/vram_compression/import_etc2_astc=true
 [audio]
 driver/enable_input=true
 [shader_globals]
+venue_light={
+"type": "int",
+"value": 0
+}
 summit_light={
 "type": "bool",
 "value": false

@@ -19,6 +19,7 @@ varying vec3 wn;
 
 global uniform bool economy;
 global uniform bool summit_light;
+global uniform int venue_light;
 const vec3 SUMMIT_KEY = vec3(-.349,.62,-.703);
 global uniform vec3 room_light;
 global uniform vec4 room_key;
@@ -36,6 +37,9 @@ global uniform vec3 enamel_b;
 varying vec4 nearby;
 varying float visibility;
 const vec3 KEY=vec3(-.396,.867,.301);
+vec3 arena_key(){
+	return venue_light==1 || venue_light==3 ? normalize(vec3(-.81,1.,.48)) : KEY;
+}
 
 // Project the head, torso and gloves along the same key as the deck
 // shadows. Penumbra grows with separation. A zero radius disables a hand.
@@ -69,7 +73,7 @@ void vertex(){
 	VERTEX=crushed(lp);
 	wp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
 	wn=MODEL_NORMAL_MATRIX*NORMAL;
-	vec3 source=summit_light ? SUMMIT_KEY : KEY;
+	vec3 source=summit_light ? SUMMIT_KEY : arena_key();
 	if(room_key.w>0.) source=room_key.xyz;
 	visibility=1.;
 	if(fighter_a[0].w>0.) visibility-=.91*shade(wp,fighter_a,source);
@@ -249,7 +253,7 @@ void fragment(){
 	if(ar>0. && room_beam.w>.001){
 		sunlit=ground_light(wp.xz+room_beam.xy*max(0.,wp.y));
 	}
-	vec3 source=summit_light ? SUMMIT_KEY : mix(KEY,room_key.xyz,ar);
+	vec3 source=summit_light ? SUMMIT_KEY : mix(arena_key(),room_key.xyz,ar);
 	float key=max(0.,dot(n,source))*visibility*sunlit;
 	float soft=max(0.,dot(n,vec3(.75,.16,.64)));
 	vec3 c;
@@ -407,7 +411,17 @@ void fragment(){
 		if(prior_dent.w>0.) c=scuff(c,lp,prior_dent,prior_axis,prior_shear,spec,key,older_heat.x,brittle);
 		c=scuff(c,lp,dent,axis_grade,shear,spec,key,residual_heat,brittle);
 	}
-	if(summit_light){
+	if(venue_light==1 || venue_light==3){
+		vec3 ground=venue_light==1?vec3(.96,.61,.31):vec3(.68,.35,.18);
+		vec3 sky=venue_light==1?vec3(.56,.78,1.):vec3(.69,.85,1.);
+		vec3 daylight=mix(ground,sky,smoothstep(-.33,.16,r.y));
+		float sheen=pow(max(0.,dot(r,source)),36.);
+		c=c*vec3(1.05,1.015,.97)+daylight*(.082+.18*fresnel+.066*bare)+vec3(1.,.87,.57)*sheen*.7;
+	}else if(venue_light==2){
+		vec3 neon=mix(vec3(1.,.08,.27),vec3(.03,.78,1.),smoothstep(-.34,.34,r.x));
+		float rail=max(0.,1.-abs(r.y+.16)*3.);
+		c=c*vec3(.92,.958,1.04)+neon*(.21*fresnel+.23*rail*rail*(.38+.62*bare));
+	}else if(summit_light){
 		float horizon=smoothstep(-.24,.21,r.y);
 		vec3 daylight=mix(vec3(.21,.32,.41),vec3(.62,.85,1.),horizon);
 		float sheen=pow(max(0.,dot(r,SUMMIT_KEY)),28.);

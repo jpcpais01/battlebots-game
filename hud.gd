@@ -916,6 +916,42 @@ const Flight = preload("res://sky_duel.gd")
 const ALPINE = preload("res://skybreak.jpg")
 
 
+const VENUES = [
+	VIEWS[0], preload("res://venues/praca.jpg"),
+	preload("res://venues/tokyo.jpg"), preload("res://venues/bhutan.jpg")
+]
+
+
+func venue_picker():
+	modal("CHOOSE ARENA", 1084, 606)
+	var y = h*.5-184
+	txt("Your selection is saved on this device", mid+506, y-64, 18, DIM, 2)
+	for i in VENUES.size():
+		var id = "stage/" + str(i)
+		var x = mid-508 + (i%2)*516
+		var top = y + (i>>1)*229
+		var image = VENUES[i]
+		var col = Color(game.Outdoor.INKS[i])
+		var selected = i == game.location_id
+		var hot = hover == id or pressed == id
+		var card = Rect2(x,top,500,214)
+		var height = image.get_width() * card.size.y / card.size.x
+		var crop = Rect2(0, (image.get_height()-height)*.37, image.get_width(),height)
+		draw_texture_rect_region(image,card,crop)
+		fade(x,top+99,500,115,Color("06122100"),Color("030b15fa"),true)
+		if selected or hot:
+			draw_rect(card, col if selected else WHITE, false, 3.)
+		if selected:
+			surface(x+15,top+14,124,30,Color("071526"),DARK,5.)
+			path([x+26,top+29,x+31,top+34,x+41,top+23],col,3.)
+			title("SELECTED",x+50,top+29,15,WHITE)
+		rect(x+19,top+145,4,50,col)
+		title(game.Outdoor.REGIONS[i],x+34,top+153,16,col,0,292,1.)
+		title(game.Outdoor.NAMES[i],x+34,top+182,30,WHITE,0,385,.98)
+		icon("next",x+465,top+175,27,col)
+		region(id,x,top,500,214)
+
+
 func launch_picker():
 	var adjust = game.choosing == "sky"
 	modal("SKYBREAK" if adjust else "PLAY", 1084, 578)
@@ -962,6 +998,7 @@ func launch_picker():
 		return
 	# Keep the solo routes together. Group the two social modes at the
 	# same visual weight, with space for readable labels at phone scale.
+	button("venues","ARENAS",x+179,y-99,221,59,false,"scenery",true)
 	button("team", "2V2 TEAM FIGHT", x + 416, y - 99, 284, 59, false, "duo")
 	button("duel", "MULTIPLAYER", x + 716, y - 99, 300, 59, false, "link")
 	for i in 3:
@@ -971,7 +1008,7 @@ func launch_picker():
 		region(id, left, y, 328, 327)
 		var hot = hover == id or pressed == id
 		var base = Color("0d1d2c")
-		var image = [VIEWS[0], ALPINE, VIEWS[1]][i]
+		var image = [VENUES[game.location_id], ALPINE, VIEWS[1]][i]
 		var width = image.get_height() * 328. / 217.
 		draw_texture_rect_region(image, Rect2(left, y, 328, 217),
 				Rect2((image.get_width() - width) * .5, 0, width, image.get_height()))
@@ -981,7 +1018,7 @@ func launch_picker():
 		rect(left + 15, y + 14, 3, 24, col)
 		title(["1V1", "OPEN AIR", "CAMERA"][i], left + 69, y + 29, 15, WHITE, 1)
 		title(["ARENA", "SKYBREAK", "AUGMENTED REALITY"][i], left + 19, y + 234, 27, col, 0, 255, .94, true)
-		txt(["Ringside broadcast", "Flight, missiles and evasion", "Fight on a real surface"][i], left + 19, y + 279, 18, WHITE)
+		txt([game.Outdoor.NAMES[game.location_id], "Flight, missiles and evasion", "Fight on a real surface"][i], left + 19, y + 279, 18, WHITE)
 		icon("next", left + 301, y + 234, 23, WHITE if hot else col)
 		fade(left, y + 324, 328, 3, col, Color(col, .4))
 		if hot:
@@ -994,6 +1031,7 @@ func team_picker():
 	modal("2V2   TEAM FIGHT", 1084, 578)
 	var y = h*.5-166
 	var x = mid-508
+	button("venues","ARENAS",x+523,y-99,224,59,false,"scenery",true)
 	button("shuffle","SHUFFLE LINEUP",x+763,y-99,253,59)
 	for side in 2:
 		var start = x+side*534
@@ -1011,7 +1049,7 @@ func team_picker():
 			txt(Spec.models[4][kit[4]]+"   /   "+Spec.models[5][kit[5]],start+96,cy+18,18,WHITE)
 	title("VS",mid,y+142,21,DIM,1)
 	txt("Both bots hear your calls. Knock out both rivals or lead on points at the bell.",mid,y+279,19,WHITE,1)
-	button("normal","ARENA",x,y+313,492,64,true)
+	button("normal",game.Outdoor.NAMES[game.location_id],x,y+313,492,64,true)
 	button("augmented","AUGMENTED REALITY",x+524,y+313,492,64,false,"",true)
 	txt("AR uses your camera and ARCore. Choose a safe area away from traffic.",mid,y+401,16,DIM,1)
 
@@ -1068,7 +1106,10 @@ func room_picker():
 	var y = h*.5-285
 	var x = mid-480
 	var room = game.room
-	txt("1V1    /    FRIENDLY",mid+474,y+55,17,SKY,2,2)
+	if room and room.paired():
+		button("venues","ARENAS",mid+244,y+25,228,58,false,"scenery",true)
+	else:
+		txt("1V1    /    FRIENDLY",mid+474,y+55,17,SKY,2,2)
 	if game.choosing == "join":
 		title("ENTER ROOM CODE",x+4,y+179,31,WHITE,0,410,.88,true)
 		code_strip(game.digits,x+4,y+220)
@@ -1083,7 +1124,7 @@ func room_picker():
 		code_pad(mid + 28, y + 139)
 		return
 	if !room:
-		draw_texture_rect(VIEWS[0],Rect2(x,y+130,453,220),false)
+		draw_texture_rect(VENUES[game.location_id],Rect2(x,y+130,453,220),false)
 		fade(x,y+226,453,124,Color("06101b00"),Color("06101bf5"),true)
 		title("YOUR CORNER",x+20,y+314,30,WHITE,0,393,.88,true)
 		room_corner(x+5,y+370,0,game.Duel.profile(game))
@@ -1113,9 +1154,10 @@ func room_picker():
 		var left = x+3+i*513
 		var col = SKY if i else ORANGE
 		var id = "tabletop" if i else "ringside"
-		draw_texture_rect_region(VIEWS[i],Rect2(left,y+310,440,165), Rect2(0,20,VIEWS[i].get_width(),VIEWS[i].get_width()*.375))
+		var picture = VIEWS[1] if i else VENUES[game.location_id]
+		draw_texture_rect_region(picture,Rect2(left,y+310,440,165), Rect2(0,20,picture.get_width(),picture.get_width()*.375))
 		fade(left,y+370,440,105,Color("07142600"),Color("051120f9"),true)
-		title("AUGMENTED REALITY" if i else "ARENA",left+22,y+442,27,col,0,366,.9,true)
+		title("AUGMENTED REALITY" if i else game.Outdoor.NAMES[game.location_id],left+22,y+442,27,col,0,366,.9,true)
 		icon("next",left+405,y+442,24,col)
 		rect(left,y+475,440,3,col)
 		region(id,left,y+310,440,168)
@@ -1127,6 +1169,9 @@ func room_picker():
 
 func view_picker():
 	regions.clear()
+	if game.selecting_venue:
+		venue_picker()
+		return
 	if game.choosing in ["duel","join","lobby"]:
 		room_picker()
 		return
@@ -1137,6 +1182,7 @@ func view_picker():
 		launch_picker()
 		return
 	modal("CHOOSE YOUR VIEW", 1012, 552)
+	button("venues","ARENAS",mid+244,h*.5-251,228,58,false,"scenery",true)
 	var y = h * .5 - 150
 	for i in 2:
 		var x = mid - 472 + i * 481
@@ -1144,7 +1190,7 @@ func view_picker():
 		var col = ORANGE if !i else SKY
 		var hot = hover == id or pressed == id
 		region(id, x, y, 463, 306)
-		draw_texture_rect(VIEWS[i], Rect2(x, y, 463, 216), false)
+		draw_texture_rect(VIEWS[1] if i else VENUES[game.location_id], Rect2(x, y, 463, 216), false)
 		fade(x, y + 124, 463, 92, Color("06111e00"), Color("081322"), true)
 		fade(x, y + 216, 463, 90, Color("081322"), Color("0e1e2d") if !hot else Color("20374b"), true)
 		if i:
@@ -1158,7 +1204,7 @@ func view_picker():
 			draw_circle(Vector2(x + 36, y + 35), 5, ORANGE)
 			txt("LIVE", x + 49, y + 34, 16, WHITE, 0, 2)
 		title("NORMAL" if !i else "AUGMENTED REALITY", x + 23, y + 227, 27, col, 0, 371)
-		txt("Watch from the arena" if !i else "Place bots on a real surface", x + 24, y + 269, 19, WHITE)
+		txt(game.Outdoor.NAMES[game.location_id] if !i else "Place bots on a real surface", x + 24, y + 269, 19, WHITE)
 		icon("next", x + 421, y + 249, 29, col)
 		rect(x, y + 303, 463, 3, col)
 		if hot:
@@ -1558,6 +1604,8 @@ func introductions(b, y):
 	var t = show.time
 	var right = w - hud_x
 	var label = "MULTIPLAYER" if game.room else Spec.venues[game.cup].to_upper() if game.match_type == "cup" else "QUICK FIGHT"
+	if game.location_id:
+		label = game.Outdoor.NAMES[game.location_id]
 	fight_panel(hud_x,hud_top+4,236,36,Color("132537db"),Color("060d18ec"))
 	stripe(hud_x,hud_top+4,4,36,ORANGE,0.)
 	txt("LIVE",hud_x+17,hud_top+22,16,ORANGE,0,2)

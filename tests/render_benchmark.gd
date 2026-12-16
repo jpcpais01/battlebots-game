@@ -25,8 +25,15 @@ func run():
 	game.parts = [0, 0, 0, 0, 0, 0]
 	game.paint = 0
 	game.rebuild()
-	for scene in (["garage", "octagon"] if mode.is_empty() else ["octagon"]):
-		if scene == "octagon":
+	var compare = OS.get_environment("BB_ARENAS") == "1" and !mode.is_empty()
+	var scenes = ["garage", "octagon"] if mode.is_empty() else ["octagon"]
+	if compare:
+		scenes = game.Outdoor.NAMES
+	for scene in scenes:
+		if compare:
+			game.go("home")
+			game.location_id = scenes.find(scene)
+		if scene != "garage":
 			seed(3)
 			game.start("quick")
 			game.action("skip")

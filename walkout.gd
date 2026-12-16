@@ -189,14 +189,16 @@ func present(b, dt):
 	else:
 		var wide = smoothstep(WIDE,6.13,time)
 		var settle = smoothstep(6.78,DURATION,time)
-		var h = lerpf(4.66,2.18,wide)
+		var outdoor = b.venue.location_id != 0
+		var h = lerpf(5.3 if outdoor else 4.66,2.18,wide)
 		var r = lerpf(10.3,3.57*maxf(a[0].height,a[1].height),wide)
-		var angle = lerpf(-.39,.02,wide)
+		var angle = lerpf([-.39, -.22, .19, -.58][b.venue.location_id],.02,wide)
 		b.angle = lerpf(angle,.27,settle)
 		r = lerpf(r,7.24*maxf(1.,maxf(a[0].height,a[1].height)*.995)+.19,settle)
 		c.position = Vector3(sin(b.angle)*r,lerpf(h,1.24,settle),cos(b.angle)*r)
-		c.fov = 36.
-		c.look_at(Vector3(0,lerpf(lerpf(1.11,level+.163,wide),1.31,settle),0))
+		c.fov = lerpf(61.,36.,wide) if outdoor else 36.
+		var target = [1.11,4.41,3.54,2.88][b.venue.location_id]
+		c.look_at(Vector3(0,lerpf(lerpf(target,level+.163,wide),1.31,settle),0))
 		var glint = 1.-smoothstep(.0,.21,absf(time-TOUCH))
 		b.set_light(Vector4(0.,level,.5,.122*glint), Vector3(.88,.96,1.))
 	var pip = b.referee
@@ -241,6 +243,9 @@ func build_gate(hall, i, detailed):
 	portal.position.x = s*hall.RADIUS
 	portal.rotation.y = -s*PI*.5
 	var tint = TINT[i]
+	# Keep the corner signals, but match the staging to its surroundings.
+	var arch = ["1b2839","793120","14233d","642b23"][hall.location_id]
+	var trim = ["24354a","d19854","28456c","d7a044"][hall.location_id]
 	var f = Forge.new()
 	var light = Forge.new()
 	f.box(Vector3(0,1.97,-1.96),Vector3(4.44,4.2,.09),"060c14")
@@ -250,7 +255,7 @@ func build_gate(hall, i, detailed):
 		var z = .08-.586*k
 		for side in [-1,1]:
 			var foot = Vector3(1.69*side,0,z)
-			f.box(foot+Vector3.UP*1.41,Vector3(.33,2.82,.33),"1b2839",.038)
+			f.box(foot+Vector3.UP*1.41,Vector3(.33,2.82,.33),arch,.038)
 			f.box(foot+Vector3(0.,1.44,.175),Vector3(.244,2.81,.036),"0c121c")
 			for h in 6:
 				var pos = foot+Vector3(-.052*side,.289+h*.426,.208)
@@ -258,10 +263,10 @@ func build_gate(hall, i, detailed):
 				f.box(pos+Vector3(.097*side,.12,0.),Vector3(.02,.102,.049),"dae8ff",0.,Vector3.ZERO,1,true)
 			f.box(foot+Vector3(-.181*side,1.39,0.),Vector3(.024,2.63,.081),tint,0.,Vector3.ZERO,1,true)
 			var corner = foot+Vector3(-.264*side,2.963,0)
-			f.box(corner,Vector3(.334,.781,.319),"24354a",.026,Vector3(0,0,.785*side))
+			f.box(corner,Vector3(.334,.781,.319),trim,.026,Vector3(0,0,.785*side))
 			f.box(corner+Vector3(0.,0.,.174),Vector3(.058,.743,.023),tint,0.,Vector3(0,0,.785*side),1,true)
 			hall.halo(light,foot+Vector3(0,1.45,.31),Vector2(.86,3.44),tint,11.)
-		f.box(Vector3(0,3.214,z),Vector3(2.42,.352,.33),"101927")
+		f.box(Vector3(0,3.214,z),Vector3(2.42,.352,.33),arch)
 		f.box(Vector3(0,3.23,z+.18),Vector3(2.32,.055,.04),tint,0.,Vector3.ZERO,1,true)
 		for j in 5:
 			var lamp = Vector3((j-2)*.438,3.087,z+.183)

@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["1.2.0", "Three new arenas", "Open Play and tap Arenas. Choose the red rails and sand of Praça do Sol in Portugal, the neon waterfront of Tokyo Bay in Japan or the mountain courtyard of Tiger Ridge in Bhutan. Your choice carries over to 2v2, cups and your view of multiplayer fights. Grand Arena is still available."],
 	["1.1.3", "In-game updates", "Open Settings and tap Check for Updates. See the latest Android version and file size before downloading. BattleBots checks the file and signing certificate before you approve installation in Android."],
 	["1.1.2", "Keeping the action in view", "Follow all four fighters with wider team shots and a smoother return from replay. Watch kicks fold back off a block and heat fade from each dent. Matching multiplayer colors now get corner markers. Pausing holds both booths. Update both phones for private fights."],
 	["1.1.1", "Back on your feet", "Watch a downed bot brace, shift its weight and reach for support between Pip’s calls. All 37 parts have new weight and durability tuning. Both players need this update for private duels."],

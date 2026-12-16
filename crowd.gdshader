@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded,cull_disabled;
 uniform sampler2D figures : filter_linear_mipmap,repeat_disable;
 uniform float cheer;
+uniform int place;
 uniform bool tunnels;
 uniform float clock;
 uniform vec3 team:source_color;
@@ -54,6 +55,10 @@ void vertex(){
 	// Travelling light catches raised hands and shoulders across a section.
 	tint+=lamp*head*follow*(.086+.19*reaction);
 	tint+=wave*mix(vec3(.045,.31,.53),vec3(.59,.15,.04),warm)*(.33+.56*head);
+	if(place==1 || place==3){
+		float sun=clamp(.27-.79*NORMAL.x+.48*NORMAL.z,0.,1.);
+		tint+=vec3(.18,.161,.145)+vec3(.58,.461,.315)*sun*(.23+.72*head);
+	}
 	// Phones rise section by section on the sound of the count.
 	// Use the replay clock, keeping each seat stable through a rewind.
 	float screen=smoothstep(.42,.98,sin(clock*1.17+phase*37.));

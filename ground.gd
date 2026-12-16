@@ -5,6 +5,7 @@ const Rig = preload("res://rig.gd")
 const DIM = Color("050919")
 const UP = Vector3.UP
 const KEY = Vector3(.456, 0, -.347)
+var venue_light := 0
 var slope = KEY
 var density = 1.
 var spread = .046
@@ -215,6 +216,10 @@ func redraw(cam, actors, showroom = false, eco = false, referee = null, room = n
 	slope = Vector3(.563, 0., 1.134) if summit else KEY
 	density = 1. if eco else .49
 	spread = .102 if eco else .046
+	if !summit and !showroom and !room and venue_light in [1,3]:
+		slope = Vector3(.81, 0., -.48)
+		spread = .071 if eco else .024
+		density *= 1.17
 	floor_light = room
 	var projected = !eco
 	if room:

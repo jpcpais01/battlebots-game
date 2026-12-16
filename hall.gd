@@ -1,5 +1,6 @@
 extends Node3D
 const Forge = preload("res://forge.gd")
+var location_id := 0
 var fence = []
 var banners = []
 var sponsor = []
@@ -549,6 +550,11 @@ func arena(detailed := true):
 			)
 	f.trans = Transform3D.IDENTITY
 	f.finish(self, mat)
+	seat_crowd(rows, detailed)
+	return self
+
+
+func seat_crowd(rows, detailed):
 	var sections = []
 	for i in 16:
 		sections.append(Forge.new())
@@ -561,6 +567,9 @@ func arena(detailed := true):
 		capacity += 8 * count
 		for side in 8:
 			var angle = TAU * side / 8.
+			if location_id == 2 and side % 2 == 0:
+				capacity -= count
+				continue
 			var turn = Basis(Vector3.UP, angle)
 			for i in count:
 				var x = (i - .5 * (count - 1) + seed_rng.randf_range(-.21, .21)) * pitch
@@ -581,8 +590,10 @@ func arena(detailed := true):
 	people.shader = preload("res://crowd.gdshader")
 	people.set_shader_parameter("figures", preload("res://supporters.png"))
 	for section in sections:
-		terraces.append(section.finish(self, people))
-	return self
+		if section.vertices:
+			terraces.append(section.finish(self, people))
+		else:
+			terraces.append(null)
 
 
 func set_event(label, color):
@@ -610,7 +621,8 @@ func sight(cam, cheer, clock = 0.):
 	# silhouettes along the edges of the remaining blocks.
 	for i in terraces.size():
 		var a = (i + .5) * TAU / terraces.size()
-		terraces[i].visible = cam.global_basis.z.dot(Vector3(sin(a), 0, cos(a))) < .43
+		if terraces[i]:
+			terraces[i].visible = cam.global_basis.z.dot(Vector3(sin(a), 0, cos(a))) < .43
 	people.set_shader_parameter("cheer", cheer)
 	haze_mat.set_shader_parameter("clock", clock)
 	haze_mat.set_shader_parameter("surge", minf(1., cheer))
@@ -618,5 +630,6 @@ func sight(cam, cheer, clock = 0.):
 	# Match the end of each beam to the light pool on the mat, including
 	# freeze frames and replay. Evaluate the sweep only once per frame.
 	var sway = .36 * sin(clock * .63)
-	surface.set_shader_parameter("sway", sway)
+	if !location_id:
+		surface.set_shader_parameter("sway", sway)
 	haze_mat.set_shader_parameter("sway", sway)
