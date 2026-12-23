@@ -50,10 +50,13 @@ func test():
 			assert(venue.wings.size() == (9 if index == 2 else 8))
 			assert(venue.capacity > 60)
 			var audience = 0
-			for bank in venue.terraces:
+			for sector in venue.terraces.size():
+				var bank = venue.terraces[sector]
 				if bank:
 					audience += bank.multimesh.instance_count
-					assert(bank.multimesh.mesh == venue.Spectators.model(quality==0))
+					var tier = venue.Spectators.Detail.RAIL if sector%2==0 else venue.Spectators.Detail.BANK
+					if quality: tier = venue.Spectators.Detail.ECO
+					assert(bank.multimesh.mesh == venue.Spectators.model(tier))
 			assert(audience==venue.capacity)
 			if quality == 0:
 				seats[index] = venue.capacity

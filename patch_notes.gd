@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["1.2.2", "Faces in the crowd", "Watch the front rows lean forward, follow a strike and break into cheers. Fans in all four arenas have new faces, clothing and gestures. The closest seats get extra detail in Full. Eco keeps the changing expressions and reactions."],
 	["1.2.1", "In the stands", "Fans at ringside turn to follow the action, clap, film and rise to their feet. Look for festival lamps and café windows in Portugal, the observation wheel on Tokyo Bay and painted temple galleries at Tiger Ridge. The three courts have new surfaces, stairs and railings."],
 	["1.2.0", "Three new arenas", "Open Play and tap Arenas. Choose the red rails and sand of Praça do Sol in Portugal, the neon waterfront of Tokyo Bay in Japan or the mountain courtyard of Tiger Ridge in Bhutan. Your choice carries over to 2v2, cups and your view of multiplayer fights. Grand Arena is still available."],
 	["1.1.3", "In-game updates", "Open Settings and tap Check for Updates. See the latest Android version and file size before downloading. BattleBots checks the file and signing certificate before you approve installation in Android."],

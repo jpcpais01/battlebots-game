@@ -21,7 +21,7 @@ func render():
 	stage.add_child(camera)
 	var cloth=ShaderMaterial.new()
 	cloth.shader=preload("res://venues/ringside.gdshader")
-	cloth.set_shader_parameter("wardrobe",preload("res://venues/portraits.png"))
+	Fans.dress(cloth)
 	cloth.set_shader_parameter("studio",true)
 	cloth.set_shader_parameter("clock",2.57)
 	cloth.set_shader_parameter("cheer",.841)
@@ -31,9 +31,9 @@ func render():
 	for i in 64:
 		var x=(3.5-i%8)*1.9
 		var y=(3.5-(i>>3))*1.9-.503
-		var params=Color((i+.5)/64.,rng.randf(),rng.randf(),rng.randf())
+		var params=Color((i%36+.5)/36.,rng.randf(),rng.randf(),rng.randf())
 		cast.append([Transform3D(Basis(Vector3.UP,rng.randf_range(-.27,.27)),Vector3(x,y,0)),params])
-	stage.add_child(Fans.bank(cast,cloth,true))
+	stage.add_child(Fans.bank(cast,cloth,Fans.Detail.RAIL))
 	await process_frame
 	await RenderingServer.frame_post_draw
 	var pic=stage.get_texture().get_image()

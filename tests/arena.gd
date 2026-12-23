@@ -46,11 +46,37 @@ func run():
 		assert(!hall.fence.front().visible and hall.fence[4].visible)
 		assert(!hall.terraces.front().visible and hall.terraces[8].visible)
 		var faces = 0
+		var cast = {}
+		var wardrobe = {}
+		var looks = {}
+		for key in ["faces","calm","apparel"]:
+			var tex = hall.people.get_shader_parameter(key)
+			assert(tex.get_width() == tex.get_height() and tex.get_width() <= 1024)
+			assert(tex.get_image().has_mipmaps())
+		assert(hall.people.get_shader_parameter("faces") != hall.people.get_shader_parameter("calm"))
 		for sector in hall.terraces:
 			var row = sector.multimesh
-			assert(row.use_custom_data and row.instance_count>10)
+			assert(row.use_custom_data and row.use_colors and row.instance_count>10)
+			# Dummy rendering has no instance data to read back.
+			if DisplayServer.get_name() != "headless":
+				var previous = -1
+				for i in row.instance_count:
+					var seat = row.get_instance_custom_data(i)
+					var person = floori(seat.r*36.)
+					var outfit = mini(15,floori(seat.a*16.))
+					assert(person >= 0 and person < 36 and outfit >= 0 and outfit < 16)
+					# Check the front seats where repeat neighbours are most conspicuous.
+					if row.instance_count < 20:
+						assert(previous != person)
+					previous = person
+					cast[person] = true
+					wardrobe[outfit] = true
+					looks[Vector2i(person,outfit)] = true
 			faces += row.mesh.surface_get_array_index_len(0) * row.instance_count / 3
 			faces += sector.get_child(0).mesh.surface_get_array_index_len(0) / 3
+		if DisplayServer.get_name() != "headless":
+			assert(cast.size() == 36 and wardrobe.size() == 16 and looks.size() > 200)
+		assert(faces <= (280000 if detailed else 90000))
 		if detailed:
 			full_faces = faces
 		else:

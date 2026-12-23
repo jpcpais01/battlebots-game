@@ -545,7 +545,10 @@ func seat_crowd(rows, detailed):
 			var turn = Basis(Vector3.UP, angle)
 			for i in count:
 				var x = (i - .5*(count-1) + seed_rng.randf_range(-.089,.089)) * pitch
-				var block = posmod(side*2 - int(x < 0.),16)
+				# Keep the front rail and the remaining rows in separate
+				# batches. Both share the same side and visibility test.
+				var second = row > 0 if seat.x < 10.83 else x < 0.
+				var block = posmod(side*2 - int(second),16)
 				var yaw = angle + x / seat.x + seed_rng.randf_range(-.107,.107)
 				var p = turn * Vector3(x, seat.y, seat.x + seed_rng.randf_range(-.039,.039))
 				var size = seed_rng.randf_range(.873,1.05)
@@ -554,7 +557,10 @@ func seat_crowd(rows, detailed):
 				if seat.x < 10.83:
 					# Lower banks sit on the steps. The first row has room for knees behind the rail.
 					p.y += .041 if !location_id else .101
-					var params = Color((face+.5)/64.,seed_rng.randf(),seed_rng.randf(),seed_rng.randf())
+					# Stagger the cast between rows. No repeated faces among
+					# adjacent seats, even on the more densely packed tiers.
+					face = (i*13 + row*8 + side*17) % 36
+					var params = Color((face+.5)/36.,seed_rng.randf(),seed_rng.randf(),seed_rng.randf())
 					near[block].append([Transform3D(facing,p),params])
 				else:
 					var crowd = sections[block]
@@ -563,7 +569,7 @@ func seat_crowd(rows, detailed):
 					supporter(crowd, face, seed_rng.randf()*TAU)
 	people = ShaderMaterial.new()
 	people.shader = preload("res://venues/ringside.gdshader")
-	people.set_shader_parameter("wardrobe",preload("res://venues/portraits.png"))
+	Spectators.dress(people)
 	if !location_id:
 		upper = ShaderMaterial.new()
 		upper.shader = preload("res://crowd.gdshader")
@@ -572,7 +578,8 @@ func seat_crowd(rows, detailed):
 		if near[i].is_empty():
 			terraces.append(null)
 			continue
-		var node = Spectators.bank(near[i],people,detailed)
+		var detail = Spectators.Detail.RAIL if i%2==0 else Spectators.Detail.BANK
+		var node = Spectators.bank(near[i],people,detail if detailed else Spectators.Detail.ECO)
 		add_child(node)
 		terraces.append(node)
 		if sections[i].vertices:
@@ -606,7 +613,7 @@ func sight(cam, cheer, clock = 0.):
 	# Cull entire seating blocks behind the camera and leave intact
 	# silhouettes along the edges of the remaining blocks.
 	for i in terraces.size():
-		var a = (i + .5) * TAU / terraces.size()
+		var a = ((i+1)>>1) * TAU / 8.
 		if terraces[i]:
 			terraces[i].visible = cam.global_basis.z.dot(Vector3(sin(a), 0, cos(a))) < .43
 	people.set_shader_parameter("cheer", cheer)

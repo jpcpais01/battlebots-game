@@ -1,5 +1,22 @@
 # Playtest record
 
+## 1.2.2 — Faces in the crowd
+
+- Compared seed 43 after 97 ticks at 30 Hz, with matching broadcast, close and oblique views. The original figures had hard-edged shirt stripes, frozen expressions, tube elbows and mitten hands. Rebuilt the lower stands around 36 fictional adults with paired focused and cheering portraits and 16 clothing designs. The new atlases were generated for this project. Animated jaw, neck, shoulder lean, elbows, fingers, knees and staggered reactions share the replay clock. Grand Arena's high balconies use 64 orthographic captures of the new people. Recaptured the three outdoor arena cards.
+- The first close-up showed pointed skulls and flat hair. Rounded the crown, added side locks, changed the lighting at the hairline and switched the knee and elbow to continuous rings. The first detailed build put 155,616 crowd triangles into Eco. Shared ring vertices, tapered endpoints, three mesh tiers and per-instance skin swatches brought Grand Arena to 274,672 triangles for 5,640 spectators in Full and 88,736 for 2,832 in Eco, across all sectors before culling.
+- Godot 4.7.2 GLES, llvmpipe 640 × 360, seed 3. Averaged across 48 measured frames after warm-up using tests/render_benchmark.gd. Columns include the entire scene. Full before values are a fresh 1.2.1 baseline. Eco before values come from the 1.2.1 record below.
+
+| Venue | Full primitives before → after | Eco primitives before → after | Draws Full / Eco, unchanged |
+| --- | ---: | ---: | ---: |
+| Grand Arena | 289,738 → 272,986 | 90,890 → 88,577 | 195 / 146 |
+| Praça do Sol | 276,265 → 261,339 | 89,288 → 87,168 | 180 / 131 |
+| Tokyo Bay | 192,360 → 190,200 | 64,171 → 63,473 | 185 / 136 |
+| Tiger Ridge | 213,682 → 212,474 | 70,256 → 68,121 | 178 / 129 |
+
+- Final software median frame times in the same order were 370 / 396 / 382 / 385 ms in Full and 38 / 41 / 35 / 44 ms in Eco. The baseline ran during host setup, so wall time is unsuitable for a speedup claim. The face blend uses a second texture sample. All three crowd atlases are capped at 1024 × 1024 with mipmaps. Faces can repeat across rows and hands can overlap at close angles. No physical phone GPU, installation or AR tracking test.
+- Passed the arena mesh, expression and diversity checks, all six outdoor venue and replay combinations from source and again from exported APK assets, team AR fallback, Skybreak isolation, cups, 88 interface targets, 75 patch notes, team controls, walkout, referee, and duel sync through 3,364 ticks. Recorded a seven-second silent 960 × 540 sample at 24 fps with a live bout followed by a staged camera and cheer sweep in Praça do Sol.
+- Verified ARM64 games.battlebots.pit 1.2.2 (75), SDK 24 minimum / 36 target, 89,920,543 bytes. APK passed asset comparison, footprint test, ZIP integrity, 16 KB zipalign and v2/v3 signature checks. Same certificate as 1.2.1. APK SHA-256 `411308cd90e5cd61ce245bfe7ec0aebaed8eb54363bdedc2730935ff9680647f`.
+
 ## 1.2.1 — Crowd and scenery
 
 - Compared seed 43 at a fixed ringside angle, at the walkout and in regular broadcast shots. The old atlas stretched whole arms and repeated the same figures at the rail. The front banks now share an articulated mesh, with separate seat transforms, 64 original head and jersey maps, two-link arm poses and head turns toward the displayed action. The distant indoor decks use an orthographic bake of the same model. Each outdoor spectator is a 3D instance. Reduced geometry in Eco omits accessories, including phones.

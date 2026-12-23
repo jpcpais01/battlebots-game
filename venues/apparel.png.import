@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://caea1muc52hl7"
-path="res://.godot/imported/portraits.png-42049cc2d3e6aeb54659d8eb1c5797e2.ctex"
+uid="uid://1d3nmhi5xsy7"
+path="res://.godot/imported/apparel.png-618e0ea91398f5357bf25523dfb39724.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://venues/portraits.png"
-dest_files=["res://.godot/imported/portraits.png-42049cc2d3e6aeb54659d8eb1c5797e2.ctex"]
+source_file="res://venues/apparel.png"
+dest_files=["res://.godot/imported/apparel.png-618e0ea91398f5357bf25523dfb39724.ctex"]
 
 [params]
 
@@ -36,5 +36,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=1024
 detect_3d/compress_to=0
