@@ -51,12 +51,12 @@ func check_arc(kit, lift, hz):
 	return heights
 
 
-func check_bout(glove_clash = false):
+func check_bout(jab_tick = 9):
 	# Reproduce the interrupted jab directly. Footwork changes can
 	# change which attack the AI chooses in a complete seeded bout.
-	# Seed 17 keeps both timings on the same piston line. With one
-	# tick less extension the glove catches the piston. A tick earlier
-	# and the exposed forearm takes the full blow.
+	# The ram extends sooner than the old straight. The jab at tick
+	# nine exposes the forearm. At ten and eleven the glove catches it.
+	var glove_clash = jab_tick > 9
 	var sim = Bout.new([KITS[0], KITS[1]], 17)
 	for j in 2:
 		var fighter = sim.fighters[j]
@@ -71,7 +71,7 @@ func check_bout(glove_clash = false):
 	var landed = false
 	var ticks = 0
 	for i in 150:
-		if i == (11 if glove_clash else 10):
+		if i == jab_tick:
 			sim.attack(1, "Jab")
 		var striking = a.state == "Jab" and a.clock >= a.entry
 		sim.tick(DT)
@@ -528,7 +528,8 @@ func run():
 	# legs under the full wing assembly both need additional clearance.
 	check_deck([1, 3, 0, 3, 0, 1])
 	check_deck([3, 1, 3, 2, 3, 3])
-	check_bout(true)
+	check_bout(11)
+	check_bout(10)
 	check_bout()
 	print("Peak head ", max_head, " knee ", max_knee, " lowest resting vertex ", low)
 	print("PASS impact direction, shoulder order, skid distance, sweeps, gravity, independent heel contact, interrupted strike, articulated reach, planted recovery and deck clearance")

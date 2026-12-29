@@ -833,21 +833,34 @@ static func sequence(a, p, kicking):
 				p.arc_out = (1.-2.*smoothstep(.19,.99,phase))*p.hit
 				p.jet = smoothstep(.23,.45,phase)*(1.-smoothstep(.945,1.,phase))
 			"Crosscut":
-				p.chest_turn += a.side * (.21 * p.wind - .29 * p.shoulder_drive)
+				# Start the turn in the belt. The elbow stays high until
+				# the shoulder has cleared the outside of the guard.
+				p.hip_turn += a.side * (.12 * p.wind - .171 * p.hip_drive)
+				p.chest_turn += a.side * (.201 * p.wind - .182 * p.shoulder_drive)
+				p.cut = smoothstep(.16, .91, minf(phase, a.strike_stop + .19)) * settle
 			"Lift Hook":
-				p.hip_turn -= a.side * .25 * p.hip_drive
-				p.chest_turn *= .72
+				p.hip_turn -= a.side * .198 * p.hip_drive
+				p.chest_turn *= .71
+				p.lift = smoothstep(.04, .82, minf(phase, a.strike_stop + .18)) * settle
 			"Piston Punch":
-				# First the arm, then the short high-pressure stroke.
-				p.ram = .24 * smoothstep(.36, .78, drive) * (1. - back) ** 2
+				# First align the cylinder with the target. Drop pressure
+				# at the valve before the arm folds back to guard.
+				p.ram = .24 * smoothstep(.29, .749, drive) * (1. - back) ** 2
+				p.hip_turn *= .81
+				p.chest_turn *= .84
 			"Arc Flash":
 				p.chest_turn += a.side * (.21 * p.wind - .17 * p.shoulder_drive)
 			"Pile Driver":
-				p.chest_turn *= .58
+				# Open the hips to make space over the brow, keep the
+				# shoulder elevated, then commit the mass to the drop.
+				p.cut = smoothstep(.151, .91, minf(phase, a.strike_stop + .19)) * settle
+				p.chest_turn *= .75
 			"Lance Strike":
 				# Expose the guide rails before lunging over the lead leg.
-				p.ram = (.091 * load + .294 * smoothstep(.23, .91, drive)) * (1. - back)
-				p.hip_turn -= a.side * .23 * p.hip_drive
+				p.ram = (.091 * load + .294 * smoothstep(.165, .886, drive)) * (1. - back)
+				p.hip_turn -= a.side * .242 * p.hip_drive
+				p.chest_turn -= a.side * .094 * p.shoulder_drive
+				p.lunge = smoothstep(-.202, .613, minf(phase, a.strike_stop + .21)) * settle
 
 
 # Direct punches drive from the elbow through the shoulder line. Hooks
@@ -912,6 +925,84 @@ static func boxing(p, shoulder: Vector3, ready: Vector3, length: float) -> Vecto
 				fold = Vector3(.012 * side, .044, -.032)
 			shot = ready.lerp(drive, u) + lane * sin(PI * u)
 	return shot.lerp(ready, release) + fold * (4. * release * (1. - release))
+
+
+# Powered arcs have their own hinge paths. The target supplies a bearing,
+# never an endpoint to brake at. A hit stops this same path at the physical
+# contact phase. Return from the arrested position, not a complete swing.
+static func powered_fist(p, shoulder: Vector3, ready: Vector3, length: float) -> Vector3:
+	var s: float = p.side
+	var u: float = p.sweep
+	var line: Vector3 = p.target - shoulder
+	var reach := minf(length, line.length() + .138)
+	var axis := line.normalized()
+	var shot: Vector3
+	var fold: Vector3
+	match p.move:
+		"Piston Punch":
+			# Square up behind the cylinder and advance it with the
+			# elbow tucked. Leave room for the second stage to fire.
+			var load := shoulder + Vector3(-.092 * s, -.16, .334) * length
+			load.y += clampf(line.y * .28, -.108, .142)
+			var start := ready.lerp(load, p.charge)
+			var stroke := minf(length, maxf(.487, line.length() - .095))
+			var guide := shoulder + axis * stroke
+			shot = start.lerp(guide, u) + Vector3(.022 * s + p.cast, .044, -.081) * sin(PI * u)
+			fold = Vector3(s * .134, -.188, -.263)
+		"Lance Strike":
+			# With the far shoulder turned away, lead with the point
+			# and let the thrust finish as the lead knee bends.
+			var load := shoulder + Vector3(-.171 * s, -.121, .378) * length
+			var start := ready.lerp(load, p.charge)
+			var aim := shoulder + axis * minf(length, maxf(.48, line.length() - .158))
+			shot = start.lerp(aim, u)
+			shot += Vector3(p.cast, -.06, 0.) * sin(PI * u)
+			fold = Vector3(-s * .047, .148, -.162)
+		"Arc Flash":
+			# Show the coil under the outside elbow. A broad ascending
+			# sweep touches the far side of the guard on the way in.
+			var load := shoulder + Vector3(.442 * s, -.486, .286) * length
+			var start := ready.lerp(load, p.charge)
+			var ray := axis.rotated(Y, s * (1.361 - 1.761 * u) * p.arc / .554 + p.cast)
+			ray.y += -.363 * sin(PI * u) + .244 * u
+			var sweep := shoulder + ray.normalized() * reach
+			shot = start.lerp(sweep, smoothstep(.014, .577, u))
+			fold = Vector3(.044 * s, .413, -.147)
+		"Pile Driver":
+			# The cuff passes over the guard as the elbow opens. Turn
+			# down through the crown instead of reaching out to meet it.
+			var high := shoulder + Vector3(.136 * s, .832, .244) * length
+			var raise := ready.lerp(high, p.charge)
+			var angle := lerpf(-.861, .658, smoothstep(.08, .954, u))
+			var forward := Vector3(0., 0., 1.)
+			var blade := forward.slerp(axis, smoothstep(.08, .52, u)).rotated(X, angle)
+			blade.x += (.194 * s + p.cast) * (1. - u)
+			var hammer := shoulder + blade.normalized() * reach
+			shot = raise.lerp(hammer, smoothstep(0., .29, u))
+			fold = Vector3(s * .212, -.635, -.078)
+		"Crosscut":
+			# Descend diagonally across the center line. Lead with the
+			# outside rail and accelerate sideways just before contact.
+			var cocked := shoulder + Vector3(.537 * s, .383, .219) * length
+			var outward := ready.lerp(cocked, p.charge)
+			var angle: float = (1.42 - 2.003 * u) * p.arc / .616
+			var radial := axis.rotated(Y, s * angle + p.cast)
+			radial.y += .497 * (1. - 1.65 * u)
+			var swipe := shoulder + radial.normalized() * reach
+			shot = outward.lerp(swipe, smoothstep(0., .444, u))
+			fold = Vector3(-s * .254, -.334, -.16)
+		"Lift Hook":
+			# Fold the elbow to wind below the ribs. Drive up through
+			# the seam and curl the forearm back over the raised elbow.
+			var scoop := shoulder + Vector3(.085 * s, -.634, .312) * length
+			var start := ready.lerp(scoop, p.charge)
+			var angle: float = (.644 - 1.38 * u) * p.dip / .514
+			var radial := axis.rotated(X, angle)
+			radial.x += (s * .132 + p.cast) * sin(PI * u)
+			var rising := shoulder + radial.normalized() * reach * lerpf(.596, 1., smoothstep(.07, .721, u))
+			shot = start.lerp(rising, smoothstep(.0, .39, u))
+			fold = Vector3(.057 * s, .321, -.213)
+	return shot.lerp(ready, p.release) + fold * p.fold
 
 
 # A roundhouse is a swing of two links around the hip. The thigh turns
@@ -1268,14 +1359,15 @@ static func solve(kit, p, time):
 			shift -= side * .095 * thrust
 			stroke_pitch = .068 * hip_drive
 		"Crosscut":
-			shift += side * (.078*wind - .105*hip_drive)
-			bank = side * (.24*wind - .28*shoulder_drive)
-			stroke_pitch = .21*shoulder_drive
+			shift += side * (.08 * wind - .12 * hip_drive)
+			lean += .054 * hip_drive
+			bank = side * (.181 * wind + .223 * hip_drive - .51 * p.cut)
+			stroke_pitch = -.134 * wind + .173 * p.cut
 		"Lift Hook":
-			low += .225*wind - .065*shoulder_drive
-			lean += .087*wind
-			bank = side * (.19*hip_drive - .27*wind)
-			stroke_pitch = -.173*shoulder_drive
+			low += .202 * p.charge - .267 * p.lift
+			lean += .077 * p.charge
+			bank = side * (.24 * p.lift - .316 * wind)
+			stroke_pitch = -.276 * p.lift
 		"Reap Kick":
 			low += .092*chamber
 			bank = side * .27*chamber
@@ -1285,21 +1377,26 @@ static func solve(kit, p, time):
 			lean -= .115*chamber
 			bank = side*.161*chamber
 		"Piston Punch":
-			low += .12 * wind + .067 * punch
-			lean -= .091 * fold
-			stroke_pitch = .105 * wind - .151 * fold
+			low += .143 * wind + .068 * punch
+			lean += .054 * hip_drive - .113 * fold - .053 * wind
+			bank = side * (-.143 * wind + .121 * shoulder_drive)
+			stroke_pitch = .078 * wind - .185 * fold
 		"Arc Flash":
 			low += .196 * wind - .041 * shoulder_drive
 			shift += side * (.086 * wind - .046 * shoulder_drive)
 			bank = side * (-.36 * wind + .206 * shoulder_drive)
 			stroke_pitch = -.155 * shoulder_drive
 		"Pile Driver":
-			low += .149 * shoulder_drive - .07 * wind
-			stroke_pitch = -.384 * wind + .186 * shoulder_drive
+			low += .27 * p.cut - .056 * p.charge
+			lean += .12 * hip_drive - .059 * wind
+			bank = side * (.192 * p.charge - .31 * p.cut)
+			stroke_pitch = -.383 * wind + .304 * p.cut
 		"Lance Strike":
-			low += .144 * hip_drive + .066 * wind
-			lean += .092 * hip_drive
-			stroke_pitch = .192 * shoulder_drive - .135 * wind
+			low += .209 * p.lunge + .044 * wind
+			lean += .153 * p.lunge
+			bank = side * (.151 * hip_drive - .069 * wind)
+			shift -= side * .107 * p.lunge
+			stroke_pitch = .244 * shoulder_drive - .175 * wind
 		"Rocket Knee":
 			low += .078 * wind - .127 * knee
 			lean += .118 * knee - .133 * wind
@@ -1604,20 +1701,12 @@ static func solve(kit, p, time):
 			elif punching:
 				if side == s:
 					extension = punch
-					var draw = Vector3(.135 * s, -.16, -.222)
+					var draw = V
 					match action:
-						"Crosscut":
-							draw = Vector3(.31*s,.313,-.173)
-						"Lift Hook":
-							draw = Vector3(.06*s,-.5,-.221)
 						"Jab":
 							draw = Vector3(.026 * s, -.04, -.09)
-						"Piston Punch":
-							draw = Vector3(.052 * s, -.32, -.34)
-						"Lance Strike":
-							draw = Vector3(-.083 * s, -.125, -.128)
-						"Arc Flash":
-							draw = Vector3(.244 * s, -.59, -.238)
+						"Cross", "Solar Flare":
+							draw = Vector3(.135 * s, -.16, -.222)
 						"Hook":
 							draw = Vector3(.235 * s, -.058, -.135)
 						"Body hook":
@@ -1626,8 +1715,6 @@ static func solve(kit, p, time):
 							draw = Vector3(.235 * s, .456, -.154)
 						"Uppercut":
 							draw = Vector3(.084 * s, -.34, -.258)
-						"Pile Driver":
-							draw = Vector3(.083 * s, .824, -.26)
 					hand += draw * wind
 					hand.z -= p.get("draw_back", 0.)
 					if action in BOXING:
@@ -1638,25 +1725,17 @@ static func solve(kit, p, time):
 						var brace = Vector3(s*.183+target.x*.38,lerpf(1.59,target.y,.37),span)
 						hand = hand.lerp(brace,punch)
 					else:
-						hand = hand.lerp(target, punch)
-						hand += Vector3(s * arc + p.cast, -dip * .78, 0) * arc_out
-						hand += Vector3(-s * arc * .47 - p.cast, dip * .45, .076) * p.through
-						hand += Vector3(-s * .065, .086, -.129) * fold
-					match action:
-						"Piston Punch":
-							hand += Vector3(.121 * s, -.22, -.222) * fold
-						"Arc Flash":
-							hand += Vector3(.11 * s, .27, 0.) * fold
-						"Pile Driver":
-							hand += Vector3(.289 * s, -.42, .038) * fold
+						hand = powered_fist(p, shoulder, hand, length1 * 1.986)
 				else:
 					var cover = Vector3(s * .23, 2.09 - .4 * low, .434)
 					if posture:
 						cover = face + Vector3(s * (.121 + Spec.glove_size[kit[4]]), -.065, .192)
 						cover.z = maxf(cover.z, shoulder.z + .247)
 					if action == "Lance Strike":
-						cover = Vector3(.747 * s, 1.62, -.16)
-					hand = hand.lerp(cover, shoulder_drive * .86)
+						cover = shoulder + Vector3(.487 * s, -.322, -.513)
+						hand = hand.lerp(cover, p.lunge)
+					else:
+						hand = hand.lerp(cover, shoulder_drive * .86)
 					hand += Vector3(s * .26, -.185, -.186) * overrun
 			if posture and posture.cover[j] > .002 and !(s == side and punching):
 				var shell = posture.cover_hand(kit, face, shoulder, s)
@@ -1750,11 +1829,12 @@ static func solve(kit, p, time):
 				# A hooking elbow opens level with the fist. A straight stays tucked.
 				var flare = clampf(arc * 1.56, 0., 1.) * shoulder_drive
 				pole = pole.lerp(Vector3(s, -.09, -.2), flare)
-				if action == "Overhand":
+				if action in ["Overhand", "Pile Driver", "Crosscut"]:
 					# Start raising the elbow during preparation. Waiting
 					# for extension leaves no time to roll the shoulder.
 					var wheel = clampf(.85 * wind + .41 * p.charge + .49 * shoulder_drive, 0., 1.)
-					pole = pole.lerp(Vector3(s * .98, .94, -.51), wheel)
+					var up = .94 if action == "Overhand" else (.452 if action == "Crosscut" else 1.37)
+					pole = pole.lerp(Vector3(s * .98, up, -.51), wheel)
 				# A jammed punch can fold almost back to the shoulder. Keep
 				# the bend hint away from the line of the forearm in that case.
 				if p.has("checked"):

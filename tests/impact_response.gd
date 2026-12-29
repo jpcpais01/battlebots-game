@@ -4,6 +4,8 @@ extends SceneTree
 const Bout = preload("res://bout.gd")
 const KITS = preload("res://tests/footwork.gd").KITS
 const DT = 1. / 60.
+var total = Vector3.ZERO
+var stroke = 0.
 
 
 func trial(move, n):
@@ -32,6 +34,12 @@ func trial(move, n):
 				assert(age < 0)
 				age = 0
 				peak = 0.
+				# Use the actual swept velocity before the solver seats
+				# the striking surface against the moving plate.
+				var motion = Basis(Vector3.UP, -a.yaw) * event[12]
+				motion.x *= -a.side
+				total += motion
+				stroke += a.pose.ram
 		if age < 0:
 			continue
 		if age >= 15 or a.state != move:
@@ -60,14 +68,30 @@ func _init():
 			continue
 		var before = hits
 		var worst = 0.
+		total = Vector3.ZERO
+		stroke = 0.
 		for n in 24:
 			var depth = trial(move, n)
 			hits += int(depth >= 0.)
 			deep += int(depth > .05)
 			worst = maxf(worst, depth)
-		print(move, " hits ", hits - before, " peak overlap ", worst)
 		assert(hits - before >= 19, move)
 		assert(worst < (.075 if move == "Rocket Knee" else .05))
+		var velocity = total / (hits - before)
+		print(move, " hits ", hits - before, " peak overlap ", worst, " cut/up/forward ", velocity)
+		# Distinct strokes should remain legible on a range of builds,
+		# including when a guard stops them short of full extension.
+		match move:
+			"Pile Driver":
+				assert(velocity.y < -4.)
+			"Crosscut":
+				assert(velocity.x > 4.5 and velocity.y < 0.)
+			"Lift Hook":
+				assert(velocity.y > 5. and velocity.z > 3.)
+			"Piston Punch", "Lance Strike":
+				assert(velocity.z > 10. and stroke / (hits - before) > .052)
+			"Arc Flash":
+				assert(velocity.x > 6. and velocity.y > 3.5)
 	assert(hits >= 510 and deep <= 2)
 	print("PASS ", hits, " contacts, ", deep, " over 5 cm")
 	quit()

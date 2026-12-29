@@ -38,7 +38,7 @@ static func prepare(sim, id, owner = 0):
 
 const Finisher = Bout.Finisher
 # These seed the fighters' motion at the final bell.
-const SEEDS = [197, 13, 0, 7, 13, 63]
+const SEEDS = [197, 0, 0, 7, 13, 63]
 var game
 
 
@@ -70,6 +70,21 @@ func check_rules():
 	a.broken[4] = 1
 	assert(!Finisher.available(sim, a, 2) and !Finisher.available(sim, a, 0))
 	assert(Finisher.available(sim, a, 3))
+	# This opening now skims the outside of a glove. Even a low
+	# health target and a favorable trigger roll need a solid hit.
+	sim = Bout.new(PAIRS[Finisher.HELIX], 13)
+	prepare(sim, Finisher.HELIX)
+	sim.seconds = 89.5
+	sim.clock = sim.seconds
+	var brushed = false
+	for tick in 29:
+		sim.tick(1. / 60.)
+		for event in sim.events:
+			if event[0] == "hit" and event[1] == 0:
+				assert(event[3] == 4 and event[4] < 2.)
+				brushed = true
+		assert(!sim.finishing)
+	assert(brushed)
 	# A final swing across empty space must not produce an automatic KO.
 	sim = Bout.new(PAIRS[0], 13)
 	prepare(sim, 0)
