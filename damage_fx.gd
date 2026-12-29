@@ -322,6 +322,43 @@ func vent(e, t, dt, sound, cam):
 		plume(e, tip, cycle, burst, active, strength * (.69 if e.electric else 1.))
 
 
+func strike_deck(impact: Array, elapsed: float, mass: float, first: bool):
+	var p: Vector3 = impact[1]
+	var n: Vector3 = impact[2]
+	var skid: Vector3 = impact[4]
+	var load := smoothstep(1.47, 7.6, impact[3]) * minf(1., .48 + .04 * mass)
+	if load < .03:
+		return
+	var u := Z if n == Y else Y
+	var v := n.cross(u)
+	var t := minf(elapsed, .48)
+	if n == Y:
+		# Powder is trapped under the leading edge and pushed out along
+		# the direction of travel. It lifts as the part bounces away.
+		for i in (2 if eco else 4):
+			var phase := i * 2.4 + p.x
+			var radial := (u * sin(phase) + v * cos(phase))
+			var origin := p + (radial * 1.11 + skid * .27) * t * (1. - t) + n * (.041 + .183 * t)
+			var size := (.14 + t * .95) * (.79 + load * .55)
+			var fade := load * .43 * (1. - smoothstep(.02, .44, t))
+			draw_soft(origin, view.scaled_local(Vector3(size, size * .63, 1.)),
+				Color(.59, .54, .51, fade), MIST, phase, t)
+	if !first or elapsed > .265:
+		return
+	# Live flecks from the severed connector. Clip each one's trail at
+	# the canvas so even a low replay camera sees a grounded release.
+	for j in range(0, int(4. + 12. * load), 2 if eco else 1):
+		var phase := p.z * 5.51 + j * 2.4
+		var radial := u * sin(phase) + v * cos(phase)
+		var launch := n * (.68 + .47 * sin(j * .76)) + radial * (1.89 + .91 * sin(j)) + skid * .43
+		var tip := p + n * .008 + launch * t - Y * 4.905 * t * t
+		if tip.y < .013:
+			continue
+		var trail := (launch - Y * 9.81 * t) * minf(.021, t)
+		var tint := Color(1., .52 - t * 1.41, .083, load * (1. - smoothstep(.072, .256, t)))
+		draw_flare(tip - trail * .5, ribbon(trail, .012, trail.slide(view.z).length() + .01), tint)
+
+
 func render(journal, t, cam, sound):
 	view = cam.global_basis
 	hot = 0
@@ -347,6 +384,17 @@ func render(journal, t, cam, sound):
 			prepare(e, j, journal.fence_radius)
 		impact(e, age)
 		debris(e, age)
+	for item in journal.debris:
+		var age: float = t - item.when
+		if age < 0. or age > item.ready - item.when + .48:
+			continue
+		var points = item.path.points
+		for k in range(points.size() - 1, -1, -1):
+			var since: float = age - points[k][0]
+			if since > .48:
+				break
+			if since >= 0.:
+				strike_deck(points[k], since, item.path.mass, k == 0)
 	sparks.visible_instance_count = hot
 	vapor.visible_instance_count = cool
 	scrap.multimesh.visible_instance_count = scrap.count

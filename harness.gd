@@ -100,6 +100,42 @@ static func sheared_joint(f, fine):
 			f.rod(root + Z * .17, root + Z * .19, .069, "d8e6e9", 5)
 
 
+# Opposite half of the coupling. Only revealed on the loose assembly,
+# where the inside of a shoulder or hip is finally visible to the camera.
+static func coupling(parent, axis: Vector3, at: Vector3, radius: float, fine: bool):
+	var f = Forge.new()
+	f.rod(-Z * .25, Z * .028, 1., "26313b", 12)
+	f.rod(Z * .028, Z * .058, .91, "81919f", 12)
+	f.rod(Z * .058, Z * .08, .85, "101927", 12)
+	f.rod(Z * .08, Z * .11, .636, "956037", 10)
+	f.rod(Z * .11, Z * .117, .55, "080c12", 10)
+	f.rod(Z * .117, Z * .19, .33, "47556b", 9)
+	f.rod(Z * .19, Z * .223, .27, "9caebb", 9)
+	f.rod(Z * .223, Z * .236, .17, "101927", 8)
+	for i in 8:
+		var ray := Vector3.RIGHT.rotated(Z, i * PI * .25)
+		var socket := ray * .742 + Z * .077
+		if i % 3 == 2:
+			# One sheared lug, one empty bolt hole.
+			f.rod(socket, socket + Z * .014, .094, "080c12", 6)
+			if i == 2:
+				f.rod(socket, socket + Z * .21 + ray * .14, .061, "d8e6e9", 5)
+			continue
+		f.rod(socket, socket + Z * .097, .084, "81919f", 6)
+		if fine:
+			f.rod(socket + Z * .097, socket + Z * .105, .042, "403c39", 5)
+	for i in 3:
+		var ray := Vector3.RIGHT.rotated(Z, 1.16 + 2.094 * i)
+		var root := ray * .44 + Z * .116
+		var tip := root + Z * (.221 + .093 * i) + ray * .11
+		f.rod(root, tip, .052, ["101927", "b67c22", "782619"][i], 5)
+		f.rod(tip, tip + ray * .17 + Z * .089, .033, "d88b51", 4)
+	var part = f.finish(parent)
+	var frame := Basis(Quaternion(Z, axis)) if axis != -Z else Basis(Vector3.UP, PI)
+	part.transform = Transform3D(frame.scaled_local(Vector3.ONE * radius), at)
+	part.set_meta(&"coupling", true)
+
+
 static func build(parent, p, axis: Vector3, zone, paint, u: Vector3, fine, random):
 	var f = Forge.new(-1, fine)
 	f.st.set_uv(Vector2.ZERO)

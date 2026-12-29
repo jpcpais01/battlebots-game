@@ -4,7 +4,7 @@ extends RefCounted
 const Rig = preload("res://rig.gd")
 const Y = Vector3.UP
 const DT = 1. / 60.
-const HISTORY = 78 # 74 replay ticks and interpolation guards
+const HISTORY = 1200 # Can rewind a delayed count or a full finisher.
 var disks := PackedVector4Array()
 var patches := []
 var center := Vector3.ZERO

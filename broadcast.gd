@@ -904,6 +904,6 @@ func update(dt):
 		if !tracked_camera:
 			referee.escort(exiting, bots[1 - sim.result], cam)
 		render_time = sim.clock + exiting
-		wear.coast(render_time)
+		wear.coast(render_time, foley)
 		wear.seek(render_time)
 	impacts.render(wear, render_time, cam, sound)

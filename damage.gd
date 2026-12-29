@@ -1,6 +1,7 @@
 extends RefCounted
 # Per-bout journal of mesh-local wounds. The replay cursor can restore the
 # exact surface and detached parts that were present on a particular tick.
+const LooseMotion = preload("res://loose_motion.gd")
 const Harness = preload("res://harness.gd")
 const FloorPart = preload("res://floor_part.gd")
 const Fracture = preload("res://fracture.gd")
@@ -117,15 +118,7 @@ func grain(axis, drag):
 	return tangent.normalized()
 
 
-func clearance(bounds, basis):
-	var low = 0.
-	var pose = Transform3D(basis, Vector3.ZERO)
-	for bound in bounds:
-		low = minf(low, (pose * bound[0] * bound[1]).position.y)
-	return .009 - low
-
-
-func detach(world, bot, zone, side, when, contact, carried, outward, impulse):
+func detach(world, bot, zone, side, when, contact, carried, outward, impulse, travel):
 	var limb = bot.limbs[side]
 	var pieces = [
 		[bot.shields[0]], [bot.shields[1]], [], [limb[0], limb[1], limb[2]], [limb[2]], [limb[3], limb[4], limb[5]]
@@ -146,6 +139,21 @@ func detach(world, bot, zone, side, when, contact, carried, outward, impulse):
 		var copy = part.duplicate()
 		group.add_child(copy)
 		copy.global_transform = part.global_transform
+		if zone >= 3 and part == pieces[0]:
+			var axis: Vector3 = -Z if zone == 4 else Vector3.RIGHT * (1 - 2 * side)
+			var maker: int = bot.parts[zone]
+			var radius: float = [.142, .073, .116, .062, .087, .083, .083][maker]
+			if zone == 4:
+				radius = .073
+			elif zone == 5:
+				radius = minf(radius, .089)
+			# The axle can be recessed deeply under a flared fairing.
+			var shell = copy.get_child(0).mesh
+			if !triangles.has(shell):
+				triangles[shell] = shell.generate_triangle_mesh()
+			var face = triangles[shell].intersect_segment(axis * .31, Vector3.ZERO)
+			var point: Vector3 = face.position if face else axis * radius
+			Harness.coupling(copy, axis, point, radius, bot.fine)
 		var meshes = [copy] if copy is MeshInstance3D else copy.get_children()
 		# Include the fitted crest in the loose helmet's rotating bounds
 		# and resting vertices without changing a fighter's hit volumes.
@@ -159,76 +167,42 @@ func detach(world, bot, zone, side, when, contact, carried, outward, impulse):
 	# Linear momentum follows the struck link. An off-center blow
 	# contributes angular momentum about the loose assembly's center.
 	var mass = preload("res://integrity.gd").loose_mass(bot.parts, zone, limb[2].visible)
-	var push = -outward * minf(3.9, impulse * .21 / mass)
-	var speed = carried.limit_length(3.) * .76 + push + Y * 1.14
-	var torque = (contact - group.global_position).cross(push)
-	var spin = (torque + Vector3(.034, -.026, .014)).normalized()
-	var rate = clampf(3. + torque.length() * 6., 3., 12.)
-	# Solve first floor contact once, using the rotating assembly's lowest
-	# corner. A long boot and a loose gauntlet should land differently.
-	var start = group.transform
-	var flight = 0.
-	var step = 1. / 30.
-	for i in 64:
-		var t = flight + step
-		var bottom = clearance(bounds, Basis(spin, rate * t) * start.basis)
-		if start.origin.y + t * (speed.y - 4.905 * t) <= bottom:
-			step *= .5
-			if step < .0005:
-				break
-		else:
-			flight = t
-	var bounce = clampf((9.81 * flight - speed.y) * (.42 - mass * .011) / 9.81, .02, .34)
-	var landing = Basis(spin, rate * (flight + .22 * bounce)) * start.basis
-	var rest = landing
-	var roll = Vector3.ZERO
-	if group.get_child_count() > 1:
-		# Let the raised end of a long limb fall toward the floor. Pick
-		# the lower resting face on either side of that roll, once.
-		var link = group.get_child(-1).position - group.get_child(0).position
-		var up = landing * link.normalized()
-		if up.y < 0.:
-			up = -up
-		var flat = up.slide(Y).normalized()
-		if flat.length_squared() < .5:
-			flat = Vector3.RIGHT
-		var down = Basis(Quaternion(up, flat)) * landing
-		rest = down
-		var height = clearance(bounds, rest)
-		for i in [-1, 1, -2, 2, -3, 3]:
-			var test = Basis(flat, i * PI / 8.) * down
-			var h = clearance(bounds, test)
-			if h < height - .009:
-				rest = test
-				height = h
-		roll = (flat - up.slide(Y)) * link.length() * .42
-	# Match the end of the analytic bounce exactly, including the lateral
-	# roll and arena clamp. Floor simulation is independent of render seeks.
-	var landing_pos = start.origin + speed.slide(Y) * (flight + .245 * bounce) + roll
-	# A tilted mesh can sit centimetres above its lowest bounding-box
-	# corner. Measure its actual vertical span once in the resting pose.
-	var low := INF
-	var tops := PackedFloat32Array()
-	for i in bounds.size():
-		var frame: Transform3D = Transform3D(rest, Vector3.ZERO) * bounds[i][0]
-		var vertices: PackedVector3Array = frame * meshes_at_rest[i].surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-		var high := -INF
-		for point in vertices:
-			low = minf(low, point.y)
-			high = maxf(high, point.y)
-		tops.append(high)
-	if !is_finite(low):
+	if bounds.is_empty():
 		group.queue_free()
 		return
-	landing_pos = landing_pos.slide(Y).limit_length(fence_radius - .56) + Y * (.005 - low)
-	var resting = Transform3D(rest, landing_pos)
+	var vector: Vector3 = travel.normalized()
+	var direction: Vector3 = (-outward * .67 + vector * .33).normalized()
+	var push := direction * minf(5.1, .242 * impulse / mass) + Y * .64
+	var link := Vector3.ZERO
+	if group.get_child_count() > 1:
+		link = group.get_child(-1).position - group.get_child(0).position
+	var start: Transform3D = group.transform
+	var path = LooseMotion.new(bounds, meshes_at_rest, start, mass, link, contact, carried, push)
 	debris.append({
-		"node": group, "start": start, "speed": speed, "when": when, "bounds": bounds,
-		"spin": spin, "rate": rate, "flight": flight, "bounce": bounce,
-		"rest": rest, "roll": roll, "resting": resting,
-		"ready": when + flight + bounce + .31, "body": FloorPart.new(bounds, resting, mass, tops, fence_radius),
+		"node": group, "start": start, "when": when, "bounds": bounds,
+		"path": path, "ready": INF, "played": 0,
+		"body": FloorPart.new(bounds, start, mass, PackedFloat32Array(), fence_radius),
 		"sound": "shell" + str(bot.parts[zone] if bot.parts[zone] != bot.Spec.FLARE else 0)
 	})
+
+
+func fly(item, t, foley = null):
+	var age: float = t - item.when
+	var path: LooseMotion = item.path
+	if !path.ready:
+		path.advance(age, fence_radius)
+		if path.ready:
+			item.resting = path.tape.back()
+			item.ready = item.when + (path.tape.size() - 1) * path.STEP
+			item.body = FloorPart.new(item.bounds, item.resting, path.mass, path.tops, fence_radius)
+	if foley:
+		while item.played < path.points.size() and path.points[item.played][0] <= age:
+			var impact = path.points[item.played]
+			var gain := -23. + minf(12., impact[3] * 1.81)
+			foley.emit(item.sound, impact[1], gain, 1.26 - .023 * path.mass, 1)
+			if impact[2] == Y and impact[3] > 3.4:
+				foley.emit(foley.mix.variant("land"), impact[1], gain - 6., 1.23 - .01 * path.mass, 1)
+			item.played += 1
 
 
 # Use the fixed-step joint pose, not the last rendered or replayed pose.
@@ -248,23 +222,24 @@ func advance_floor(t: float, fighters, foley = null):
 			for z in [-.042, .162]:
 				var p: Vector3 = foot * Vector3(0., -.012, z)
 				boots.append(Vector4(p.x, p.y, p.z, .115 * a.height))
-	if !last_boots.is_empty():
-		for item in debris:
-			if t >= item.ready:
-				var body = item.body
-				var hit = body.advance(t, last_boots, boots)
-				if hit > 0. and foley:
-					foley.emit(item.sound, body.center + body.offset,
-						-23. + minf(8., hit * 2.), 1.33 - body.mass * .021)
+	for item in debris:
+		fly(item, t, foley)
+		if t >= item.ready and !last_boots.is_empty():
+			var body = item.body
+			var hit = body.advance(t, last_boots, boots)
+			if hit > 0. and foley:
+				foley.emit(item.sound, body.center + body.offset,
+					-23. + minf(8., hit * 2.), 1.33 - body.mass * .021)
 	last_boots = boots
 
 
-func coast(t: float):
+func coast(t: float, foley = null):
 	if debris.is_empty():
 		return
 	while floor_time + FloorPart.DT <= t:
 		floor_time += FloorPart.DT
 		for item in debris:
+			fly(item, floor_time, foley)
 			if floor_time >= item.ready:
 				item.body.advance(floor_time, PackedVector4Array(), PackedVector4Array())
 
@@ -397,7 +372,7 @@ func record(bot, hit, remaining, broken, when, world, index: int):
 		# The loose copy inherits the last dent. Earlier replay materials
 		# remain untouched when we switch back to the attached version.
 		mesh.material_override = mat
-		detach(world, bot, zone, side, when, contact, carried, hit[11], hit[8])
+		detach(world, bot, zone, side, when, contact, carried, hit[11], hit[8], motion)
 	elif grade > .53 and remaining > 0. and force > .28 and process != BURN:
 		tip = Fracture.new().build(mesh, triangles[mesh.mesh], mat, point, axis,
 				tangent, zone, bot, electric, severity, random)
@@ -490,31 +465,10 @@ func seek(t):
 		obj.visible = age >= 0.
 		if age < 0.:
 			continue
-		var start = item.start
-		var flight = item.flight
-		var span = item.bounce
-		if t >= item.ready:
-			var floor_pose = item.body.pose(item.resting, t)
-			if obj.transform != floor_pose:
-				obj.transform = floor_pose
-			continue
-		var settle = smoothstep(0., .31, age - flight - span)
-		var dt = minf(age, flight)
-		var rebound = clampf(age - flight, 0., span)
-		# Friction slows both slide and spin during the first bounce. The
-		# closed form is independent of playback direction and frame rate.
-		var slide = rebound * (1. - .5 * rebound / span)
-		var basis = Basis(item.spin, (dt + slide * .44) * item.rate) * start.basis
-		var pos = start.origin + item.speed * dt - Y * 4.905 * dt * dt
-		pos += item.speed.slide(Y) * slide * .49
-		if settle > 0.:
-			basis = basis.slerp(item.rest, settle)
-			pos += item.roll * settle
-		var bottom = clearance(item.bounds, basis)
-		if settle > 0.:
-			bottom = lerpf(bottom, item.resting.origin.y, settle)
-		pos.y = maxf(bottom, pos.y) if age < flight else bottom + 4.905 * rebound * (span - rebound)
-		obj.transform = Transform3D(basis, pos.slide(Y).limit_length(fence_radius - .56) + Y * pos.y)
+		fly(item, t)
+		var pose: Transform3D = item.body.pose(item.resting, t) if t >= item.ready else item.path.at(age)
+		if obj.transform != pose:
+			obj.transform = pose
 
 
 func illuminate(flash, color):

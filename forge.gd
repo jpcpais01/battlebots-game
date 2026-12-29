@@ -326,6 +326,8 @@ func finish(parent, material = null):
 		m.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	else:
 		m.mesh = st.commit()
+	if part_key >= 0:
+		m.mesh.set_meta(&"hull_id", part_key + (10000 if fine else 0))
 	m.material_override = material if material else alloy
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(m)
