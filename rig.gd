@@ -348,7 +348,7 @@ static func single_support(a, dt, rot, center):
 	return load
 
 
-static func plant(a, dt, kicking = false):
+static func plant(a, dt, kicking = false, tie = null):
 	var rot = Basis(Y, a.yaw)
 	balance(a, dt)
 	# Jets unload the contacts. Stale world anchors during a burst or
@@ -421,6 +421,10 @@ static func plant(a, dt, kicking = false):
 	spread += (rot.x * spread_out + rot.z * (.084 * across)) * a.height
 	var until_lift = a.entry * LIFT_START - a.clock if kicking else INF
 	var locked = kicking and until_lift < duration + .025
+	var pry = Vector2.ZERO
+	if tie:
+		pry = tie.heels(a.grabbed)
+		locked = tie.throwing and tie.pull > .92
 	# sample() clears this after the settling tick. Starting a catch
 	# step on that very tick used to skip the landing altogether.
 	var recovering = a.blend_kick
@@ -530,7 +534,7 @@ static func plant(a, dt, kicking = false):
 			a.sink_speed += (.29 * length_factor + .32 * closing) / a.height
 			a.last_step = j
 			a.step = -1
-	elif locked:
+	elif locked and kicking:
 		var reach = smoothstep(a.entry, a.entry + a.exit, a.clock)
 		var end = swing_end(a)
 		var reset = reset_time(a)
@@ -573,6 +577,8 @@ static func plant(a, dt, kicking = false):
 			angle = .37 * smoothstep(.235, .736, stride) * pace
 		if j == 1 and j != swing_boot:
 			angle = maxf(angle, .34 * push)
+		if j != swing_boot:
+			angle = maxf(angle, pry[j])
 		a.heel[j] = move_toward(a.heel[j], angle, (5. if j == a.step or kicking else 3.1) * dt)
 
 	# A forward swing rotates that half of the pelvis forward. The
@@ -1299,6 +1305,10 @@ static func solve(kit, p, time):
 	# Sit into the escaping momentum while the shoulders and
 	# the free arm reach back across the supporting leg.
 	pelvis += transfer + counter * .091
+	if p.has("wrestle"):
+		pelvis += p.steer
+		stroke_pitch += p.wrestle.x
+		bank += p.wrestle.z
 	if posture:
 		pelvis += posture.weight
 		pelvis.y -= posture.compression
@@ -1535,7 +1545,7 @@ static func solve(kit, p, time):
 				hand = hand.lerp(shoulder + Vector3(-s * .163, .19, .39), inside)
 			if j == p.get("guard_side", -1):
 				hand += p.guard_flex
-			hand = hand.lerp(Vector3(.543 * s, 1.723 + haul * .445, .967), grab)
+			hand = hand.lerp(Vector3(.543 * s, 1.723 + absf(haul) * .445, .967), grab)
 			if chamber > 0.:
 				# Keep one glove near the cheek as the other arm balances the leg.
 				var balance = (
@@ -1895,6 +1905,8 @@ static func solve(kit, p, time):
 				side * high * .97 * kick
 			)
 		var bend = Vector3(.273 * s, 0, 1)
+		if p.has("wrestle"):
+			bend.x += s * p.wrestle.y
 		if down > 0.:
 			if progress > 0.:
 				# A missing front boot cannot take weight. Gather the
@@ -2135,6 +2147,12 @@ static func bind_arms(a, b, weight, pulling):
 			var line: Vector3 = inv * (a.pos - b.pos).normalized()
 			normal = (.33 * front + .67 * line + Vector3(.21 * s, -.32, 0.)).normalized()
 		var radius = (a.vol[1][7 + j * 9] + b.vol[1][slot]) / a.height
+		if pulling:
+			# As the arm runs out of reach, ease the outside hook back
+			# along the rounded pauldron towards its nearest surface.
+			var line = (shoulder - target).normalized()
+			var reach = (target - shoulder).length() - radius
+			normal = normal.slerp(line, smoothstep(1.69, 2.094, reach / length))
 		var grab = Basis.from_euler(Vector3(-.12, -s * .52, s * .39))
 		var wrist = Basis.from_euler(a.pose[k + 3]).slerp(grab, weight).get_euler()
 		var bend = a.pose[k + 1] - (shoulder + a.pose[k + 2]) * .5

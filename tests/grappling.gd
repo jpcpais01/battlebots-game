@@ -134,14 +134,48 @@ func check_misses():
 			var b = sim.fighters[1]
 			b.pos += (b.pos - sim.fighters[0].pos).normalized()
 			sim.tick(DT)
-			return sim.grip < 0 and b.hp == 155. and b.vy == 0. and b.counter > 0.
+			assert(sim.grip < 0 and b.hp == 155. and b.vy == 0. and b.counter > 0.)
+			for j in 10:
+				sim.tick(DT)
+				assert(b.down == 0. and b.air == 0.)
+			return b.hoist == Vector2.ZERO
 	return false
+
+
+func check_leverage():
+	# The very same shoulder catch should turn both ways under opposite
+	# crossing momentum. Loading, heel roll and launch all precede flight.
+	for side in [-1, 1]:
+		var sim = setup(0, 0, "Throw")
+		var a = sim.fighters[0]
+		var b = sim.fighters[1]
+		var across = Vector3.UP.cross((b.pos - a.pos).normalized()) * side
+		b.vel = across * 1.53
+		sim.catch_grip(0, 1)
+		assert(a.side == side)
+		var low = a.pose.hip.origin.y
+		var crossed = false
+		var rising = false
+		var lifting = false
+		for i in 45:
+			sim.tick(DT)
+			low = minf(low, a.pose.hip.origin.y)
+			if b.held:
+				crossed = crossed or (b.vel - a.vel).dot(across) > 1.6
+				rising = rising or (a.pose.hip.origin.y > low + .18 and b.hoist.length() > .052)
+				lifting = lifting or maxf(b.heel.x, b.heel.y) > .27
+			else:
+				assert(crossed and rising and lifting)
+				assert(a.connected and b.vel.dot(across) > .74 and b.vy > 0.)
+				break
+		assert(sim.grip < 0)
 
 
 func _init():
 	if !check_misses():
 		quit(1)
 		return
+	check_leverage()
 	for move in Bout.GRABS:
 		scored = 0
 		two_hands = 0

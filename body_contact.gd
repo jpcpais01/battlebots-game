@@ -111,7 +111,7 @@ static func pair(sim, a, b):
 			arm(sim, a, b, side)
 			if a.held and b.grabbed:
 				post(a, b, side)
-		if falling or a.broken[5] == side:
+		if a.broken[5] == side:
 			continue
 		var kicking: bool = int(a.side > 0) == side and a.state in sim.KICKS
 		var released: bool = a.clock > a.stop_time + .345 if a.connected else a.clock > a.entry + a.exit

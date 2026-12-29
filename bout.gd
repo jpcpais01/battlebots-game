@@ -7,6 +7,7 @@ const Stance = preload("res://stance.gd")
 const Ringcraft = preload("res://ringcraft.gd")
 const BodyContact = preload("res://body_contact.gd")
 const Interception = preload("res://interception.gd")
+const TieUp = preload("res://tie_up.gd")
 const Rig = preload("res://rig.gd")
 const Y = Vector3.UP
 # Load, drive, recover, energy cost, desired engagement range, effective
@@ -204,6 +205,7 @@ func _init(pair, game_seed, upgrade = -1):
 			"held": false,
 			"feet": [],
 			"heel": Vector2.ZERO,
+			"hoist": Vector2.ZERO,
 			"step": -1,
 			"phase": 0.,
 			"pose": {},
@@ -225,6 +227,7 @@ func _init(pair, game_seed, upgrade = -1):
 			"fall": null,
 			"down_time": 0.,
 			"grabbed": false,
+			"wrestle": null,
 			"is_counter": false,
 			"broken": [-1, -1, -1, -1, -1, -1],
 			"entry": 0.,
@@ -322,6 +325,7 @@ func transition(a, name1, length):
 	a.follow.clear()
 	a.effect = -1
 	a.grabbed = false
+	a.wrestle = null
 
 
 func arm_range(a, distance):
@@ -829,6 +833,7 @@ func sample(a, dt = 0.):
 			p.counterweight = inv * a.reach_back
 	for j in 2:
 		p[j] = inv * (a.feet[j] - a.pos) / a.height
+		p[j].y += a.hoist[j]
 		var yaw = angle_difference(a.yaw, a.foot_yaw[j])
 		var pitch = a.roll if j == a.step else 0.
 		if a.heel[j] > 0.:
@@ -863,19 +868,8 @@ func sample(a, dt = 0.):
 			p.wind = smoothstep(0., a.entry, t) * (1. - smoothstep(0., .71, drive))
 			p.charge = smoothstep(0., a.entry, t) * (1. - release)
 			p.grab = smoothstep(0., 1., drive) * (1. - release)
-			if a.grabbed:
-				var phase = grip_time / grip_span
-				var turn = smoothstep(.31, 1., phase)
-				p.grab = maxf(p.grab, smoothstep(0., .13, grip_time))
-				p.haul = a.side * turn * (.54 if a.state == "Throw" else .24)
-				p.load = sin(PI * minf(1., phase * 1.12)) * .179
-				if a.state == "Throw":
-					# Sit below the catch, drive the hips up, then uncoil
-					# the upper body into the same turn as the release.
-					var rise = smoothstep(.48, .96, phase)
-					p.load += .048 * sin(PI * phase) - .117 * rise
-					p.hip_turn = a.side * (.21 * smoothstep(.18, .77, phase) - .14 * turn)
-					p.chest_turn = -.14 * a.side * (1. - turn) * p.grab
+			if a.wrestle:
+				a.wrestle.lead(a, p)
 		else:
 			Rig.sequence(a, p, a.state in KICKS)
 			if a.follow.has("stroke"):
@@ -908,15 +902,7 @@ func sample(a, dt = 0.):
 					clampf((arm_range(a, 1.96) - p.target.z * a.height) * .68, 0., .39) * p.wind
 				)
 	if a.held:
-		p.press = smoothstep(0., .13, grip_time)
-		p.twist -= fighters[grip].side * p.press * .24
-		if fighters[grip].state == "Throw":
-			var phase = minf(1., grip_time / grip_span)
-			var release = smoothstep(.54, 1., phase)
-			p.load = .118 * sin(PI * phase) - .098 * release
-			p.press *= 1. - .82 * release
-			p.twist += fighters[grip].side * .39 * release
-
+		fighters[grip].wrestle.resist(p)
 	if a.blend_kick and a.clock < a.blend_time:
 		p.pivot = a.blend_pivot * (1. - smoothstep(0., a.blend_time, a.clock))
 	if finishing and a.state == "Stagger":
@@ -1401,22 +1387,7 @@ func constrain_pair(a, b, dt, tied):
 			var release = smoothstep(actor.entry + actor.exit, actor.duration, actor.clock)
 			min_gap = minf(min_gap, 1.598 - .52 * entry * (1. - release))
 	if tied:
-		var leader = fighters[grip]
-		var phase = minf(1., grip_time / grip_span)
-		# Close on a shared center of mass. Pull and turn with a bounded
-		# relative speed so a big reach advantage cannot teleport the feet.
-		min_gap = .98 * (a.height + b.height) * .5
-		var closing = clampf((d - min_gap) * 15., 0., 2.58)
-		var pivot = leader.side * sin(PI * phase) * .57
-		if leader.state == "Throw":
-			# Retain the tangential speed at release. The other fighter
-			# moves around the thrower in the direction of their hip turn.
-			pivot = leader.side * smoothstep(.19, .94, phase) * 1.63
-			closing -= .46 * smoothstep(.78, 1., phase)
-		var relative = dir * closing + dir.cross(Y) * pivot
-		var change = (relative - (a.vel - b.vel)).limit_length(dt * 32.)
-		a.vel += change * b.mass / (a.mass + b.mass)
-		b.vel -= change * a.mass / (a.mass + b.mass)
+		min_gap = fighters[grip].wrestle.couple(a, b, dir, d, dt)
 	# Leave room for both fighters to step out of the pocket on release.
 	if finishing:
 		min_gap = minf(min_gap, .81 if finishing.index in [Finisher.FREIGHT_TRAIN, Finisher.BLACKOUT] else 1.13)
@@ -1894,7 +1865,8 @@ func catch_grip(i, victim):
 	targets[victim] = i
 	grip = i
 	grip_time = 0.
-	grip_span = .37 if a.state == "Clinch" else clampf(.414 * sqrt(b.mass / a.mass), .36, .49)
+	a.wrestle = TieUp.new(a, b)
+	grip_span = a.wrestle.span
 	a.grabbed = true
 	a.duration = maxf(a.duration, a.clock + grip_span + .336)
 	b.held = true
@@ -1904,7 +1876,8 @@ func catch_grip(i, victim):
 func resolve_grip(dt):
 	var a = fighters[grip]
 	var b = fighters[held_index]
-	var weight = smoothstep(0., .133, grip_time)
+	a.wrestle.observe(b, dt)
+	var weight = a.wrestle.pull
 	Rig.bind_arms(a, b, weight, true)
 	Rig.bind_arms(b, a, weight, false)
 	a.vol = Rig.shapes(a)
@@ -1916,6 +1889,8 @@ func resolve_grip(dt):
 	var contact = []
 	var grips = 0
 	for j in 2:
+		if j == a.broken[3] or j == a.broken[4]:
+			continue
 		var k = 7 + j * 9
 		var slot = Rig.socket(b, 1 - j)
 		var offset = b.vol[0][slot] - a.vol[0][k]
@@ -1939,6 +1914,8 @@ func release_grip():
 	var a = fighters[grip]
 	var b = fighters[held_index]
 	a.grabbed = false
+	if a.wrestle:
+		a.wrestle.released = a.clock
 	b.held = false
 	grip = -1
 	held_index = -1
@@ -2070,18 +2047,14 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 		b.shock = .56
 	if move == "Quake Stomp":
 		b.balance = maxf(0., b.balance - .56 * smoothstep(0., 7., speed))
+	var lift_speed = 0.
 	if grab:
 		b.energy = maxf(0., b.energy - 13)
 		damage = 5. if move == "Clinch" else 13. * a.mass / b.mass
-		var line = (b.pos - a.pos).normalized()
-		var turn = -.63 if move == "Throw" else .32
-		push = (line + line.cross(Y) * a.side * turn).normalized()
-		var speed_out = 1.78
-		if move == "Throw":
-			# Extend through the grip, adding to the velocity built in
-			# the pivot. A planted, fresh chassis can do more work.
-			speed_out = 3.32 + .55 * a.balance + .48 * a.energy / 100.
-		impulse = speed_out / (1. / a.mass + 1. / b.mass)
+		var launch = a.wrestle.launch(a, b)
+		lift_speed = launch.y
+		push = launch.slide(Y).normalized()
+		impulse = launch.slide(Y).length() / (1. / a.mass + 1. / b.mass)
 	if check:
 		b.energy = maxf(0., b.energy - 2.)
 		b.counter = .636
@@ -2327,10 +2300,7 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 		b.knocks += 1
 		b.rest = 1.47
 		b.down_time = 0.
-		var lift = 0.
-		if move == "Throw":
-			var rise = (b.vol[0][2].y - b.prev[0][2].y) / dt
-			lift = clampf(2.06 * sqrt(a.mass / b.mass) + .28 * rise, 1.72, 2.72)
+		var lift = lift_speed
 		var knock = exchange
 		if !remote and !grab and !finale and !burning:
 			# The initial collision uses the effective mass of the
@@ -2452,13 +2422,18 @@ func advance(dt):
 		motion(i, dt)
 	if grip >= 0:
 		grip_time += dt
+		fighters[grip].wrestle.advance(grip_time)
+		fighters[grip].wrestle.unweight(fighters[grip], fighters[held_index], dt)
 	constrain(dt)
 	for i in fighters.size():
 		var a = fighters[i]
 		var b = fighters[targets[i]]
 		a.stance.advance(a, b, dt, a.mind.warning, (count != null and !count.rising) or result >= 0)
 	for a in fighters:
-		Rig.plant(a, dt, a.state in KICKS or a.state == "Check")
+		var tie = fighters[grip].wrestle if a.held or a.grabbed else null
+		if !a.held and a.hoist != Vector2.ZERO:
+			a.hoist = a.hoist.move_toward(Vector2.ZERO, 1.54 * dt)
+		Rig.plant(a, dt, a.state in KICKS or a.state == "Check", tie)
 		a.prev = a.vol
 		a.pose = sample(a, dt)
 		a.vol = Rig.shapes(a)
