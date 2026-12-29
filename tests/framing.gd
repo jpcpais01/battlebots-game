@@ -112,8 +112,11 @@ func follow(pair, hz):
 	var last := Vector2.ZERO
 	var recorded = {}
 	var last_tick = 0
-	# Keep the entire 110-second replay and round budget after both walkouts.
-	for t in (110 + ceili(b.delay)) * hz:
+	var before := frames
+	var replay_start := replays
+	# Allow up to seven 0.4x highlights in addition to the live budget.
+	# A final count can run past the bell. Check live time separately.
+	for t in (110 + 7 * 6 + ceili(b.delay)) * hz:
 		game._process(1. / hz)
 		if b.exiting > 0 or game.page != "fight":
 			break
@@ -145,6 +148,7 @@ func follow(pair, hz):
 			check_bot(bot, height)
 		frames += 1
 	assert(b.exiting > 0)
+	assert(frames - before - (replays - replay_start) <= 110 * hz)
 	if pair == CASES[4]:
 		if hz == 30:
 			powered = recorded

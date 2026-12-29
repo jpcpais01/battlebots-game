@@ -1,4 +1,8 @@
-extends "res://drive_fx.gd"
+extends Node3D
+const Y = Vector3.UP
+const Z = Vector3.BACK
+const Hall = preload("res://hall.gd")
+var beam = ImmediateMesh.new()
 # One additive batch for both suits and all live wakes. The clip stores
 # emitter strength and positions, so pausing or seeking needs no simulation.
 const Forge = preload("res://forge.gd")
@@ -12,6 +16,57 @@ var trails = []
 var vapor
 var effects = []
 var cinema = 0.
+
+
+func _init():
+	var mesh = MeshInstance3D.new()
+	var mat = StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mesh.mesh = beam
+	mesh.material_override = mat
+	add_child(mesh)
+
+
+func vertex(point, color):
+	beam.surface_set_color(color)
+	beam.surface_add_vertex(point)
+
+
+func strip(a, b, w, col):
+	vertex(a - w, col)
+	vertex(a + w, col)
+	vertex(b + w, col)
+	vertex(a - w, col)
+	vertex(b + w, col)
+	vertex(b - w, col)
+
+
+func circle(center, axis, r, w, col):
+	var right = axis.cross(Y if absf(axis.y) < .82 else Z).normalized()
+	var back = axis.cross(right)
+	var prev = right
+	for i in range(1, 29):
+		var angle = TAU * i / 28
+		var d = right * cos(angle) + back * sin(angle)
+		strip(center + prev * r, center + d * r, (d + prev) * .5 * w, col)
+		prev = d
+
+
+func streak(a, b, camera, width, tint, power):
+	var w = (b - a).cross(camera - a).normalized() * width
+	var hot = Color(tint.lerp(Color.WHITE, .48), power)
+	var edge = Color(tint, .21 * power)
+	vertex(a - w, edge)
+	vertex(a + w, edge)
+	vertex(b, Color(tint, 0.))
+	vertex(a - w * .24, hot)
+	vertex(a + w * .24, hot)
+	vertex(b, Color(tint, 0.))
 
 
 func fit(actors, focus, detailed):

@@ -5,12 +5,12 @@ const Workshop = preload("res://workshop.gd")
 const Spec = preload("res://spec.gd")
 const Y = Vector3.UP
 const Z = Vector3.BACK
-var beam = ImmediateMesh.new()
-var mesh = MeshInstance3D.new()
+var stage
+const Ignition = preload("res://ignition.gd")
 var halo
 # One tenth of a second of fixed-tick sockets, even in a 120 Hz replay.
 const TRAIL = 6
-const PULSE = .32
+const PULSE = .515
 var trail := PackedVector3Array()
 var source := -1
 var pulse
@@ -28,23 +28,23 @@ func _init(has_flare = false, fine = true):
 	if has_flare:
 		plume = Flare.new(fine)
 		add_child(plume)
-	var mat = StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.vertex_color_use_as_albedo = true
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mesh.mesh = beam
-	mesh.material_override = mat
-	add_child(mesh)
 	halo = Hall.mist(self, Vector3.ZERO, "ffffffaa", 1.24, 1.24)
 	halo.visible = false
 
 
 func shock(pos, dir, color, stamp, kind = -1):
 	# Keep the original drive across interruptions and replay seeks.
-	pulse = [stamp, pos, dir, Color(color), source >> 1 if kind < 0 else kind]
+	pulse = [stamp, pos, dir.normalized(), Color(color), source >> 1 if kind < 0 else kind,
+		1., dir, -1, 0, Vector3.ZERO]
+
+
+func strike(event, victim, socket, detached):
+	# This sample has not yet been added to the replay journal.
+	pulse[5] = .47 + .53 * smoothstep(25., 214., event[8] + event[4] * 2.)
+	pulse[6] = event[12].normalized()
+	pulse[7] = -1 if detached else victim
+	pulse[8] = event[10]
+	pulse[9] = socket
 
 
 # The replay buffer needs its own snapshot. Packed arrays are shared by reference.
@@ -99,219 +99,381 @@ func seek(a, b, fraction: float):
 	blend = fraction
 
 
-func vertex(point, color):
-	beam.surface_set_color(color)
-	beam.surface_add_vertex(point)
+# Pulse paths are analytic in replay time. Sparks leave the actual
+# point of contact, coast through drag and lose energy on the first bounce.
+func shrapnel(wave, seconds: float, power: float):
+	var origin: Vector3 = wave[1]
+	var axis: Vector3 = wave[2]
+	var kind: int = wave[4]
+	var travel: Vector3 = wave[6]
+	var color: Color = wave[3]
+	var right := axis.cross(Y if absf(axis.y) < .82 else Z).normalized()
+	var count := 26 if stage.fine else 13
+	var seed1: float = wave[0] * 3.2
+	for i in count:
+		var noise := cos(7.31 * i + seed1)
+		var drift := sin(i * 35.6 + seed1 * 4.7)
+		var live := .244 + .132 * noise + .102 * absf(drift)
+		var t := seconds - .021 * absf(drift)
+		if t < 0. or t > live:
+			continue
+		var spoke := right.rotated(axis, 2.4 * i + seed1)
+		var dir := spoke - axis * (.39 + .32 * drift)
+		var warm := .75
+		match kind:
+			0: # Ram vents back along the ramrod.
+				dir = spoke * .64 - axis * (.84 + .39 * noise)
+			1: # Eroded electrodes.
+				dir = spoke * .87 - axis * .29 + Y * drift * .52
+				warm = .26
+			2, 12: # Overhead stamp, sharper and wider off the heel.
+				dir = spoke.slide(Y) * (.79 if kind == 2 else 1.18) - Y * (.83 + .54 * noise)
+			3: # A tight cone on the three guide rails.
+				dir = spoke * .34 + axis * (-1.47 if i % 4 else 1.16)
+				warm = .43
+			4, 10:
+				dir = spoke * .61 + Y * (1.09 + .46 * drift)
+			5, 9, 11: # Fan metal along the tangent of the cut.
+				dir = spoke * .36 + travel * (1.11 + .36 * noise) - axis * .32
+				if kind == 11:
+					dir.y = absf(dir.y) * .54
+				warm = .47
+			6:
+				dir = spoke * 1.03 + Y * (.075 + .24 * absf(drift))
+			7:
+				dir = spoke * .87 + axis * (.7 + .28 * noise)
+				warm = .48
+			Spec.FLARE_FX:
+				dir = spoke * .48 + Y * .65 - axis * .23
+		var speed := dir * ((5.94 + 3.35 * noise) * power)
+		var drag := exp(-4.66 * t)
+		var head := origin + speed * ((1. - drag) / 4.66) - Y * (4.905 * t * t)
+		var velocity := speed * drag - Y * (9.81 * t)
+		var fade := power * (1. - smoothstep(.08, 1., t / live))
+		if head.y < .018:
+			# One short skid on the mat, then extinguish.
+			var below := .018 - head.y
+			fade *= .71 * (1. - smoothstep(.0, .34, below))
+			if fade < .012:
+				continue
+			head.y = .018 + minf(.057, below * .27)
+			velocity.y *= -.27
+		var tail := head - velocity * minf(.049 - .024 * drift, t)
+		tail.y = maxf(.012, tail.y)
+		var heat := color.lerp(Color("ffaf5d"), warm * (.74 + .26 * drift))
+		stage.line(head, tail, .026 + .013 * noise, heat, fade)
 
 
-func strip(a, b, w, col):
-	vertex(a - w, col)
-	vertex(a + w, col)
-	vertex(b + w, col)
-	vertex(a - w, col)
-	vertex(b + w, col)
-	vertex(b - w, col)
+func arc(a: Vector3, b: Vector3, tint: Color, strength: float, seed1: float, size: float):
+	var axis := b - a
+	# Stable world-space paths even if a replay cuts to a different camera.
+	var width := axis.cross(Y if absf(axis.normalized().y) < .82 else Z).normalized()
+	var depth := width.cross(axis).normalized()
+	var start := a
+	var count := 8 if stage.fine else 5
+	var scale1 := minf(.149, axis.length() * .32)
+	for i in range(1, count + 1):
+		var u := float(i) / count
+		var jitter := sin(17.39 * i + seed1 * 23.8) * .67 + sin(i * 4.58 + seed1) * .33
+		var spike := width * jitter + depth * sin(7.51 * i + seed1 * 14.) * .57
+		var end := a + axis * u + spike * (scale1 * sin(PI * u))
+		var delta := (end - start) * .095
+		stage.line(start - delta, end + delta, size * (1.07 - .34 * u), tint, strength, Ignition.WIRE)
+		if stage.fine and i == 3 and absf(jitter) > .53:
+			var split := end + spike * scale1 * 1.34
+			stage.line(end, split, size * .63, tint, strength * .64, Ignition.WIRE)
+			stage.line(split, split + delta * 4.3, size * .44, tint, strength * .45, Ignition.WIRE)
+		start = end
 
 
-func circle(center, axis, r, w, col):
-	var right = axis.cross(Y if absf(axis.y) < .82 else Z).normalized()
-	var back = axis.cross(right)
-	var prev = right
-	for i in range(1, 29):
-		var angle = TAU * i / 28
-		var d = right * cos(angle) + back * sin(angle)
-		strip(center + prev * r, center + d * r, (d + prev) * .5 * w, col)
-		prev = d
+func discharge(wave, t: float, power: float):
+	var receiver: int = wave[7]
+	if receiver < 0 or receiver >= stage.bots.size():
+		return
+	var bot = stage.bots[receiver]
+	var plate = stage.wear.attachment(bot, wave[8])
+	if !plate.is_visible_in_tree():
+		return
+	var point: Vector3 = plate.to_global(wave[9])
+	var color := Color("58ccff")
+	# Electrical breakdown stays on the struck bot as it recoils.
+	# Each fork seeks a different terminal on the nearest live side.
+	var left := point.distance_squared_to(bot.limbs[0][1].global_position)
+	var right := point.distance_squared_to(bot.limbs[1][1].global_position)
+	var side := int(left > right)
+	var cycle := t * 17.4
+	var seed1 := floorf(cycle) + float(wave[0]) * 11.
+	var fade := (1. - smoothstep(.103, .43, t)) * power
+	if fade < .018:
+		return
+	var surge := fade * (.84 + .16 * sin(PI * fposmod(cycle, 1.)))
+	var visor: Vector3 = bot.head.to_global(Vector3(0., .068, .244))
+	var sternum: Vector3 = bot.chest.to_global(Vector3(0., .323, .264))
+	var belt: Vector3 = bot.core.to_global(Vector3(0., .18, .209))
+	var near := sternum
+	# Jump along the exposed bearing caps. Offset out of the guard on
+	# each side so the discharge never disappears behind a raised arm.
+	for j in 2:
+		var local: Array = bot.limbs[j]
+		if !local[0].visible:
+			continue
+		var load := surge * (1. if side == j else smoothstep(.019, .096, t) * .81)
+		if load < .014:
+			continue
+		var outward: Vector3 = bot.chest.global_basis.x * (2 * j - 1)
+		var cap: Vector3 = local[0].global_position + outward * .207 + bot.chest.global_basis.y * .09
+		var hinge: Vector3 = local[1].global_position + outward * .16
+		var sensor := visor + outward * .145
+		var phase := seed1 + .68 * j
+		arc(sensor, cap, color, load, phase, .12)
+		arc(cap, hinge, color, load, phase + .6, .128)
+		if local[2].visible:
+			var wrist: Vector3 = local[2].global_position + outward * .177
+			arc(hinge, wrist, color, load * .92, phase + 1.3, .112)
+		stage.glow(cap, .494, color, load, .55)
+		if side == j:
+			near = hinge if point.distance_to(hinge) < .52 else cap
+	if near.distance_squared_to(point) > .004:
+		arc(point, near, color, surge, seed1 * .46, .098)
+	arc(visor, belt, color, surge * .84, seed1 + 1.7, .096)
+	stage.glow(near, .499, color, surge, .72)
+	stage.glow(visor, .461, color, surge * .8)
+	stage.illuminate(visor, color, surge * .24)
 
 
-func streak(a, b, camera, width, tint, power):
-	var w = (b - a).cross(camera - a).normalized() * width
-	var hot = Color(tint.lerp(Color.WHITE, .48), power)
-	var edge = Color(tint, .21 * power)
-	vertex(a - w, edge)
-	vertex(a + w, edge)
-	vertex(b, Color(tint, 0.))
-	vertex(a - w * .24, hot)
-	vertex(a + w * .24, hot)
-	vertex(b, Color(tint, 0.))
+func blast(wave, seconds: float, power: float):
+	var kind: int = wave[4]
+	var point: Vector3 = wave[1]
+	var axis: Vector3 = wave[2]
+	var color: Color = wave[3]
+	var travel: Vector3 = wave[6]
+	var step := 1. - exp(-6.31 * seconds)
+	var cool := 1. - smoothstep(.04, PULSE, seconds)
+	var flash := 1. - smoothstep(.0, .14, seconds)
+	var floor_hit := kind == 6 or kind == 11
+	var gain := power * flash
+	if gain > .005:
+		var flint := point - axis * .061
+		if floor_hit:
+			flint.y = .104
+		stage.glow(flint, .86 + .94 * step, color, gain, .73)
+		stage.glow(flint, .439, Color.WHITE, gain)
+		stage.illuminate(flint, color, gain * .436)
+	if kind == 1:
+		discharge(wave, seconds, power)
+	shrapnel(wave, seconds, power)
+	var count := 9 if stage.fine else 5
+	var right := axis.cross(Y if absf(axis.y) < .87 else Z).normalized()
+	var white := Color("bacddd") if kind in [0, 3, 5, 7] else Color("8c837a")
+	if kind == Spec.FLARE_FX:
+		white = Color("4c4146")
+	var size := .173 + .64 * step
+	var alpha := (.46 if kind in [0, 6, 2, Spec.FLARE_FX] else .318) * power * cool
+	if kind == 1:
+		alpha *= .46
+	for i in count:
+		var theta := TAU * float(i) / count + float(wave[0])
+		var spoke := right.rotated(axis, theta)
+		var noise := sin(37.8 * i + float(wave[0]))
+		var dir := spoke * (.51 + .19 * noise) - axis * .259
+		var center: Vector3
+		var tint := white.lerp(color, flash * .54)
+		if floor_hit:
+			var across := Vector3(sin(theta), 0., cos(theta))
+			dir = across * (1.27 + .254 * noise) if kind == 6 else travel.slide(Y) * .865 + across * .49
+			center = point + dir * step
+			center.y = .017 + step * (.113 + .053 * noise)
+			if kind == 6 and seconds < .165:
+				var pos := point + dir * step
+				var tangent := dir.cross(Y) * .25
+				stage.line(pos - tangent, pos + tangent, .103 * step, color, gain * .55, Ignition.WAKE, .27, .7, .7)
+		else:
+			if kind in [2, 4, 9, 10, 12]:
+				dir += travel * .316
+			if kind == Spec.FLARE_FX:
+				dir = dir * .86 + Y * .62
+			center = point + dir * step + Y * (.119 * seconds + .313 * seconds * seconds)
+			center.y = maxf(.039, center.y)
+		stage.puff(center, size * (1. + .39 * noise), Color(tint, alpha), 3.79 * i + float(wave[0]), seconds, .847)
 
 
-func discharge(origin, camera, tint, phase, radius, fade):
-	# A stepped corona with a hot filament. Quantise the noise to the
-	# simulation timeline so tendrils don't flicker quicker at 120 Hz.
-	var step = floorf(phase * 11.)
-	for i in 6:
-		var theta = i * TAU / 6.
-		var dir = Vector3(sin(theta), cos(theta), sin(i * 4.7)).normalized()
-		var branch = dir.cross(camera - origin).normalized()
-		var prev = origin
-		for j in range(1, 6):
-			var t = j / 5.
-			var jitter = sin(i * 18.5 + j * 3.78 + step * 4.62)
-			var p = origin + dir * (t * radius) + branch * (.127 * jitter * radius)
-			var w = branch * (.021 - t * .013)
-			strip(prev, p, w, Color(tint, .71 * fade))
-			strip(prev, p, w * .38, Color(Color.WHITE, fade))
-			prev = p
+func socket(index: int) -> Vector3:
+	return sample[1][index].lerp(following[1][index], blend)
 
 
-func impact(wave, age, camera):
-	var center = wave[1]
-	var axis = wave[2]
-	var tint = wave[3]
-	var kind = wave[4]
-	var right = axis.cross(Y if absf(axis.y) < .82 else Z).normalized()
-	var fade = 1. - age
-	var radius = .11 + .843 * sqrt(age)
-	match kind:
-		9, 11:
-			# Thin shears peel off the diagonal glove or skim the deck.
-			var cut = (right + Y*.65).normalized() if kind == 9 else right
-			var edge = Y if kind == 11 else axis
-			for i in 14:
-				var lane = cut*(1.-2.*(i%2)) + edge*(.34*sin(i*2.4)) + axis*.28
-				var head = center + lane*radius*(.68+.21*cos(i*4.))
-				head.y = maxf(.039,head.y-.29*age*age)
-				streak(head,head-lane*.23*fade,camera,.017,tint,fade)
-		10, 12:
-			# Paired induction rings rise with the hook or collapse down.
-			var dir = Y if kind == 10 else -Y
-			for i in 2:
-				var pos = center + dir*(radius*.52-.065*i)
-				circle(pos, (dir+.34*axis).normalized(),radius*(.69-i*.25),.018*fade,Color(tint,fade*.78))
-			for i in 10:
-				var ray = dir*.76 + right.rotated(Y,TAU*i/10.)*.42
-				var pos = center + ray*radius*(.84+.25*sin(2.4*i))
-				streak(pos,pos-ray*.29,camera,.023,tint,fade)
-		Spec.FLARE_FX:
-			for i in 16:
-				var spoke = right.rotated(axis,2.4*i)
-				var drift = spoke*(.23+.24*sin(i*7.)) + Y*.42 - axis*.11
-				var p = center + drift * radius
-				streak(p,p-drift*.19,camera,.013,Color("ffb745"),fade)
-		0:
-			# Pressure front and six jets venting back along the ram.
-			circle(center, axis, radius * .78, fade * .031, Color(tint, .68 * fade))
-			for i in 6:
-				var spoke = right.rotated(axis, i * TAU / 6. + .24)
-				var p = center + spoke * radius * .52
-				streak(p, p + (spoke - axis) * .58, camera, .075, tint, fade)
-		1:
-			discharge(center, camera, tint, age, radius, fade)
-		2, 4:
-			# Sheared fragments fan downward under the hammer. The jet knee
-			# throws a narrower fountain of incandescent particles upward.
-			var drop = kind == 2
-			for i in 15:
-				var spoke = Vector3(sin(2.4 * i), 0., cos(2.4 * i))
-				var speed = .81 + .31 * sin(i * 4.1)
-				var dir = spoke * (.77 if drop else .41) + Y * (-.88 if drop else 1.21)
-				var p = center + dir * radius * speed - Y * (.25 * age * age)
-				streak(p, p - dir * (.38 if drop else .61), camera, .048, tint, fade)
-		3:
-			# Staggered axial wake from the three guide rails.
-			for i in 9:
-				var spoke = right.rotated(axis, i * TAU / 9.)
-				var p = center + spoke * (.13 + radius * .34)
-				var trail_axis = -axis if i % 3 else axis
-				streak(p, p + trail_axis * (1.36 - .33 * sin(i * 2.4)), camera, .049, tint, fade)
-		5:
-			# The boot cuts across the body. Two offset crescent wakes roll
-			# outward instead of a head-on pressure ring.
-			for side in [-1, 1]:
-				var prev = center + right * radius * side
-				for i in range(1, 13):
-					var t = i / 12.
-					var angle = 2.66 * t
-					var dir = right * cos(angle) + (axis * .85 + Y * .52) * sin(angle)
-					var p = center + dir * radius * side
-					var w = dir * (.052 * sin(t * PI))
-					strip(prev, p, w, Color(tint, .68 * fade))
-					strip(prev, p, w * .15, Color(Color.WHITE, fade))
-					prev = p
-		6:
-			# The pulse travels along the floor, with broken radial seams.
-			circle(center, Y, radius * 1.47, .024 * fade, Color(tint, .67 * fade))
-			for i in 9:
-				var dir = right.rotated(Y, i * TAU / 9.)
-				var width = Y.cross(dir)
-				var prev = center
-				for j in range(1, 5):
-					var offset = dir * (.33 * j) + width * sin(i * 3.4 + j * 2.7) * .139
-					var p = center + offset * radius
-					strip(prev, p, width * (.031 - .006 * j), Color(tint, fade))
-					prev = p
-				streak(prev, prev + (Y + dir) * .214, camera, .041, tint, fade)
-		7:
-			# The heel splinters into a widening cone of violet facets.
-			for i in 16:
-				var spoke = right.rotated(axis, i * TAU / 16.)
-				var dir = spoke + axis * (.42 + .35 * sin(i * 2.4))
-				var p = center + dir * radius
-				streak(p, p - dir * .506, camera, .083, tint, fade)
-		_:
-			circle(center, axis, radius, .023 * fade, Color(tint, fade))
+# Short-lived pressure wakes over the actual motion of the boot or ram,
+# rather than a fixed crescent drawn in front of the fighter.
+func ribbon(point: Vector3, color: Color, power: float, kind: int, clock: float):
+	var prev := point
+	var count := mini(sample[1].size(), following[1].size())
+	var wide := kind in [5, 7, 9, 11, 12]
+	var thickness := .475 if wide else .226
+	var tint := color.lerp(Color("bdcddd"), .3)
+	var seed1 := fposmod(clock * .38, 1.)
+	var old := 1.
+	for q in range(1, count):
+		var pos := socket(q)
+		var delta := prev - pos
+		var freshness := 1. - q / float(TRAIL + 1)
+		var speed := smoothstep(.042, .2, delta.length())
+		if speed > .013:
+			var width := thickness * (.79 + .26 * freshness)
+			var strength := power * speed * (.71 if wide else .48)
+			stage.line(prev + delta * .089, pos - delta * .067, width, tint, strength,
+					Ignition.WAKE, seed1, old, freshness)
+			if wide and q % 2:
+				var spread := 1. - freshness
+				var mist := Color("bdcddd", speed * power * .264 * freshness)
+				stage.puff(pos - delta * .54, thickness * (1. + spread), mist, q * 1.04, spread * .3)
+		prev = pos
+		old = freshness
 
 
-func ribbon(point, color, power, camera, kind):
-	var prev = point
-	var last_axis := Vector3.ZERO
-	for q in range(1, sample[1].size()):
-		var p = sample[1][q].lerp(following[1][q], blend)
-		var delta = prev - p
-		var axis = delta.cross(camera - prev).normalized()
-		if axis.dot(last_axis) < 0.:
-			axis = -axis
-		var f = 1. - q / float(TRAIL + 1)
-		var strength = f * power * smoothstep(.003, .064, delta.length())
-		if strength > .005:
-			var width = .209 if kind == 5 else (.149 if kind == 7 else .092)
-			strip(prev, p, axis * width * f, Color(color, strength * .44))
-			if kind == 5 or kind == 7:
-				var outer = axis * width * f
-				strip(prev + outer, p + outer, axis * .012 * f, Color(color, strength * .94))
-				strip(prev - outer, p - outer, axis * .012 * f, Color(color, strength * .94))
-			strip(prev, p, axis * .012 * f, Color(Color.WHITE, strength * .84))
-			last_axis = axis
-		prev = p
+func jet(root: Vector3, flow: Vector3, width: float, length1: float,
+		tint: Color, power: float, clock: float, salt: float, vapor := false):
+	if power < .014:
+		return
+	var flick := sin(clock * 33. + salt * 14.)
+	var span := length1 * (.83 + .13 * flick) * power
+	if flow.y < -.02:
+		span = minf(span, (root.y - .008) / -flow.y)
+	if span <= .012:
+		return
+	var flame := fposmod(clock * 2.67 + salt, 1.)
+	var tip := root + flow * span
+	stage.line(root, tip, width, tint, power, Ignition.VENT if vapor else Ignition.THROAT, salt, flame)
+	stage.glow(root + flow * .037, width * (1.06 if vapor else 1.71), tint, power, .3)
+	if stage.fine and !vapor:
+		stage.line(root, root + flow * span * .694, width * .43,
+				tint.lerp(Color.WHITE, .46), power, Ignition.THROAT, salt + .125, flame)
+	# Expanding exhaust retains its momentum for a moment, then lifts.
+	for i in (3 if stage.fine else 2):
+		var travel := fposmod(clock * 3.13 + salt * .687 + float(i) / 3., 1.)
+		var pos := root.lerp(tip, .194 + travel * .983) + Y * (.147 * travel * travel)
+		pos.y = maxf(.031, pos.y)
+		var steam := Color("aac3d3").lerp(tint, .69 * (1. - travel))
+		stage.puff(pos, width * (.63 + 1.13 * travel),
+				Color(steam, (.84 if vapor else .54) * (1. - travel) * power), salt + .1 * i, travel)
 
 
 func exhaust(bone, knee: bool, power: float, clock: float, color: Color):
-	# A rotating, tapered plume seated on the actual outlet. The shin is
-	# scaled along its length, so transform both ends of the port.
-	var port = Workshop.KNEE_PORT if knee else Workshop.HEEL_PORT
-	var origin = bone.to_global(port)
-	var axis = origin - bone.to_global(Workshop.KNEE_INLET) if knee else -bone.global_basis.z
-	axis = axis.normalized()
-	var right = bone.global_basis.x.normalized()
-	var up = right.cross(axis)
-	var reach = power * ((.76 if knee else .59) + .09 * sin(clock * 41.))
-	if axis.y < -.01:
-		reach = minf(reach, maxf(0., origin.y - .012) / -axis.y)
-	for k in 8:
-		var theta = TAU * k / 8. + clock * 5.
-		var radial = right * cos(theta) + up * sin(theta)
-		var edge = origin + radial * (.074 if knee else .046)
-		var wing = radial.cross(axis) * (.041 if knee else .03)
-		var tip = origin + axis * reach * (.91 + .21 * sin(clock * 54. + k * 2.4))
-		tip.y = maxf(.009, tip.y)
-		vertex(edge - wing, Color(color, power * .66))
-		vertex(edge + wing, Color(color, power * .66))
-		vertex(tip + radial * .014, Color(color, 0.))
-		var flare = edge.lerp(tip, .49)
-		vertex(edge - wing * .61, Color(Color.WHITE, power * .78))
-		vertex(edge + wing * .61, Color(Color.WHITE, power * .78))
-		vertex(flare, Color(color, .19 * power))
-		if knee:
-			# Secondary flame expands downstream of the bright throat.
-			vertex(flare, Color(Color.WHITE, .77 * power))
-			vertex(tip - wing + radial * .061, Color(color, 0.))
-			vertex(tip + wing + radial * .061, Color(color, 0.))
+	var port := Workshop.KNEE_PORT if knee else Workshop.HEEL_PORT
+	var origin: Vector3 = bone.to_global(port)
+	var axis: Vector3 = origin - bone.to_global(Workshop.KNEE_INLET) if knee else -bone.global_basis.z
+	var line := axis.normalized()
+	var length1 := 1.34 if knee else 1.14
+	var tint := color.lerp(Color("ffae35") if knee else Color("7368ff"), .5)
+	jet(origin, line, .434 if knee else .328, length1, tint, power, clock, .22)
+	var spill := origin + line * minf(.12, maxf(0., origin.y - .04))
+	stage.illuminate(spill, tint, power * .192)
+	# Catch the downwash on the deck only when the jet actually reaches it.
+	if line.y < -.19 and origin.y < -line.y * length1 * power:
+		var dust := origin + line * ((origin.y - .021) / -line.y)
+		stage.glow(dust, .893, tint, .56 * power)
+		for i in 4:
+			var pulse1 := fposmod(clock * 1.97 + .41 * i, 1.)
+			var offset := Z.rotated(Y, i * 2.4) * .62 * pulse1
+			stage.puff(dust + offset, .27 + pulse1 * .453,
+					Color(.77, .742, .689, .47 * power * (1. - pulse1)), 4.77 * i, pulse1 * .45)
+
+
+func charge(bone, point: Vector3, aim: Vector3, color: Color, power: float,
+		kind: int, pose, clock: float, scale1: float):
+	if power < .018:
+		return
+	var basis: Basis = bone.global_basis.orthonormalized()
+	var across := basis.x
+	var cycle := fposmod(clock * 1.78, 1.)
+	var ramp := power * power
+	var port := point + aim * (.101 * scale1)
+	stage.illuminate(point + aim * .067, color, ramp * (.102 if kind in [1, 3, 10, 12] else .067))
+	match kind:
+		0:
+			# Paired relief valves tucked under the copper band.
+			var pressure := (.46 + .54 * smoothstep(.016, .093, pose.ram)) * power
+			for i in [-1, 1]:
+				var vent: Vector3 = point + (across * (.142 * i) - aim * (.014 + pose.ram)) * scale1
+				var flow: Vector3 = (across * (.82 * i) - aim + basis.y * .38).normalized()
+				jet(vent, flow, .31, .895, Color("ffcb98"), pressure, clock, .24 + i * .12, true)
+		1:
+			# Four coil feeds terminate at the lens. Opposite pairs
+			# alternate load on an eased, fixed-clock charge.
+			var seed1 := floorf(clock * 16.) + power
+			for k in (4 if stage.fine else 3):
+				var r := across.rotated(aim, k * 2.4 + clock * 5.)
+				var foot := point + (r * .138 - aim * .043) * scale1
+				var node := point + (r * .237 + aim * .125) * scale1
+				arc(foot, node, color, power, seed1 + .31 * k, .056)
+				arc(node, port, color, power, seed1 - .5 * k, .063)
+			stage.glow(port, .506, color, power, .66)
+		2:
+			# Hammer plate vents out of the side rails on the way down.
+			for i in [-1, 1]:
+				var vent: Vector3 = point + across * (.202 * i) * scale1
+				var flow: Vector3 = (Y * .73 - aim + across * (i * .23)).normalized()
+				jet(vent, flow, .276, .88, Color("ffd597"), ramp, clock, .31 * i + .52, true)
+		3:
+			for i in 3:
+				var radial := across.rotated(aim, TAU * i / 3. + .37)
+				var tip := point + radial * .115 * scale1 + aim * .116 * scale1
+				var rear: Vector3 = point + radial * .228 * scale1 - aim * (.112 + pose.ram)
+				stage.line(tip, rear, .052, color, power, Ignition.WIRE)
+				jet(rear, (-aim + radial * .137).normalized(), .141,
+						.88 + pose.ram, color, power, clock, .31 * i)
+			stage.glow(port, .39, color, ramp, .52)
+		4, 7:
+			exhaust(bone, kind == 4, power, clock, color)
+		5:
+			# Thin vortices around the instep before it breaks through.
+			for i in 5:
+				var u := cycle * TAU + float(i) * 2.4
+				var edge := basis.x * sin(u) + basis.y * cos(u)
+				var tail := point + edge * .232 + basis.z * .107
+				var tangent := basis.z.cross(edge)
+				stage.line(tail, tail + tangent * .156 - edge * .08, .104, color,
+						ramp * .77, Ignition.WAKE, cycle, .8, .15)
+		6:
+			# Small rearward pneumatic jets launch the stamp.
+			for i in [-1, 1]:
+				var port1: Vector3 = point + (basis.x * (.118 * i) - basis.z * .079) * scale1
+				var flow: Vector3 = (basis.y - basis.z * .62 + across * (.49 * i)).normalized()
+				jet(port1, flow, .243, .732, Color("f5e1b5"), ramp, clock, .5 + i * .19, true)
+		Spec.FLARE_FX:
+			var mouth: Vector3 = bone.to_global(Z * Spec.FLARE_PORT)
+			stage.glow(mouth, .562, Color("ff8624"), power, .297)
+			if sample[3] and pose.jet > 0.:
+				var age: float = clock - sample[3][3]
+				var far := minf(Spec.FLARE_REACH, sample[3][6] + .28)
+				for i in (25 if stage.fine else 12):
+					var t := fposmod(age * 2.35 + i * .618, 1.)
+					if t > age * 2.35:
+						continue
+					var spoke := across.rotated(aim, i * 2.4)
+					var v := (aim * far + spoke * (.4 + .22 * sin(i * 17.))) * scale1
+					var spark := mouth + v * t + Y * (.41 * t * t)
+					stage.line(spark, spark - v * .068, .028, Color("ff9026"), 1. - t * t)
+		9, 11:
+			# Sable's shearing edges throw off fine incandescent filings.
+			for i in 8:
+				var u := fposmod(clock * 3.41 + .618 * i, 1.)
+				var tooth := across * (.154 * sin(i * 4.6)) + basis.z * .145
+				var drift := (across * (.216 * sin(7.4 * i)) - aim * .49 + basis.y * (.31 * cos(4.5 * i)))
+				var start := point + (tooth + drift * u) * scale1
+				stage.line(start, start - drift * .314, .037, color, power * (1. - u))
+			stage.line(point + basis.y * .16, point - basis.y * .16, .15, color, ramp, Ignition.WIRE)
+		10, 12:
+			# Relay's induction coils vent in sequence along the housing.
+			for i in 3:
+				var u := fposmod(clock * 2.14 + i / 3., 1.)
+				var radial := across.rotated(basis.z, TAU * u)
+				var start := point + radial * .171
+				var vent: Vector3 = start - basis.z * (.252 + u * .259)
+				stage.line(start, vent, .142, color, power * (1.-u), Ignition.THROAT, cycle, u)
+				stage.glow(start, .164, color, power * .73)
 
 
 func render(bot, pose, clock: float, camera: Vector3):
 	halo.visible = false
-	beam.clear_surfaces()
 	if plume:
 		plume.visible = false
 		if sample and sample[3]:
@@ -329,9 +491,8 @@ func render(bot, pose, clock: float, camera: Vector3):
 	var age = (clock - wave[0]) / PULSE if wave else 1.
 	if kind < 0 and age >= 1.:
 		return
-	beam.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	if age < 1.:
-		impact(wave, maxf(0., age), camera)
+		blast(wave, maxf(0., age * PULSE), wave[5])
 	if kind >= 0:
 		var power = pose.charge
 		var j = 1 if pose.side == 1 else 0
@@ -343,87 +504,8 @@ func render(bot, pose, clock: float, camera: Vector3):
 			aim = bone.global_basis.z.normalized()
 			point += bone.global_basis.z * (pose.ram + .095)
 		var color = Color(Spec.fx[Spec.FX_OWNER[kind]])
-		var col = Color(color, power * .85)
 		halo.visible = true
 		halo.position = point
-		halo.modulate = Color(color, power * .63)
-		ribbon(point, color, power, camera, kind)
-		match kind:
-			9, 11:
-				var across = bone.global_basis.x.normalized()
-				var along = bone.global_basis.z.normalized()
-				for i in 3:
-					var v = point + across*.157*(i-1) + Y*.036*i
-					streak(v,v-along*(.12+power*.22),camera,.025,color,power)
-			10, 12:
-				var axis = aim if hand else bone.global_basis.y.normalized()
-				for i in 2:
-					var u = fposmod(clock*3.+i*.5,1.)
-					circle(point-axis*(.032+u*.16),axis,.159+.048*u,.011,Color(color,power*(1.-u)))
-			Spec.FLARE_FX:
-				point += aim*.11
-				halo.position = point
-				halo.modulate = Color("ff5516",power*.49)
-				circle(point,aim,.087,.009,Color("ffd074",power))
-				if sample[3] and pose.jet > 0.:
-					var age1 = clock-sample[3][3]
-					var far = minf(Spec.FLARE_REACH,sample[3][6]+.28)
-					for i in (27 if bot.fine else 11):
-						var t = fposmod(age1*2.35+i*.618,1.)
-						if t > age1*2.35:
-							continue
-						var spoke = bone.global_basis.x.rotated(aim,i*2.4)
-						var v = (aim*far+spoke*(.4+.22*sin(i*17.))) * bot.scale.y
-						var spark = point + v*t + Y*(.41*t*t)
-						streak(spark,spark-v*.068,camera,.009,Color("ff9026"),1.-t*t)
-			0:
-				for side in [-1, 1]:
-					var vent = point - aim * (.099 + pose.ram)
-					circle(vent + aim * .079 * side, aim, .187, .014, col)
-					vent += bone.global_basis.x * .167 * side
-					streak(vent, vent - aim * (.28 + pose.ram * 2.), camera, .073, color, power)
-			3:
-				var radial = bone.global_basis.x.normalized() * .134
-				for i in 3:
-					var v = radial.rotated(aim, i * TAU / 3. + clock * 6.)
-					var tip = point + v + aim * .12
-					streak(tip, tip - aim * (.617 + pose.ram), camera, .051, color, power)
-			1:
-				# Discharge from the four sides of the coil to its central lens.
-				var basis = bone.global_basis.orthonormalized()
-				for k in 4:
-					var v = point + aim * .1
-					for q in range(1, 8):
-						var t = q / 7.
-						var angle = clock * 8. + k * PI * .5 + sin(clock * 32. + q * 2.4) * .39
-						var radial = basis.x * sin(angle) + basis.y * cos(angle)
-						var arc = sin(PI * t)
-						var spike = arc * (.133 + .063 * sin(t * 43. + clock * 31. + k))
-						var w = point + radial * (.113 * t + spike) + aim * (.1 - .12 * t + spike)
-						var width = (w - v).cross(camera - v).normalized()
-						strip(v, w, width * .014, col)
-						strip(v, w, width * .004, Color(Color.WHITE, power))
-						v = w
-			2:
-				# Square rails co-moving with the edges of the striking plate.
-				var edge = bone.global_basis.x.normalized() * .214
-				for i in 4:
-					var v = edge.rotated(aim, i * PI * .5)
-					var half = aim.cross(v) * .84
-					strip(point + v - half, point + v + half, v * .075, col)
-					streak(point + v, point + v + Y * .41, camera, .054, color, power)
-			6:
-				# A travel line under the tread marks the descending boot.
-				var foot = Vector3(point.x, .038, point.z)
-				circle(foot, Y, .18 + .19 * power, .017, col)
-				for i in 4:
-					var v = Vector3(.25, 0., 0.).rotated(Y, i * PI * .5)
-					streak(point + v, foot + v, camera, .046, color, power)
-			4, 7:
-				exhaust(bone, kind == 4, power, clock, color)
-			5:
-				var axis = (Y + aim * .49).normalized()
-				for q in 5:
-					var v = aim.cross(Y).rotated(axis, clock * 12. + q * TAU / 5.)
-					streak(point + v * .22, point + axis.cross(v) * .49, camera, .059, color, power)
-	beam.surface_end()
+		halo.modulate = Color(color, power * .36)
+		ribbon(point, color, power, kind, clock)
+		charge(bone, point, aim, color, power, kind, pose, clock, bot.scale.y)

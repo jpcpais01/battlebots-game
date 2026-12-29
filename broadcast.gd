@@ -5,6 +5,8 @@ const Hall = preload("res://hall.gd")
 const Forge = preload("res://forge.gd")
 const Drive = preload("res://drive_fx.gd")
 var fx = []
+var ignition = preload("res://ignition.gd").new()
+var light_level := 0.
 var poses = []
 var special = ""
 var special_clock = 0.
@@ -115,10 +117,13 @@ func _init(camera, audio, stage, pair, inks, match_seed, detailed := true, upgra
 		bots.append(bot)
 		helmets.append(bot.shields[0].get_aabb())
 		var drive = Drive.new(pair[i][4] == Spec.FLARE,fine)
+		drive.stage = ignition
 		add_child(drive)
 		fx.append(drive)
 		poses.append({})
 		loss.append([false, false, false, false, false, false])
+	add_child(ignition)
+	ignition.setup(bots, wear, fine)
 	if sim.sky:
 		suit = preload("res://sky_rig.gd").new()
 		add_child(suit)
@@ -202,13 +207,13 @@ func react(event):
 			Bout.Finisher.COLORS[sim.finished_by], sim.clock, kind)
 		cheer = 1.5
 	elif event[9] == "Comet":
-		fx[event[1]].shock(p, event[11], "ff8625", sim.clock, 0)
+		fx[event[1]].shock(p, -event[11], "ff8625", sim.clock, 0)
 		foley.emit("skyburst",p,-6.,1.08,2)
 	elif event[7] >= 0:
 		var flat = event[7] == 6
 		fx[event[1]].shock(
 			Vector3(p.x, .047, p.z) if flat else p,
-			Vector3.UP if flat else (a.pos - sim.fighters[event[1]].pos).normalized(),
+			Vector3.UP if flat else -event[11],
 			Spec.fx[Spec.FX_OWNER[event[7]]], sim.clock, event[7]
 		)
 	var damage = event[4]
@@ -247,6 +252,11 @@ func react(event):
 	bot.rotation.y = a.yaw
 	bot.pose(a.pose, WALKOUT + sim.clock)
 	wear.record(bot, event, remaining, broken, sim.clock, self)
+	if finale or event[7] >= 0 or event[9] == "Comet":
+		# Save the material point here, before interpolation or a
+		# second strike can move the assembly to another pose.
+		var part = wear.attachment(bot, event[10])
+		fx[event[1]].strike(event, i, part.to_local(p), broken)
 	# A second hit can finish the bout while an earlier replay is pending.
 	# Never cut that final fall short, even on a fast combination.
 	if sim.finishing:
@@ -367,6 +377,11 @@ func frame_fighters(dt: float, cut_now: bool):
 		var visor = referee.position.dot(ceiling) + .127
 		var budget = lerpf(.79, .29, smoothstep(BASE_MARGIN, .205, frame_margin))
 		high += clampf(visor - high, 0., budget)
+		# Pip flew this route against the live lens. A replay can move
+		# that same pass much closer to the lens over a crouching pair.
+		# Protect the visor under the clock without moving the drone.
+		if slow >= 0. and !suit:
+			high = maxf(high, visor - .169)
 	high -= cam.position.dot(ceiling)
 	low -= cam.position.dot(floor_plane)
 	# Leave boot clearance for the coach strip during fast recoveries.
@@ -404,8 +419,9 @@ func frame_fighters(dt: float, cut_now: bool):
 # Pick one of two arcs before the replay starts. Both stay on the
 # broadcast side of the line. Compare the projected lanes every 100 ms,
 # including the approach, so a moving referee cannot flip the shot.
-func replay_cost(side: float) -> float:
+func replay_cost(side: float) -> Vector2:
 	var cost = 0.
+	var clearance = 0.
 	for k in range(0, highlight.size(), 6):
 		var frame = highlight[k][0]
 		var mid = (frame[0][0] + frame[1][0]) * .5
@@ -420,6 +436,10 @@ func replay_cost(side: float) -> float:
 		# A high pass under the replay clock competes with the caption.
 		if pip.y > 2.8:
 			cost += .45 * maxf(0., .91 - absf(screen_x))
+			# Prefer the angle putting a high patrol on the far side.
+			# Keep this penalty out of the crane lift. Rising makes a
+			# drone behind the fighters project even higher on screen.
+			clearance += .095 * maxf(0., 8.3 - depth) * (pip.y - 2.8)
 		# Protect the spark origin as well as both helmets. A forearm
 		# block or a rising knee can be well away from either head.
 		var flash_at = highlight[k][5]
@@ -437,14 +457,14 @@ func replay_cost(side: float) -> float:
 			var x = screen_x - head.dot(right) * scale_ratio
 			var y = pip.y - 1.7 - (head.y - 1.7) * scale_ratio
 			cost += maxf(0., 1. - x * x - y * y * 1.68)
-	return cost
+	return Vector2(cost, clearance)
 
 
 func select_replay_angle():
 	var left = replay_cost(-1.)
 	var right = replay_cost(1.)
-	replay_side = 1. if right < left else -1.
-	replay_lift = 1.12 * smoothstep(.1, 2.45, minf(left, right))
+	replay_side = 1. if right.x + right.y < left.x + left.y else -1.
+	replay_lift = 1.12 * smoothstep(.1, 2.45, right.x if replay_side > 0 else left.x)
 
 
 func return_to_arena():
@@ -682,6 +702,7 @@ func show_frame(key, next, fraction):
 
 
 func set_light(glow, color):
+	light_level = glow.w
 	lit = glow.w > 0.
 	Forge.alloy.set_shader_parameter("flash", glow)
 	Forge.alloy.set_shader_parameter("flash_color", color)
@@ -866,10 +887,14 @@ func update(dt):
 			show_frame(history.back(), history.back(), 0.)
 	if !tracked_camera:
 		camera(dt)
+	ignition.begin(cam.global_transform)
 	for i in bots.size():
 		fx[i].visible = exiting <= 0
 		if exiting <= 0:
 			fx[i].render(bots[i], poses[i], render_time, cam.global_position)
+	ignition.finish()
+	if ignition.light.w > light_level:
+		set_light(ignition.light, ignition.hue)
 	if suit:
 		suit.show_suits(bots, render_time, cam.global_position, exiting > 0.)
 	if history.is_empty() and !tracked_camera and (delay > 0. or suit or cut <= 0.):
