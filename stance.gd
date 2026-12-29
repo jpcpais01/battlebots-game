@@ -37,9 +37,19 @@ var prev_cover := Vector2.ZERO
 var lower := 0.
 var shift := 0.
 var recovering := false
+# Requested foot, supporting geometry and the rotating upper body do not
+# change together. Front is the *last planted* lead, 0 left or 1 right.
+var front := 0
+var plan := 0
+var frame := 1.
+var switch_time := 0.
+var look_again := 0.
+var pivot := RandomNumberGenerator.new()
 
 
 func _init(seed_value: int):
+	pivot.seed = seed_value ^ 0x1596ed
+	look_again = pivot.randf_range(.83, 2.45)
 	timing.seed = seed_value
 	breath = timing.randf_range(-PI, PI)
 	breath_rate = timing.randf_range(2.44, 3.43)
@@ -48,6 +58,56 @@ func _init(seed_value: int):
 	off_line = timing.randf_range(-.9, .9)
 	shoulder = timing.randf_range(-1., 1.)
 	paw = timing.randf()
+
+
+func read_feet(a, facing: Basis, dt: float, danger: bool, dist: float):
+	if a.broken[5] >= 0 or a.down > 0. or a.air > .001 or a.held or a.grabbed or a.feet.is_empty():
+		plan = front
+		look_again = maxf(.77, look_again)
+		return
+	look_again = maxf(0., look_again - dt)
+	var moving: bool = a.state in ["Angle", "Retreat", "Circle", "Step"]
+	var free: bool = moving and !a.blend_kick and a.stun <= 0. and a.balance > .55 and a.unsteady < .42
+	if plan != front:
+		switch_time += dt
+		# A change of lead is earned when the first landing actually
+		# passes the other tread. A jam or early counter can spoil it.
+		var stagger: float = facing.z.dot(a.feet[plan] - a.feet[front]) / a.height
+		if a.step < 0 and stagger > .12:
+			front = plan
+			look_again = pivot.randf_range(2.42, 4.65)
+		elif switch_time > .81 or (a.step < 0 and (!free or danger)):
+			plan = front
+			look_again = .83
+	elif free and !danger and look_again <= 0. and a.step < 0:
+		# Favour a change of lane on an exit, behind a turn, or to
+		# shelter a damaged shin. A missing arm calls for the surviving
+		# hand to take the lead. Re-evaluate only on clean double support.
+		var drive: float = facing.z.dot(a.vel)
+		var lateral: float = facing.x.dot(a.vel)
+		var width := absf(lateral)
+		var margin := smoothstep(1.71, 2.22, dist)
+		var weak: int = a.broken[3] if a.broken[3] >= 0 else a.broken[4]
+		var shin: float = a.mounts[5 - front] - a.mounts[4 + front]
+		var open := .16 + .28 * smoothstep(.44, 1.77, width) + .23 * float(drive < -.38)
+		open += .23 * float(lateral * (1 - 2*front) > .63) + .53 * shin
+		open *= margin * (.49 + .51 * smoothstep(.36, 1.42, a.vel.length()))
+		if weak >= 0:
+			open = margin if weak == front else 0.
+		if pivot.randf() < open:
+			plan = 1 - front
+			switch_time = 0.
+		look_again = pivot.randf_range(.414, .999)
+	# The shoulders follow the hips across the line and carry on
+	# turning after touchdown. Keep the two hands independent through
+	# square instead of instantly swapping poses on this frame.
+	var goal := float(1 - 2*front)
+	if plan != front:
+		# A second step can be needed to clear square. Carry the turn
+		# through that pickup without winding the chest back a second time.
+		var phase: float = a.phase if a.step >= 0 else 0.
+		goal *= minf(absf(frame), 1. - .94 * smoothstep(.17, .94, phase))
+	frame = move_toward(frame, goal, dt * 6.7 * clampf(sqrt(135. / a.mass), .83, 1.14))
 
 
 func advance(a, b, dt: float, threatening: bool, waiting: bool):
@@ -77,6 +137,7 @@ func advance(a, b, dt: float, threatening: bool, waiting: bool):
 		recovering = false
 	var facing := Basis(Vector3.UP, a.yaw)
 	var range_ratio: float = a.pos.distance_to(b.pos) / a.height
+	read_feet(a, facing, dt, threatening or waiting, range_ratio)
 	var close := 1. - smoothstep(1.63, 2.45, range_ratio)
 	var pressure := smoothstep(.3, 2.4, -b.vel.dot(facing.z))
 	var forward := clampf(a.vel.dot(facing.z) * .59, -1., 1.)
@@ -146,7 +207,7 @@ func advance(a, b, dt: float, threatening: bool, waiting: bool):
 	weight = weight.lerp(aim, settle)
 	compression = .034 * tired + a.strain * .043 - .015 * inhale * (1. + tired)
 	roll = lerpf(roll, (-off_line * .136 - .092 * across) * free - .227 * shift, settle)
-	turn = lerpf(turn, (.073 + .192 * shoulder - .12 * across) * free, settle)
+	turn = lerpf(turn, (.073 * frame + .192 * shoulder - .12 * across) * free, settle)
 	var bow := (.085 + .087 * loaded + .072 * forward) * free + .098 * tired - .103 * relax
 	pitch = lerpf(pitch, bow + .41 * duck - .529 * pull, lerpf(settle, respond, maxf(duck, pull)))
 	chin = lerpf(chin, .083 * loaded - .051 * forward + .019 * inhale, settle)
@@ -163,18 +224,18 @@ func advance(a, b, dt: float, threatening: bool, waiting: bool):
 # Use the actual helmet and socket, including compression, roll, slip and
 # recoil. A fixed world-height guard leaves a ducking head behind its hands.
 func glove(kit, face: Vector3, socket: Vector3, side: int, guard: float) -> Vector3:
-	var lead := side < 0
+	var lead := .5 - .5 * side * frame
 	var arm: float = Spec.arm_scale[kit[3]]
 	var pad: float = Spec.glove_size[kit[4]]
-	var width := .141 + pad + (.04 if lead else .024)
-	var height := -.299 if lead else -.163
-	var depth := (.405 + reach + .63 * (arm - 1.)) if lead else .204
-	var goal := face + Vector3(side * width, height + lift * (1. if lead else .57), depth)
+	var width := .141 + pad + lerpf(.024, .04, lead)
+	var height := lerpf(-.163, -.299, lead)
+	var depth := lerpf(.204, .405 + reach + .63 * (arm - 1.), lead)
+	var goal := face + Vector3(side * width, height + lift * lerpf(.57, 1., lead), depth)
 	# When the torso turns, let the upper arm follow the plate. A
 	# jammed hand must stay in front of its own advancing shoulder.
-	var elbow_room := socket + Vector3(-side * .128, .039 if lead else .138, arm * (.56 if lead else .415))
+	var elbow_room := socket + Vector3(-side * .128, lerpf(.138, .039, lead), arm * lerpf(.415, .56, lead))
 	goal = goal.lerp(elbow_room, .27)
-	var shell := face + Vector3(side * (.046 + .77 * pad), -.003 if lead else -.041, .341 + .027 * float(lead))
+	var shell := face + Vector3(side * (.046 + .77 * pad), lerpf(-.041, -.003, lead), .341 + .027 * lead)
 	if rib_cover > .001:
 		shell += Vector3(.126 * side, -.495, -.083) * rib_cover
 	if parry * side > 0.:

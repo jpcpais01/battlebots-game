@@ -18,6 +18,7 @@ var closing := 0.
 var angle_time := 0.
 var measure := 0.
 var check_lead := 0.
+var show_side := 1
 var throw_time := 0.
 var return_fire := 0.
 var last := -1
@@ -194,6 +195,7 @@ func keep_punching(a, b, gap: float) -> bool:
 # Three kinds of false preparation. The defender only gets to see the
 # resulting movement. A fooled guard has to *move* before it can be read.
 func show(a, b) -> float:
+	show_side = 1 - 2 * a.stance.front
 	var bluff := rng.randf()
 	var hole: float = .28 + .36 * a.mind.shell_habit
 	mode = LEVEL if bluff < hole else (REAR if bluff > .74 else LEAD)
@@ -257,6 +259,12 @@ func pose(p: Dictionary, beat: float):
 			p.feint_hand = -1
 			p.feint = Vector3(.119, .128, .368) * twitch
 			p.load = .046 * turn
+	# Commit to the hand that actually showed the fake. A step
+	# finishing under the shoulders mustn't switch hands halfway.
+	p.hip_turn *= show_side
+	p.chest_turn *= show_side
+	p.feint_hand *= show_side
+	p.feint.x *= show_side
 
 
 func weigh(pool: Dictionary, a, b, gap: float):

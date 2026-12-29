@@ -118,7 +118,7 @@ func live_loss():
 	sim.attack(0, "Low kick")
 	var attacked = false
 	var airborne = false
-	for i in 222:
+	for i in 420:
 		sim.tick(DT)
 		if b.broken[5] < 0:
 			continue
@@ -127,7 +127,13 @@ func live_loss():
 			assert(b.vol[1][slot] == 0.)
 		assert(b.state not in Bout.KICKS and b.state not in Bout.GRABS)
 		airborne = airborne or b.step == 1
-		attacked = attacked or b.state in Bout.PUNCHES
+		# Allow the fighter to step out and return with the fitted
+		# gauntlet as well as an ordinary punch. Check the real link.
+		if b.state in Bout.PUNCHES or b.state == "Arc Flash":
+			assert(sim.striking_slot(b) == 7 + 9 * int(b.side > 0))
+			attacked = attacked or b.clock > b.entry
+		if attacked and airborne:
+			break
 	assert(attacked and airborne)
 
 

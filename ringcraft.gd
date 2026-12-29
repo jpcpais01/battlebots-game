@@ -396,7 +396,8 @@ func choose_hand(a, zone: int, move: String, preferred: int, chain: bool) -> int
 	# opening override it occasionally, especially after a reset.
 	if move == "Jab" or a.broken[3] >= 0 or a.broken[4] >= 0:
 		return preferred
-	var base := 1 if !chain and move in ["Overhand", "Cross"] else preferred
+	var rear: int = 1 - 2 * a.stance.front
+	var base := rear if !chain and move in ["Overhand", "Cross"] else preferred
 	var pair: Vector2 = lanes[zone]
 	var diff := pair.y - pair.x
 	if absf(diff) > .27 and rng.randf() < absf(diff) * (.32 if chain else .84):

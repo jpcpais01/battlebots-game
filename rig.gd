@@ -421,6 +421,16 @@ static func plant(a, dt, kicking = false, tie = null):
 		a.mass_rate = V
 	var legs = a.kit[5]
 	var stance = Vector3([.31, .246, .396, .238, 0., .349, .277][legs], 0, -[.32, .37, .229, .406, 0., .272, .381][legs])
+	var front: int = a.stance.front
+	var rear := 1 - front
+	var changing: bool = a.stance.plan != front
+	var orientation: int = 1 - 2 * a.stance.plan
+	stance.z *= orientation
+	if changing:
+		# Take the first tread just beyond square, not the entire
+		# stagger in a single stride. The trailing foot completes the arc.
+		stance.z *= .81
+		stance.x += .048
 	if a.broken[5] >= 0:
 		stance = Vector3(.105, 0, 0)
 	var center = a.pos + Y * (.125 * a.height)
@@ -475,7 +485,7 @@ static func plant(a, dt, kicking = false, tie = null):
 	# Only swing targets change. The loaded tread stays on its mark.
 	var across = smoothstep(.34, 1.77, absf(a.vel.dot(rot.x)))
 	var spread_out = .083 * across + .107 * a.unsteady
-	spread += (rot.x * spread_out + rot.z * (.084 * across)) * a.height
+	spread += (rot.x * spread_out + rot.z * (.084 * across * orientation)) * a.height
 	var until_lift = a.entry * LIFT_START - a.clock if kicking else INF
 	var locked = kicking and until_lift < duration + .025
 	var pry = Vector2.ZERO
@@ -494,13 +504,13 @@ static func plant(a, dt, kicking = false, tie = null):
 	# A lead knee has no driving range with the other boot stranded
 	# behind the hips. Gather the support tread before lifting. This
 	# uses the ordinary swing, pressure transfer and traction limits.
-	var switch_knee = kicking and a.state == "Rocket Knee" and a.side < 0 and until_lift > 0.
+	var switch_knee = kicking and a.state == "Rocket Knee" and int(a.side > 0) == front and until_lift > 0.
 	if switch_knee and a.step < 0 and !recovering and dt > 0. and a.clock <= dt + .001:
-		var stride = (center - a.feet[1]).dot(rot.z) / a.height
+		var stride = (center - a.feet[rear]).dot(rot.z) / a.height
 		if stride > .132 and until_lift > .078:
-			a.step = 1
-			a.start_foot = a.feet[1]
-			a.start_yaw = a.foot_yaw[1]
+			a.step = rear
+			a.start_foot = a.feet[rear]
+			a.start_yaw = a.foot_yaw[rear]
 			a.step_time = until_lift + dt
 			a.phase = 0.
 	# On an interrupted kick the old anchor may be far behind the moving
@@ -531,12 +541,20 @@ static func plant(a, dt, kicking = false, tie = null):
 			# during a sudden change of direction.
 			var bias = .081 * (1 - 2 * a.last_step) if a.last_step >= 0 else 0.
 			a.step = int(right - left + opening + bias > 0.)
+			if changing and a.stance.switch_time < .03:
+				# Step through on entry, draw the front foot back on
+				# retreat. Keep a wide split when moving across the line.
+				var toward: float = rot.z.dot(a.vel)
+				if absf(toward) > .27:
+					a.step = rear if toward > 0. else front
 			a.start_foot = a.feet[a.step]
 			a.start_yaw = a.foot_yaw[a.step]
 			var stride = center + predicted * (a.step * 2 - 1) + a.vel.limit_length(2.45) * (duration + .043)
 			var travel = a.start_foot.distance_to(stride)
 			# A longer reach takes time even at the highest drive speed.
 			a.step_time = maxf(duration, minf(.178, .093 + travel * .081))
+			if changing:
+				a.step_time = maxf(a.step_time, .134 + travel * .094)
 			if braced and set_time > .115:
 				a.step_time = minf(a.step_time, maxf(set_time, .103 + travel * .073))
 			a.phase = 0.
@@ -557,9 +575,9 @@ static func plant(a, dt, kicking = false, tie = null):
 			goal += a.drive * minf(.011, .38 * horizon * horizon) + a.catch_step
 			if scuff != V:
 				goal += scuff.slide(Y) * .056
-			if striking and j == 0 and set_time > 0.:
+			if striking and j == front and set_time > 0.:
 				goal += rot.z * (.091 * smoothstep(.1, 1.4, a.vel.dot(rot.z))) * a.height
-			if switch_knee and j == 1:
+			if switch_knee and j == rear:
 				var lead = .124 + .135 * smoothstep(.18, 1.82, a.vel.dot(rot.z))
 				var depth = rot.z.dot(goal - center) / a.height
 				goal += rot.z * maxf(0., lead - depth) * a.height
@@ -568,7 +586,7 @@ static func plant(a, dt, kicking = false, tie = null):
 			if switch_knee:
 				reach = minf(reach, a.step_time * 3.9)
 			goal = a.start_foot + (goal - a.start_foot).limit_length(reach)
-			var yaw = a.yaw + turn + side * .255
+			var yaw = a.yaw + turn + side * (.154 if j == a.stance.plan else .391)
 			if x == 0.:
 				a.landing = goal
 				a.landing_yaw = yaw
@@ -653,10 +671,10 @@ static func plant(a, dt, kicking = false, tie = null):
 		var coil = smoothstep(0., a.entry * .7, a.clock) * (1. - drive)
 		push = power * drive * (1. - release)
 		if a.step < 0:
-			var rear = rot.inverse() * (a.feet[1] - center) / a.height
-			var front = rot.inverse() * (a.feet[0] - center) / a.height
-			load += rear.limit_length(.45) * (.19 * power * coil)
-			load += front.limit_length(.45) * (.24 * push)
+			var drive_foot = rot.inverse() * (a.feet[rear] - center) / a.height
+			var receive_foot = rot.inverse() * (a.feet[front] - center) / a.height
+			load += drive_foot.limit_length(.45) * (.19 * power * coil)
+			load += receive_foot.limit_length(.45) * (.24 * push)
 	# A trailing heel leaves the mat before the toe. Carry the pitch
 	# into the start of the swing, then unload it before touchdown.
 	for j in 2:
@@ -666,7 +684,7 @@ static func plant(a, dt, kicking = false, tie = null):
 			var stride = (center - a.feet[j]).dot(axis) / a.height
 			var pace = smoothstep(.13, 1.8, a.vel.dot(axis))
 			angle = .37 * smoothstep(.235, .736, stride) * pace
-		if j == 1 and j != swing_boot:
+		if j == rear and j != swing_boot:
 			angle = maxf(angle, .34 * push)
 		if j != swing_boot:
 			angle = maxf(angle, pry[j])
@@ -676,6 +694,8 @@ static func plant(a, dt, kicking = false, tie = null):
 	# shoulder girdle counters the hip and trails a change in heading.
 	var separation = (a.feet[0] - a.feet[1]).dot(rot.z) / a.height
 	var goal = clampf((separation + 2. * stance.z) * .34, -.196, .196)
+	if changing:
+		goal = -.14 * a.stance.frame
 	if kicking:
 		goal = 0.
 	suspend(a, rot, dt, load, goal)
@@ -1374,7 +1394,7 @@ static func solve(kit, p, time):
 		[-.16, -.312, .061, -.315, 0., -.235, -.116][body] + wave * .05
 		if idle
 		else (
-			.29
+			.29 * (posture.frame if posture else 1.)
 			+ side * (.51 * wind if !kicking and !punching else 0.)
 			+ slip * .28
 			+ haul * .91

@@ -157,6 +157,7 @@ func _init(pair, game_seed, upgrade = -1):
 			"duration": rand.randf_range(.43, .64),
 			"side": -1,
 			"zone": 0,
+			"aim_side": -1,
 			"connected": false,
 			"strike_stop": 1.,
 			"aim": Vector3.ZERO,
@@ -569,7 +570,7 @@ func choose(i, d):
 			else:
 				pool["Hook"] *= 1.42 + absf(b.slip)
 				pool["Uppercut"] *= 1.33 + coverage
-			if a.side < 0 and a.broken[3] < 0:
+			if int(a.side > 0) == a.stance.front and a.broken[3] < 0:
 				pool["Jab"] *= .32
 			if a.last_move == "Clinch":
 				pool["Throw"] *= 2.8
@@ -688,9 +689,9 @@ func attack(i, option, head_call = false, scanned = false):
 	a.entry = entry
 	a.exit = sweep
 	a.recover = recover
-	a.side = -a.side if option != "Jab" else -1
-	if option == "Push kick" and a.step != 1:
-		a.side = -1
+	a.side = -a.side if option != "Jab" else 2 * a.stance.front - 1
+	if option == "Push kick":
+		a.side = 2 * (a.step if a.step >= 0 else a.stance.front) - 1
 	for slot in [5] if is_kick else [3, 4]:
 		if a.broken[slot] >= 0:
 			a.side = 1 - a.broken[slot] * 2
@@ -761,17 +762,24 @@ func attack(i, option, head_call = false, scanned = false):
 			a.effect = (Spec.HAND_FX if j == 0 else Spec.FOOT_FX)[a.kit[j + 4]]
 			a.cool[j] = [7., 6., 8., 5.3, 0., 8., 7.5][a.kit[2]]
 	a.sight = b.vel
+	# Follow one limb through the load. Switching to the opposite
+	# knee on every footfall produces an impossible sideways snap.
+	a.aim_side = -1
+	if a.zone >= 3:
+		a.aim_side = int(target_slot(b, a.zone) >= 12)
 	a.aim = aim_at(a, b)
 	events.append(["wind", i, option, a.effect])
 
 
 # Track the chosen piece of moving armor, including motion relative to
 # the hips. A planted knee and a swinging knee have different leads.
-func target_slot(b, zone):
+func target_slot(b, zone, preferred = -1):
 	if zone < 3:
 		return zone
 	var base = [4, 7, 9][zone - 3]
-	var lead = int(zone == 5 and b.step == 0)
+	var lead = preferred
+	if lead < 0:
+		lead = 1 - b.step if zone == 5 and b.step >= 0 else b.stance.front
 	for j in [lead, 1 - lead]:
 		var k = base + j * 9
 		if Integrity.attached(b.broken, zone, j) and b.vol[1][k] > 0. and b.vol[2][k] == zone:
@@ -780,7 +788,7 @@ func target_slot(b, zone):
 
 
 func aim_at(a, b, dt = 0.):
-	var idx = target_slot(b, a.zone)
+	var idx = target_slot(b, a.zone, a.aim_side)
 	var point = b.vol[0][idx]
 	if a.state in GRABS:
 		return point + b.vel.limit_length(1.8) * [.063, .09, .032, .115, 0., .099, .078][a.kit[0]]

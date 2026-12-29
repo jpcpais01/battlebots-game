@@ -15,6 +15,10 @@ func exchange(move, side, gap, defend):
 		actor.pos.x = (.5 if i else -.5) * gap
 		actor.feet.clear()
 		sim.transition(actor, "Block" if defend and i else "Hold", 2.)
+	if defend and move == "Shoulder drive":
+		# Meet the charge at chest height. A high cover can let an
+		# inside shoulder under the glove even at full guard.
+		b.mind.protect = .58
 	sim.tick(DT)
 	var cool = a.cool.duplicate()
 	sim.attack(0, move)
@@ -41,7 +45,7 @@ func exchange(move, side, gap, defend):
 			assert(error < .03)
 			assert((e[2] == "BLOCK") == defend)
 			if e[2] == "BLOCK":
-				assert(defend and b.counter > 0.)
+				assert(defend and b.counter > 0. and e[3] in [3, 4])
 	assert(hits == int(gap < 2.))
 	return true
 

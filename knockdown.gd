@@ -447,7 +447,7 @@ func integrate(a):
 func anchor(a):
 	base = a.pos
 	facing = a.yaw
-	first_boot = 1 if a.broken[5] == 0 else 0
+	first_boot = 1 - a.broken[5] if a.broken[5] >= 0 else a.stance.front
 
 
 # One continuous motor effort from landing to recovery. Its private
@@ -618,7 +618,7 @@ func advance(a, dt: float, recover: bool):
 				if choice != a.broken[3]:
 					post = choice
 				if a.broken[5] < 0:
-					first_boot = 0  # Left boot is forward in the standing stance.
+					first_boot = a.stance.front
 			else:
 				anchor(a)
 			rise_begin = maxf(wake, t - dt)
