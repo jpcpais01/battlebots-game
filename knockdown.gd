@@ -705,6 +705,11 @@ func join_rise(a, pose, dt):
 			var elbow = Rig.joint(shoulder, hand, normal, .499 * Spec.arm_scale[a.kit[3]])
 			pose[k + 1] = elbow
 			pose[k + 3] = Rig.seat_wrist(elbow, hand, pose[k + 3], .34)
+		elif dt > 0.:
+			# The floor owns this chain until the knuckles unload.
+			# Keep its live bend as the starting plane at release,
+			# including when a failed rise changed the posting hand.
+			Rig.accept_bend(a, pose, k, j, false)
 
 
 func recovery(a, p, inv):

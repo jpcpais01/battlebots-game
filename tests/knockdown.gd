@@ -165,6 +165,14 @@ func check_recovery(kit, direction, missing = -1, bare = false):
 		assert(first != missing)
 		if a.fall.footfall >= 0:
 			steps.append(a.fall.footfall)
+		if t > .34 and t < .47:
+			# The solver that takes over after the press needs this
+			# elbow plane, even if a different arm was free earlier.
+			var link = a.fall.post * 8
+			var ray = (a.pose[link + 2] - a.pose[link]).normalized()
+			var pole = (a.pose[link + 1] - a.pose[link]).slide(ray)
+			assert(ray.dot(a.body.axes[a.fall.post]) > .999)
+			assert(pole.normalized().dot(a.body.bends[a.fall.post]) > .999)
 		if t <= .31:
 			var glove = a.vol[0][7 + post * 9].slide(Vector3.UP)
 			if planted == Vector3.ZERO:
