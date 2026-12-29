@@ -7,6 +7,8 @@ var peak_head = 0.
 var two_hands = 0
 var scored = 0
 var landings = 0
+var peak_intrusion = 0.
+var joint_error = 0.
 
 
 func setup(x, y, move):
@@ -42,6 +44,19 @@ func check_pair(x, y, move):
 				caught = tick
 			assert(b.held and a.grabbed and !a.connected)
 			assert(b.hp == 155. and b.air == 0. and b.down == 0.)
+			# The hand reaching for the collar and the arm resisting
+			# underneath it must both stay at full mechanical length.
+			for actor in [a, b]:
+				var arm = .499 * Bout.Spec.arm_scale[actor.kit[3]]
+				for k in [0, 1, 8, 9]:
+					var length = actor.pose[k].distance_to(actor.pose[k + 1])
+					joint_error = maxf(joint_error, absf(length - arm))
+			if tick - caught > 11:
+				for hand in [7, 16]:
+					for plate in [0, 1, 2, 3, 12]:
+						var r = b.vol[1][hand] + a.vol[1][plate]
+						var d = b.vol[0][hand].distance_to(a.vol[0][plate])
+						peak_intrusion = maxf(peak_intrusion, r - d)
 		for e in sim.events:
 			if e[0] != "hit" or e[9] != move:
 				continue
@@ -141,6 +156,8 @@ func _init():
 		if move == "Throw":
 			assert(landings == scored)
 	print("Peak root step ", peak_step, " peak head travel during throws ", peak_head)
+	print("Maximum link error ", joint_error, " bracing hand overlap ", peak_intrusion)
+	assert(joint_error < .001 and peak_intrusion < .05)
 	assert(peak_step < .09 and peak_head < .23)
 	print("PASS grappling, broken grips, release, gravity, landing and recovery")
 	quit()

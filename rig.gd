@@ -1782,6 +1782,15 @@ static func solve(kit, p, time):
 					if tangent.length_squared() < .0001:
 						tangent = axis.cross(Y if absf(axis.y) < .9 else X) * s
 					hand = elbow + along * axis + tangent.normalized() * sqrt(maxf(0., length1 * length1 - along * along))
+				if drive:
+					# Keep the deflected forearm on its side of a crowded
+					# shoulder. A new drive command cannot reset the joint
+					# through the other fighter on the very next tick.
+					var short = action == "Elbow" and s == side
+					lower = hand - elbow
+					elbow = shoulder + drive.guide(j * 4, elbow - shoulder, 16. if short else 10.4, 478. if short else 319.)
+					hand = elbow + drive.guide(j * 4 + 1, lower, 14., 531.)
+					drive.guard[j].constrain(hand)
 			var flex = .34 - extension * .21
 			if progress > 0. and progress < .47 and s == post_side:
 				var seated = posted_hand(p, kit, j, shoulder, hand, pole, length1, wrist, elbow)
@@ -2112,18 +2121,24 @@ static func bind_arms(a, b, weight, pulling):
 		if a.broken[3] == j:
 			continue
 		var k = j * 8
-		var slot = socket(b, 1 - j)
+		var slot = socket(b, 1 - j) if pulling else 3 + 9 * (1 - j)
 		var shoulder = a.pose[k]
 		var target = inv * (b.vol[0][slot] - a.pos) / a.height
 		var s = 2 * j - 1
 		# The pulling hands cup the shoulders from outside. The defender
-		# frames inside the arms, leaving the elbows room to bend.
-		var wrap = Vector3(s * .63, -.16, 0.) if pulling else Vector3(-s * .61, -.54, 0.)
+		# posts against the front clavicles. Using the inner face of
+		# the shoulder as a handle buried those gloves inside the chest.
+		var wrap = Vector3(s * .63, -.16, 0.)
 		var normal = ((shoulder - target).normalized() + wrap).normalized()
+		if !pulling:
+			var front: Vector3 = inv * Basis(Y, b.yaw).z
+			var line: Vector3 = inv * (a.pos - b.pos).normalized()
+			normal = (.33 * front + .67 * line + Vector3(.21 * s, -.32, 0.)).normalized()
 		var radius = (a.vol[1][7 + j * 9] + b.vol[1][slot]) / a.height
 		var grab = Basis.from_euler(Vector3(-.12, -s * .52, s * .39))
 		var wrist = Basis.from_euler(a.pose[k + 3]).slerp(grab, weight).get_euler()
-		var pole = Vector3(s * (.84 if pulling else .21), -1., -.34)
+		var bend = a.pose[k + 1] - (shoulder + a.pose[k + 2]) * .5
+		var pole = bend.normalized().slerp(Vector3(s * (.84 if pulling else .21), -1., -.34).normalized(), weight)
 		# Refine the offset from the fitted knuckle so wide grips stay
 		# seated on the shoulder when the elbow changes the wrist angle.
 		var hand: Vector3
@@ -2131,12 +2146,22 @@ static func bind_arms(a, b, weight, pulling):
 		for pass_index in 2:
 			var tip = V if a.broken[4] == j else Basis.from_euler(wrist).z * .063
 			hand = a.pose[k + 2].lerp(target + normal * radius - tip, weight)
+			# Thread one hand high and outside while the other posts
+			# underneath. Give the incoming guards room to pass.
+			var lane = Vector3(s * .142, .095, -.051) if pulling else Vector3(-s * .063, -.118, -.084)
+			hand += lane * (4. * weight * (1. - weight))
 			hand = shoulder + (hand - shoulder).limit_length(length * 1.994)
-			elbow = a.pose[k + 1].lerp(joint(shoulder, hand, pole, length), weight)
+			elbow = joint(shoulder, hand, pole, length)
 			wrist = seat_wrist(elbow, hand, wrist, .42)
+		var lower: Vector3 = hand - elbow
+		elbow = shoulder + a.body.guide(j * 4, elbow - shoulder, 11., 404.)
+		hand = elbow + a.body.guide(j * 4 + 1, lower, 14., 531.)
+		wrist = seat_wrist(elbow, hand, wrist, .42)
 		a.pose[k + 1] = elbow
 		a.pose[k + 2] = hand
 		a.pose[k + 3] = wrist
+		accept_bend(a, a.pose, k, j, false)
+		a.body.guard[j].constrain(hand)
 
 
 # Interpolate the point on the tread through a planted turn. The chord

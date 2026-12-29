@@ -5,6 +5,7 @@ const Knockdown = preload("res://knockdown.gd")
 const Articulation = preload("res://articulation.gd")
 const Stance = preload("res://stance.gd")
 const Ringcraft = preload("res://ringcraft.gd")
+const BodyContact = preload("res://body_contact.gd")
 const Rig = preload("res://rig.gd")
 const Y = Vector3.UP
 # Load, drive, recover, energy cost, desired engagement range, effective
@@ -226,6 +227,7 @@ func _init(pair, game_seed, upgrade = -1):
 			"broken": [-1, -1, -1, -1, -1, -1],
 			"entry": 0.,
 			"exit": 0.,
+			"coast": 0.,
 			"recover": 0.
 		}
 		if team:
@@ -313,6 +315,7 @@ func transition(a, name1, length):
 		a.energy = maxf(0., a.energy - 3.)
 	a.connected = false
 	a.strike_stop = 1.
+	a.coast = 0.
 	a.stop_time = 0.
 	a.follow.clear()
 	a.effect = -1
@@ -1449,6 +1452,37 @@ func flame_contact(a,b,k):
 	return result_hit
 
 
+# The drive clock orders the arm to brake. Inertia can keep the knuckles
+# moving through the target for a few more ticks. Leave the sweep live
+# only while that motion can reach real metal. Once the arm clears or
+# starts withdrawing it cannot land a second, backwards hit.
+func coast(a, b, dt: float):
+	var past: float = a.clock - (a.entry + a.exit)
+	if past < 0. or past - dt >= a.coast or a.state in KICKS:
+		return
+	var limit: float = minf(.061, a.exit * .29)
+	if a.coast >= limit:
+		return
+	var k = striking_slot(a)
+	var point: Vector3 = a.prev[0][k]
+	var speed: Vector3 = (a.vol[0][k] - point) / dt
+	if speed.length_squared() < 2.25 or speed.dot(a.launch) < -.93:
+		return
+	var span := minf(limit - past + dt, .044)
+	for slot in 21:
+		var radius: float = b.vol[1][slot]
+		if radius <= 0.:
+			continue
+		var offset: Vector3 = b.prev[0][slot] - point
+		var reach: float = radius + a.vol[1][k] + .18
+		if offset.length_squared() >= reach * reach or speed.dot(offset) <= .51 * offset.length():
+			continue
+		var path: Vector3 = speed - (b.vol[0][slot] - b.prev[0][slot]) / dt
+		if Rig.sweep(offset, -path * span, radius + a.vol[1][k] + .067) <= 1.:
+			a.coast = minf(past + .001, limit)
+			return
+
+
 func collision(i, dt, receiver = -1):
 	var a = fighters[i]
 	var b = fighters[targets[i] if receiver < 0 else receiver]
@@ -1460,10 +1494,10 @@ func collision(i, dt, receiver = -1):
 	if !can_execute(a, a.state, int(a.side > 0)):
 		return []
 	var previous = a.clock - dt
-	if a.clock < a.entry or previous >= a.entry + a.exit:
+	if a.clock < a.entry or previous >= a.entry + a.exit + a.coast:
 		return []
 	var start = maxf(0., (a.entry - previous) / dt)
-	var finish = minf(1., (a.entry + a.exit - previous) / dt)
+	var finish = minf(1., (a.entry + a.exit + a.coast - previous) / dt)
 	var k = 9 if a.side == 1 else 0
 	var indices = [striking_slot(a)]
 	if a.effect == Spec.FLARE_FX:
@@ -1476,7 +1510,12 @@ func collision(i, dt, receiver = -1):
 		indices = [k + 9]
 	elif a.state in KICKS:
 		indices = [k + 11, k + 10]
-	return Rig.contact(a, b, indices, dt, start, finish, a.state in GRABS)
+	var hit = Rig.contact(a, b, indices, dt, start, finish, a.state in GRABS)
+	if !hit.is_empty() and previous + dt * hit[6] > a.entry + a.exit:
+		var strike: Vector3 = a.vol[0][hit[5]] - a.prev[0][hit[5]]
+		if hit[3] < 1. or strike.dot(hit[2]) < dt * .63:
+			return []
+	return hit
 
 
 func stop_strike(a, b, hit, dt, clash = false, block = false):
@@ -2309,6 +2348,11 @@ func tick(dt):
 		var a = fighters[i]
 		if !a.follow.is_empty():
 			separate_links(a, fighters[team.receiver[i] if team else targets[i]], dt)
+	if grip >= 0:
+		BodyContact.pair(self, fighters[grip], fighters[held_index])
+	for i in fighters.size():
+		if i != grip:
+			BodyContact.pair(self, fighters[i], fighters[targets[i]])
 	# A responding hand may be on either side of the pairing. Commit
 	# shaft orientation and velocity only after all contacts are final.
 	for a in fighters:
@@ -2353,6 +2397,9 @@ func advance(dt):
 		a.prev = a.vol
 		a.pose = sample(a, dt)
 		a.vol = Rig.shapes(a)
+	for i in fighters.size() - 1:
+		for j in range(i + 1, fighters.size()):
+			BodyContact.press(self, fighters[i], fighters[j])
 	# A raised glove can intercept the forearm of a hook before the
 	# knuckles touch the helmet. Resolve the non-scoring link first, or
 	# the hand can jump back outside the guard on the scoring tick.
@@ -2363,8 +2410,9 @@ func advance(dt):
 			continue
 		if a.effect == Spec.FLARE_FX or a.state == "Rocket Knee" or a.held:
 			continue
-		if a.clock >= a.entry - .09 and a.clock <= a.entry + a.exit + dt:
+		if a.clock >= a.entry - .09 and a.clock <= a.entry + a.exit + a.coast + dt:
 			separate_links(a, fighters[targets[i]], dt, true)
+			coast(a, fighters[targets[i]], dt)
 	if result != -1:
 		return
 	if team:
@@ -2437,7 +2485,7 @@ func whiffs(dt):
 		var b = fighters[targets[i]]
 		if !MOVES.has(a.state) or a.connected or a.held or a.grabbed:
 			continue
-		var past = a.clock - (a.entry + a.exit)
+		var past = a.clock - (a.entry + a.exit + a.coast)
 		if past < 0. or past >= dt:
 			continue
 		var gap = a.pos.distance_to(b.pos)

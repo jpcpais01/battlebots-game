@@ -6,6 +6,7 @@ const DT = 1. / 60.
 
 
 func _init():
+	assert(check_late_contact())
 	for maker in Spec.FACTORIES:
 		for side in 2:
 			check_fitted_housing(maker, side)
@@ -67,6 +68,42 @@ func _init():
 		check_special(index)
 	print("Swept contact, misses, planted feet, detached limbs, momentum and all 12 melee drives passed.")
 	quit()
+
+
+func check_late_contact():
+	# Swing time is the end of the command, and the actual metal can
+	# keep travelling. A late graze requires outbound momentum. A
+	# retracting glove can't score even when the target moves onto it.
+	for moving in [true, false]:
+		var sim = Bout.new([[0, 0, 1, 0, 5, 0], Spec.standard], 37)
+		var a = sim.fighters[0]
+		var b = sim.fighters[1]
+		sim.attack(0, "Crosscut")
+		a.launch = Vector3.RIGHT
+		a.clock = a.entry + a.exit + .013
+		var k = sim.striking_slot(a)
+		var radius = a.vol[1][k] + b.vol[1][0]
+		var at = b.vol[0][0] - a.launch * radius
+		# Isolate the helmet. Use fresh arrays to leave the cached
+		# layout and previous frame intact.
+		b.vol = b.vol.duplicate(true)
+		b.prev = b.prev.duplicate(true)
+		for slot in range(1, 21):
+			b.vol[1][slot] = 0.
+		a.vol = a.vol.duplicate(true)
+		a.vol[0][k] = at + a.launch * .024
+		a.prev[0][k] = at - a.launch * (.049 if moving else -.059)
+		if !moving:
+			b.prev[0][0] += a.launch * .111
+		sim.coast(a, b, DT)
+		var hit = sim.collision(0, DT)
+		assert(moving == !hit.is_empty())
+		assert((a.coast > 0.) == moving)
+		if moving:
+			assert(hit[4] == 0 and hit[5] == k and hit[6] > .5)
+			sim.transition(a, "Hold", .3)
+			assert(a.coast == 0.)
+	return true
 
 
 func check_fitted_housing(maker, side):

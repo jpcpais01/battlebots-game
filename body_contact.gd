@@ -1,0 +1,250 @@
+extends RefCounted
+# Contacts which hold no score: withdrawing hands, the off arm, crowded
+# knees and the run-in before a blow. Work on the actual articulated
+# shapes after the two scoring sweeps have seen the same snapshot.
+const Rig = preload("res://rig.gd")
+const Spec = preload("res://spec.gd")
+const Y = Vector3.UP
+const PLATES = [0, 1, 2, 3, 4, 12, 13]
+
+
+# A fixed distance between feet cannot account for two overlapping
+# shoulder turns. Move the suspended weight when rigid plates meet,
+# without dragging the toes. Keep a little compression for the sweep
+# to see, and let the existing scoring impulse handle a real blow.
+static func press(sim, a, b):
+	if a.down > 0. or b.down > 0. or a.air > .04 or b.air > .04:
+		return
+	var line: Vector3 = b.pos - a.pos
+	if line.length_squared() > 4. or a.vol[0][1].distance_squared_to(b.vol[0][1]) > 2.7:
+		return
+	var depth := .012
+	var normal := Vector3.ZERO
+	for i in PLATES:
+		var radius: float = a.vol[1][i]
+		if radius <= 0.:
+			continue
+		var center: Vector3 = a.vol[0][i]
+		for j in PLATES:
+			var other: float = b.vol[1][j]
+			var span := other + radius - depth
+			if span <= 0. or other <= 0.:
+				continue
+			var delta: Vector3 = b.vol[0][j] - center
+			if delta.length_squared() >= span * span:
+				continue
+			depth = other + radius - delta.length()
+			normal = delta.normalized()
+	if depth <= .012:
+		return
+	var axis := line.normalized()
+	normal = (normal + axis * maxf(.18, .41 - normal.dot(axis))).normalized()
+	var share: float = b.mass / (a.mass + b.mass)
+	var spring := normal * minf(.137, depth - .009)
+	yield_center(sim, a, -spring * share)
+	yield_center(sim, b, spring * (1. - share))
+	# Unload the springs by taking a step apart. Equal and opposite
+	# horizontal impulses keep the pair's total momentum unchanged.
+	var opening: float = (b.vel - a.vel).dot(axis)
+	var release := axis * clampf(depth * 5. - opening, 0., .24)
+	a.vel -= release * share
+	b.vel += release * (1. - share)
+
+
+static func yield_center(sim, a, delta: Vector3):
+	var p: Dictionary = a.pose
+	var shift: Vector3 = Basis(Y, -a.yaw) * delta / a.height
+	var origin: Vector3 = p.hip.origin
+	var leg: bool = a.state in sim.KICKS or a.state == "Check" or a.blend_kick
+	var free := int(a.side > 0) if leg else -1
+	if free >= 0 and p[8 * free + 6].y <= .145:
+		free = -1
+	p.hip.origin += shift
+	for k in [0, 1, 2, 8, 9, 10]:
+		p[k] += shift
+	if free >= 0:
+		for k in [4, 5, 6]:
+			p[8 * free + k] += shift
+	Rig.settle_legs(p, a, free)
+	a.body.center.constrain(p.hip.origin)
+	a.body.guard[0].constrain(p[2])
+	a.body.guard[1].constrain(p[10])
+	if a.motor.has("pos"):
+		a.motor.pos += p.hip.origin - origin
+	a.vol = Rig.shapes(a)
+
+
+static func pair(sim, a, b):
+	if a.down > 0. or a.air > .04:
+		return
+	var distance: float = a.pos.distance_squared_to(b.pos)
+	if distance > 7.84:
+		return
+	var falling: bool = b.down > 0. or b.air > .04
+	if falling and (a.state != "Throw" or !a.connected or b.down_time > .25):
+		return
+	for side in 2:
+		if a.broken[3] != side and (!a.grabbed or sim.grip_time < .185):
+			arm(sim, a, b, side)
+		if falling or a.broken[5] == side:
+			continue
+		var kicking: bool = int(a.side > 0) == side and a.state in sim.KICKS
+		var released: bool = a.clock > a.stop_time + .345 if a.connected else a.clock > a.entry + a.exit
+		if kicking and released and a.clock < Rig.reset_time(a) - .055:
+			withdraw(a, b, side)
+		elif distance < 3.32 and (!kicking or a.clock > Rig.reset_time(a) - .055):
+			knee(a, b, side)
+
+
+# Three contiguous centers per chain. A new search only runs when a
+# correction might have met another plate. Most queries return -1.
+static func deepest(points: PackedVector3Array, radii: PackedFloat32Array,
+		other: PackedVector3Array, bounds: PackedFloat32Array, start: int, legs: bool, pulling := false) -> int:
+	var best := .009
+	var winner := -1
+	for k in range(start, start + 3):
+		var radius := radii[k]
+		if radius <= 0.:
+			continue
+		var center := points[k]
+		for i in range(8 if legs else 0, 21):
+			if legs and i >= 12 and i < 17:
+				continue
+			var extent := bounds[i]
+			# Share wrist correction through the two arms. The padded
+			# knuckles can give, the breastplate can't.
+			if pulling and (i >= 5 and i < 8 or i >= 14 and i < 17):
+				extent -= .039
+			var limit := radius + extent - best
+			if extent <= 0. or limit <= 0.:
+				continue
+			var d2 := center.distance_squared_to(other[i])
+			if d2 < limit * limit:
+				best = radius + extent - sqrt(d2)
+				winner = (k << 5) | i
+	return winner
+
+
+static func arm(sim, a, b, side: int):
+	# Both hands are still bearing the load on the release tick. This
+	# exact grip also seeds the first unweighted frame of follow-through.
+	if a.connected and a.state in sim.GRABS and a.blend_start == a.clock:
+		return
+	# A scoring arm already has a two-body load solve in separate_links.
+	# Let the faster collision solve keep its exact contact point.
+	var own: bool = int(a.side > 0) == side and a.state in sim.MOVES and a.state not in sim.KICKS
+	if own and a.connected and !a.follow.is_empty() and a.state not in sim.INSIDE and a.clock - a.stop_time < .238:
+		return
+	var tip := 7 + 9 * side
+	var slot := deepest(a.vol[0], a.vol[1], b.vol[0], b.vol[1], tip - 2, false, a.grabbed)
+	if slot < 0:
+		return
+	var k := 8 * side
+	var inv := Basis(Y, -a.yaw)
+	var length: float = .499 * Spec.arm_scale[a.kit[3]]
+	var p: Dictionary = a.pose
+	var powered: bool = own and a.motor.has("pos")
+	var budget := .173 if a.grabbed or a.held else .149
+	for attempt in 4:
+		var index := slot >> 5
+		var plate := slot & 31
+		var span: float = a.vol[1][index] + b.vol[1][plate]
+		var ray: Vector3 = b.vol[0][plate] - a.vol[0][index]
+		var axis := ray.normalized()
+		if attempt == 0:
+			var old: Vector3 = b.prev[0][plate] - a.prev[0][index]
+			if old.distance_squared_to(ray) > .0009:
+				var when := Rig.sweep(old, ray - old, span)
+				if when < 1.:
+					axis = old.lerp(ray, when).normalized()
+		var depth := minf(budget, (span - axis.dot(ray) - .005) / a.height)
+		if a.grabbed and (plate >= 5 and plate < 8 or plate >= 14 and plate < 17):
+			depth *= .4
+		var normal := inv * axis
+		# A landing elbow is the striking plate. Rotate the trailing
+		# forearm clear without taking that elbow off its target.
+		if own and a.state == "Elbow" and a.connected and a.clock == a.stop_time:
+			if index == tip - 2:
+				break
+			var lower: Vector3 = p[k + 2] - p[k + 1]
+			var room := lower - normal * depth * (1. if index == tip else 1.86)
+			p[k + 2] = p[k + 1] + room.normalized() * length
+			p[k + 3] = Rig.seat_wrist(p[k + 1], p[k + 2], p[k + 3], .37)
+		else:
+			Rig.project_chain(p, k, false, length, tip - index, normal, depth)
+		if powered:
+			a.motor.velocity -= normal * maxf(0., a.motor.velocity.dot(normal))
+		a.vol = Rig.shapes(a)
+		budget -= depth
+		if budget < .004 or attempt == 3:
+			break
+		slot = deepest(a.vol[0], a.vol[1], b.vol[0], b.vol[1], tip - 2, false, a.grabbed)
+		if slot < 0:
+			break
+	Rig.accept_bend(a, p, k, side, false)
+	a.body.guard[side].constrain(p[k + 2])
+	if powered:
+		a.motor.pos = p[k + 2]
+
+
+# An unloaded kick can meet an advancing knee on the way home after
+# missing. Gather from the deflected pose on the following tick. Only
+# the strike sweep can score damage, never the return journey.
+static func withdraw(a, b, side: int):
+	var start := 9 + side * 9
+	var k := 4 + side * 8
+	var length: float = .595 * Spec.leg_scale[a.kit[5]]
+	var room := .118
+	for attempt in 3:
+		var slot := deepest(a.vol[0], a.vol[1], b.vol[0], b.vol[1], start, false)
+		if slot < 0:
+			return
+		var index := slot >> 5
+		var plate := slot & 31
+		var axis: Vector3 = b.vol[0][plate] - a.vol[0][index]
+		var depth: float = a.vol[1][index] + b.vol[1][plate] - axis.length() - .006
+		var local := Basis(Y, -a.yaw) * axis.normalized()
+		var shift := minf(room, depth / a.height)
+		Rig.project_chain(a.pose, k, true, length, start + 2 - index, local, shift)
+		Rig.accept_bend(a, a.pose, k, side, true)
+		a.vol = Rig.shapes(a)
+		room -= shift
+		if room < .003:
+			return
+
+
+# Move the knee along the hinge circle around hip-to-ankle. The sole
+# stays exactly on the same patch of floor, even under the other leg.
+static func knee(a, b, side: int):
+	var start := 8 + side * 9
+	var slot := deepest(a.vol[0], a.vol[1], b.vol[0], b.vol[1], start, true)
+	if slot < 0:
+		return
+	var k := 4 + side * 8
+	var p: Dictionary = a.pose
+	var chord: Vector3 = (p[k + 2] - p[k]).normalized()
+	var center: Vector3 = (p[k] + p[k + 2]) * .5
+	var radial: Vector3 = p[k + 1] - center
+	var index := slot >> 5
+	var plate := slot & 31
+	# Intersect the hinge circle with the obstacle sphere. A gradient
+	# has no useful direction when two bent knees meet head on.
+	var lever := 1. if index == start + 1 else (.53 if index == start else .48)
+	var arc: Vector3 = Basis(Y, a.yaw) * radial * a.height * lever
+	var perpendicular := (Basis(Y, a.yaw) * chord).cross(arc)
+	var offset: Vector3 = b.vol[0][plate] - a.vol[0][index] + arc
+	var x := offset.dot(arc)
+	var y := offset.dot(perpendicular)
+	var radius: float = a.vol[1][index] + b.vol[1][plate] - .006
+	var denominator := 2. * sqrt(x * x + y * y)
+	if denominator < .00001:
+		return
+	var delta := acos(clampf((offset.length_squared() + arc.length_squared() - radius * radius) / denominator, -1., 1.))
+	var angle := atan2(y, x)
+	var last: float = a.body.knee_clearance[side]
+	var direction := signf(last) if absf(angle) < .57 and absf(last) > .073 else (-1. if angle > 0. else 1.)
+	var turn := clampf(angle + direction * delta, -.16, .16)
+	a.body.knee_clearance[side] = clampf(last + turn, -.82, .82)
+	p[k + 1] = center + radial.rotated(chord, turn)
+	Rig.accept_bend(a, p, k, side, true)
+	a.vol = Rig.shapes(a)

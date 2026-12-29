@@ -52,6 +52,7 @@ var spine := Drive.new()
 var guard := [Drive.new(), Drive.new()]
 var bends := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 var axes := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+var knee_clearance := Vector2.ZERO
 # Independent compliance at the two elbow and two knee bearings. The
 # drives still solve the requested movement under the external load.
 var flex := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
@@ -144,6 +145,7 @@ func track(ray: Vector3, dt_seconds: float, gain: float):
 
 
 func reset():
+	knee_clearance = Vector2.ZERO
 	look.value = Vector3.ZERO
 	look.velocity = Vector3.ZERO
 	look.last = Vector3.ZERO
@@ -172,6 +174,12 @@ func hinge(index: int, ray: Vector3, hint: Vector3) -> Vector3:
 	if axis == Vector3.ZERO:
 		return hint
 	var aim := hint.slide(axis)
+	if index >= 2 and knee_clearance[index - 2] != 0.:
+		# A shin displaced by the other fighter keeps its line until
+		# the leg can unwind. Avoid immediately turning back into it.
+		var turn := knee_clearance[index - 2]
+		aim = aim.rotated(axis, turn)
+		knee_clearance[index - 2] = move_toward(turn, 0., dt * 3.8)
 	var old: Vector3 = axes[index]
 	var pole := aim.normalized()
 	if old != Vector3.ZERO and axis != Vector3.ZERO:
