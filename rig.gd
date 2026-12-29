@@ -1710,11 +1710,14 @@ static func solve(kit, p, time):
 					aim = Vector3(s * (.79 - 1.21 * thrust), -.17 + .53 * thrust, .81)
 					tuck = Vector3(-s * .94, .46 - .4 * thrust, .21 - .5 * thrust)
 				elif action == "Shoulder drive" and s == side:
-					aim = Vector3(.21 * s, -.81, -.54)
-					tuck = Vector3(-.25 * s, .74, .48)
+					# Hide the forearm below the leading shoulder, with
+					# the cuff riding the ribs. Folding the links flat
+					# puts the wrist inside the shoulder bearing.
+					aim = Vector3(.34 * s, -.74, -.60)
+					tuck = Vector3(-.11 * s, .23, .89)
 				elif action == "Head ram":
-					aim = Vector3(.31 * s, -.84, -.32 * thrust)
-					tuck = Vector3(-.18 * s, .74, .76 - .29 * thrust)
+					aim = Vector3(.41 * s, -.84, -.27 * thrust)
+					tuck = Vector3(-.16 * s, .56, .86 - .11 * thrust)
 				var upper = (elbow - shoulder).normalized().slerp(aim.normalized(), inside)
 				var lower = (hand - elbow).normalized().slerp(tuck.normalized(), inside)
 				elbow = shoulder + upper * length1

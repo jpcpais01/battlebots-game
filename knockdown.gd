@@ -859,6 +859,18 @@ func solve_arm(a, p, k, j, s, shoulder, u, land):
 		var minimum = 2. * length * cos(flex)
 		if arm.length_squared() < minimum * minimum:
 			arm = arm.normalized() * minimum
+	# A glove crowded back against its socket has very little leverage.
+	# Rotating the entire elbow plane with that short ray could throw
+	# the elbow from behind the back to in front of the face in one
+	# tick. Release the interrupted plane with the falling arm's weight.
+	var bend = smoothstep(0., .94, u)
+	if arm.length_squared() < .49 and t < .24:
+		var reference := Basis(hinge_start[j * 2].slerp(hinge_end[j * 2], bend)).z
+		var angle := reference.angle_to(arm)
+		var slack := smoothstep(.18, .7, arm.length())
+		var max_angle := lerpf(minf(PI, 8.6 * t + 86. * t * t), PI, slack)
+		if angle > max_angle:
+			arm = reference.slerp(arm.normalized(), max_angle / angle) * arm.length()
 	# Ease into full extension. A hard reach clamp produces an
 	# unbounded angular velocity as the elbow opens straight.
 	var over = arm.length() - length * 1.75
@@ -875,7 +887,6 @@ func solve_arm(a, p, k, j, s, shoulder, u, land):
 	if a.kit[3] == 3:
 		var clearance = maxf(0., shoulder.y - floor_y_local - .125)
 		limit_y = shoulder.y + clearance * .51
-	var bend = smoothstep(0., .94, u)
 	var elbow = hinge(j * 2, shoulder, hand, length, bend, floor_y_local, limit_y)
 	var wrist = Basis.from_euler(start[k + 3]).slerp(Basis.from_euler(rest[k + 3]), reach)
 	wrist = transported.slerp(Basis.IDENTITY, reach) * wrist

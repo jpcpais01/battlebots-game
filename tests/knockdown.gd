@@ -452,9 +452,43 @@ func check_attempts(maker, missing, stand_at = 0):
 	return cues
 
 
+func check_tucked_arm(maker, side):
+	# A return can drop a shoulder drive with the wrist jammed only
+	# centimetres from the shoulder. Crossing that joint must not
+	# invert the elbow, even with a long forearm.
+	var kit = [maker, maker, maker, maker, maker, maker]
+	for arc in 6:
+		var sim = Bout.new([kit, KITS[0]], 96 + arc)
+		var a = sim.fighters[0]
+		var k = side * 8
+		var s = side * 2 - 1
+		var theta = .01 + arc * PI / 3.
+		var length = .499 * Bout.Spec.arm_scale[maker]
+		var ray = Vector3(s * cos(theta), .08, sin(theta)).normalized()
+		var p = a.pose
+		p[k + 2] = p[k] + ray * .045
+		p[k + 1] = Bout.Rig.joint(p[k], p[k + 2], Vector3(s * .23, -1., -.53), length)
+		p[k + 3] = Bout.Rig.seat_wrist(p[k + 1], p[k + 2], p[k + 3], .24)
+		a.vol = Bout.Rig.shapes(a)
+		a.prev = a.vol
+		var change = Vector3(-1.89, .18, -.82 * s)
+		a.vel = change.slide(Vector3.UP)
+		a.fall = Bout.Knockdown.new(a, a.vol[0][9], a.mass * change, 0., DT)
+		sim.transition(a, "Down", 2.)
+		for i in 28:
+			a.fall.advance(a, DT, false)
+			var last = p
+			p = sim.sample(a)
+			assert(p[k + 1].distance_to(last[k + 1]) < .34)
+			for j in [k, k + 1]:
+				assert(absf(p[j].distance_to(p[j + 1]) - length) < .001)
+
+
 func run():
 	var cues = 0
 	for maker in Bout.Spec.FACTORIES:
+		for side in 2:
+			check_tucked_arm(maker, side)
 		for missing in [false, true]:
 			cues += check_attempts(maker, missing)
 			check_attempts(maker, missing, 1 + maker)
