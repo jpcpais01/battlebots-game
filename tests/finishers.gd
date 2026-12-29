@@ -10,7 +10,7 @@ const PAIRS = [
 ]
 
 
-static func prepare(sim, id, owner = 0):
+static func prepare(sim, id, owner = 0, gap_adjustment = 0.):
 	var a = sim.fighters[owner]
 	var b = sim.fighters[1 - owner]
 	sim.finishers[owner] = id
@@ -19,7 +19,7 @@ static func prepare(sim, id, owner = 0):
 	sim.finish_rng.seed = 1638
 	# Start near the end of the actual cross. A fixed gap jams a long
 	# forearm on the guard before its knuckles have picked up speed.
-	var reach = sim.arm_range(a, 1.9)
+	var reach = sim.arm_range(a, 1.9) + gap_adjustment
 	for j in 2:
 		var f = sim.fighters[j]
 		f.pos.x = reach * (j - .5)
@@ -70,21 +70,28 @@ func check_rules():
 	a.broken[4] = 1
 	assert(!Finisher.available(sim, a, 2) and !Finisher.available(sim, a, 0))
 	assert(Finisher.available(sim, a, 3))
-	# This opening now skims the outside of a glove. Even a low
-	# health target and a favorable trigger roll need a solid hit.
-	sim = Bout.new(PAIRS[Finisher.HELIX], 13)
-	prepare(sim, Finisher.HELIX)
-	sim.seconds = 89.5
-	sim.clock = sim.seconds
-	var brushed = false
-	for tick in 29:
-		sim.tick(1. / 60.)
-		for event in sim.events:
-			if event[0] == "hit" and event[1] == 0:
-				assert(event[3] == 4 and event[4] < 2.)
-				brushed = true
-		assert(!sim.finishing)
-	assert(brushed)
+	# Repeat a glove contact with the same roll. Nine centimeters of
+	# extra distance turns a solid drive into a brush. Only the former
+	# should start Helix, even on a target with just 22 HP.
+	for gap in [0., .09]:
+		sim = Bout.new(PAIRS[Finisher.HELIX], 13)
+		prepare(sim, Finisher.HELIX, 0, gap)
+		sim.seconds = 89.5
+		sim.clock = sim.seconds
+		var contact = false
+		for tick in 29:
+			sim.tick(1. / 60.)
+			for event in sim.events:
+				if event[0] == "hit" and event[1] == 0:
+					assert(event[3] == 4)
+					assert(event[4] < 2. if gap > 0. else event[4] > 6.)
+					contact = true
+			if gap > 0.:
+				assert(!sim.finishing)
+			elif contact:
+				assert(sim.finishing and sim.finishing.index == Finisher.HELIX)
+				break
+		assert(contact)
 	# A final swing across empty space must not produce an automatic KO.
 	sim = Bout.new(PAIRS[0], 13)
 	prepare(sim, 0)

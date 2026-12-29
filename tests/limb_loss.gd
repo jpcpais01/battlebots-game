@@ -110,8 +110,8 @@ func low_kick(condition: float):
 	sim.tick(DT)
 	var b = sim.fighters[1]
 	# Repeat a clean contact with the same fall and rupture rolls
-	# (.845, .073). Only the worn joint should shear.
-	sim.outcomes.seed = 20
+	# (.892, .015). Only the worn joint should shear.
+	sim.outcomes.seed = 23
 	b.mounts[4] = condition
 	b.mounts[5] = condition
 	b.parts[5] = b.durability[5] * condition
