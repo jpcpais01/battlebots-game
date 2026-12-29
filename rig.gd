@@ -1572,6 +1572,11 @@ static func solve(kit, p, time):
 						cover = Vector3(.747 * s, 1.62, -.16)
 					hand = hand.lerp(cover, shoulder_drive * .86)
 					hand += Vector3(s * .26, -.185, -.186) * overrun
+			if posture and posture.cover[j] > .002 and !(s == side and punching):
+				var shell = posture.cover_hand(kit, face, shoulder, s)
+				if j == p.get("guard_side", -1):
+					shell += p.guard_flex
+				hand = hand.lerp(shell, posture.cover[j])
 			if down > 0.:
 				# One palm catches the fall and posts behind the hip. The
 				# free arm reaches forward as the boots come underneath.

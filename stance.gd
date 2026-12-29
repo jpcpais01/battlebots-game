@@ -32,6 +32,10 @@ var duck := 0.
 var pull := 0.
 var rib_cover := 0.
 var parry := 0.
+var cover := Vector2.ZERO
+var prev_cover := Vector2.ZERO
+var lower := 0.
+var shift := 0.
 var recovering := false
 
 
@@ -47,7 +51,11 @@ func _init(seed_value: int):
 
 
 func advance(a, b, dt: float, threatening: bool, waiting: bool):
+	prev_cover = cover
 	if (a.down > 0. and (!a.fall or !a.fall.rising)) or a.air > .04:
+		cover = Vector2.ZERO
+		shift = 0.
+		lower = 0.
 		recovering = true
 		return
 	if recovering:
@@ -109,6 +117,17 @@ func advance(a, b, dt: float, threatening: bool, waiting: bool):
 	var time: float = a.clock / maxf(.001, a.duration)
 	var beat_out := smoothstep(.0, .34, time) * (1. - smoothstep(.55, 1., time))
 	var respond := 1. - exp(-27. * dt)
+	# Keep the free forearm between a returning blow and the visor
+	# even as the driving arm folds back into the stance. The actual
+	# glove still has to get there before the contact to make a block.
+	var shield := Vector2.ZERO
+	var bracing: bool = a.mind.shell_time > 0. and a.stun <= 0. and !a.held and !a.grabbed
+	if bracing and a.mind.shell_arm >= 0:
+		shield[a.mind.shell_arm] = 1.
+	var snap := 1. - exp(-dt * (18. if bracing else 13.))
+	cover = cover.lerp(shield, snap)
+	shift = lerpf(shift, a.mind.evade if bracing else 0., snap)
+	lower = lerpf(lower, a.mind.fold if bracing else 0., respond)
 	duck = lerpf(duck, beat_out if a.state == "Roll" else 0., respond)
 	pull = lerpf(pull, beat_out if a.state == "Pull" else 0., respond)
 	var checking: bool = a.state == "Block"
@@ -122,9 +141,11 @@ func advance(a, b, dt: float, threatening: bool, waiting: bool):
 		(-.037 - .059 * loaded + .046 * pulse * (1. - .41 * tired)) * free - .253 * duck - .064 * pull,
 		(.075 * forward + .074 * shoulder - .087 * pressure) * free - .218 * pull + .091 * duck
 	)
+	aim.x += shift * .087
+	aim.y -= absf(shift) * .064
 	weight = weight.lerp(aim, settle)
 	compression = .034 * tired + a.strain * .043 - .015 * inhale * (1. + tired)
-	roll = lerpf(roll, (-off_line * .136 - .092 * across) * free, settle)
+	roll = lerpf(roll, (-off_line * .136 - .092 * across) * free - .227 * shift, settle)
 	turn = lerpf(turn, (.073 + .192 * shoulder - .12 * across) * free, settle)
 	var bow := (.085 + .087 * loaded + .072 * forward) * free + .098 * tired - .103 * relax
 	pitch = lerpf(pitch, bow + .41 * duck - .529 * pull, lerpf(settle, respond, maxf(duck, pull)))
@@ -170,3 +191,11 @@ func glove(kit, face: Vector3, socket: Vector3, side: int, guard: float) -> Vect
 		var hang := socket + Vector3(side * (.139 + swing), -arm * (.78 - side * swing), .29 + side * swing)
 		goal = goal.lerp(hang, slack)
 	return goal
+
+
+func cover_hand(kit, face: Vector3, socket: Vector3, side: int) -> Vector3:
+	var pad: float = Spec.glove_size[kit[4]]
+	var shield = face + Vector3(side * (pad + .028), -.016, .302)
+	shield += Vector3(.105 * side, -.567, -.069) * lower
+	shield.z = maxf(shield.z, socket.z + .216)
+	return shield

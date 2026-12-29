@@ -112,9 +112,62 @@ func shin_checks():
 	print("Low kicks caught by the shin ", blocked, ", through to the leg ", beaten)
 
 
+func returns():
+	var covers = 0
+	var blocks = 0
+	var brakes = 0
+	for n in 6:
+		for move in ["Cross", "Overhand", "Jab", "Low kick"]:
+			for lag in [-7, -2, 3]:
+				var sim = Bout.new([KITS[n], KITS[(n + 3) % 6]], 78 + n * 12 + lag)
+				var a = sim.fighters[0]
+				for j in 2:
+					var f = sim.fighters[j]
+					f.pos.x = (j - .5) * (1.815 + .094 * (n % 3))
+					f.feet.clear()
+					sim.transition(f, "Hold", 2.)
+				var protected = false
+				var recognized = false
+				for tick in range(-9, 29):
+					if tick == 0:
+						sim.attack(0, move)
+					if tick == lag:
+						sim.attack(1, "Jab" if n % 2 else "Cross")
+					var phase = a.clock
+					sim.tick(DT)
+					recognized = recognized or a.mind.warning
+					if a.mind.abort:
+						assert(recognized and phase < .64 * a.entry and a.state == "Block")
+						brakes += 1
+					if a.stance.cover.length() > .36:
+						assert(recognized)
+						if a.state in Bout.PUNCHES:
+							assert(a.stance.cover[int(a.side > 0)] == 0.)
+						protected = true
+					for e in sim.events:
+						if e[0] == "hit" and e[1] == 1 and e[2] == "BLOCK" and a.state == move:
+							var side = a.vol[3][e[10]]
+							assert(side >= 0 and a.stance.cover[side] > .37)
+							blocks += 1
+				covers += int(protected)
+	print("Free-hand covers ", covers, " active blocks ", blocks, " checked windups ", brakes)
+	assert(covers > 12 and blocks > 4 and brakes > 0)
+	# A missing support arm leaves the head free to move but offers
+	# no defence on the empty side.
+	var sim = setup(0)
+	var a = sim.fighters[0]
+	a.broken[3] = 0
+	sim.attack(0, "Cross")
+	sim.attack(1, "Cross")
+	for tick in 17:
+		sim.tick(DT)
+		assert(a.stance.cover.x == 0. and a.vol[1][7] == 0.)
+
+
 func _init():
 	sight()
 	evade()
 	shin_checks()
-	print("PASS delayed recognition, guard volumes, roll, slip, pull and physical shin checks")
+	returns()
+	print("PASS delayed recognition, guard volumes, roll, slip, pull, shin checks and free-hand covers")
 	quit()

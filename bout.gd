@@ -709,6 +709,13 @@ func attack(i, option, head_call = false, scanned = false):
 	if scanned and option in PUNCHES:
 		a.side = a.mind.choose_hand(a, a.zone, option, a.side, a.chain > 0)
 		a.bias += a.mind.aim_offset(a, b, a.zone)
+	if !is_kick:
+		# A new link can take the previous covering hand. The arm is
+		# still in position but is no longer braced to receive a blow.
+		var active_arm = int(a.side > 0)
+		a.stance.cover[active_arm] = 0.
+		if a.mind.shell_arm == active_arm:
+			a.mind.shell_arm = -1
 	if open_side >= 0 and a.zone in [0, 1] and option in PUNCHES:
 		a.bias += Basis(Y, b.yaw).x * (2 * open_side - 1) * (.04 + .057 * b.guard)
 	a.last = a.zone
@@ -1068,7 +1075,13 @@ func motion(i, dt):
 			a.balance = minf(1., a.balance + dt * recovery)
 		# The read happened on a completed frame. A committed strike
 		# cannot be cancelled by a cue seen during its wind-up.
-		if a.mind.react and a.state in Ringcraft.MOBILE:
+		if a.mind.abort and a.state in PUNCHES and a.clock < a.entry:
+			# Cut a preparation short. The incomplete turn and glove
+			# velocity still drive the return. Never refund a spent shot.
+			a.chain = 0
+			transition(a, "Block", a.mind.response)
+			moving = false
+		elif a.mind.react and a.state in Ringcraft.MOBILE:
 			a.duration = a.clock
 		elif a.mind.flinch and a.state in Ringcraft.MOBILE:
 			a.mind.parry = 0
@@ -1535,7 +1548,7 @@ func move_guard(b, index: int, n: Vector3, depth: float) -> float:
 	var side = b.vol[3][index]
 	if side < 0 or b.held or b.down > 0. or b.state in GRABS:
 		return 0.
-	if b.state in MOVES and int(b.side > 0) == side:
+	if b.state in MOVES and b.state not in KICKS and int(b.side > 0) == side:
 		return 0.
 	var old = b.vol[0][index]
 	var slot = 7 + 9 * side
@@ -1890,6 +1903,16 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 	var guard_link = hit[4] in [5, 6, 7, 14, 15, 16]
 	var in_front = (p - b.pos).dot(Basis(Y, b.yaw).z) > .105 * b.height
 	var brace = lerpf(b.prev_guard, b.guard, hit[6])
+	var using_hand = b.state in MOVES and b.state not in KICKS and int(b.side > 0) == target_side
+	if guard_link and !using_hand and b.state not in GRABS:
+		var active_guard = lerpf(b.stance.prev_cover[target_side], b.stance.cover[target_side], hit[6])
+		if active_guard > .37:
+			# A reaching hand is vulnerable until it has physically
+			# returned near the helmet or chest. Only the braced side
+			# can claim a block, including during a combination.
+			var wrist = b.vol[0][7 + 9 * target_side]
+			var near = minf(wrist.distance_squared_to(b.vol[0][0]), wrist.distance_squared_to(b.vol[0][1]))
+			brace = maxf(brace, active_guard * (1. - smoothstep(.235, .412, near / (b.height * b.height))))
 	var block = !clash and !grab and guard_link and in_front and brace > .37
 	# Only credit a real interception by the shield, never a state flag.
 	# Catching the support leg or the torso scores normally.

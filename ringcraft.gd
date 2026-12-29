@@ -13,6 +13,11 @@ var delay := 0.
 var warning := false
 var react := false
 var flinch := false
+var abort := false
+var shell_time := 0.
+var shell_arm := -1
+var fold := 0.
+var evade := 0.
 var fake := 0.
 var label := ""
 var incoming := 0.
@@ -73,14 +78,18 @@ func observe(sim, i: int, dt: float):
 		observed = -1
 		fake = 0.
 		fooled = 0.
+		shell_time = 0.
 	react = false
 	flinch = false
+	abort = false
+	shell_time = maxf(0., shell_time - dt)
 	warning = false
 	label = ""
 	if sim.result != -1 or sim.finishing or sim.count or a.down > 0. or b.down > 0. or a.held or a.grabbed:
 		quiet = 0.
 		pause = 0.
 		exchange = 0
+		shell_time = 0.
 		return
 	var delta: Vector3 = b.pos - a.pos
 	var d := delta.length()
@@ -162,10 +171,48 @@ func observe(sim, i: int, dt: float):
 	outside = b.side if sweep else -b.side
 	if rng.randf() < .16 + .14 * fatigue:
 		outside *= -1
+	if a.state in sim.MOVES:
+		read_return(sim, a, fatigue)
+		return
 	if a.state not in MOBILE or b.clock >= b.entry + .32 * b.exit:
 		return
 	var notice := .849 - .21 * maxf(0., challenge) - .16 * fatigue
 	react = rng.randf() < notice
+
+
+# Both robots can be throwing at the same time. A visible return can
+# check a preparation, but it can't reverse a glove already in flight.
+# A committed fighter has to cover with the OTHER arm and move its head.
+func read_return(sim, a, fatigue: float):
+	if a.stun > 0. or a.state in sim.GRABS or label in sim.GRABS or incoming < .036:
+		return
+	var punch: bool = a.state in sim.PUNCHES
+	var kick: bool = a.state in sim.KICKS
+	var available: float = a.balance * (1. - .41 * fatigue) * (1. - .42 * a.strain)
+	var home: bool = a.connected or a.clock >= a.entry + a.exit
+	if rng.randf() > .31 + .57 * available + .18 * float(home):
+		return
+	var late: float = a.entry + .59 * a.exit - a.clock - incoming
+	if punch and !home and a.clock < .64 * a.entry and late > .063:
+		var danger := .33 + .23 * float(heavy) + .32 * smoothstep(.06, .25, late)
+		abort = rng.randf() < danger - .25 * maxf(0., challenge)
+		if abort:
+			protect = 0. if high else rng.randf_range(.62, .96)
+			parry = 0
+			response = clampf(incoming + .173, .265, .479)
+			return
+	var free_arm: int = int(a.side < 0)
+	if kick or a.state == "Head ram":
+		# The swinging leg draws one arm back as a counterweight.
+		if !kick or a.broken[3] == free_arm or home:
+			free_arm = int(outside > 0)
+			if free_arm == a.broken[3]:
+				free_arm = 1 - free_arm
+	shell_arm = -1 if a.broken[3] == free_arm else free_arm
+	shell_time = clampf(incoming + rng.randf_range(.061, .128), .12, .53)
+	fold = 0. if high else rng.randf_range(.54, 1.)
+	var room := .41 if kick or a.broken[5] >= 0 else 1.
+	evade = outside * room * available * rng.randf_range(.55, 1.)
 
 
 func engage(a, b, pressure: float, advantage: float, distance: float) -> bool:
