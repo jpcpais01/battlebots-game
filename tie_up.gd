@@ -91,7 +91,7 @@ func purchase(a, b, j: int) -> float:
 	if j == a.broken[3] or j == a.broken[4]:
 		return 0.
 	var hand := 7 + j * 9
-	var slot := Rig.socket(b, 1 - j)
+	var slot: int = Rig.socket(b, 1 - j)
 	var gap: float = b.vol[0][slot].distance_to(a.vol[0][hand]) - (a.vol[1][hand] + b.vol[1][slot])
 	return 1. - smoothstep(.045, .184, gap)
 
