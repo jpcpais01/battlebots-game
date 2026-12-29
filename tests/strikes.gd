@@ -176,7 +176,63 @@ func check_helix():
 	return peak.x < .24 and peak.y < .29
 
 
+# Measure the actual point of impact, after targeting, motor lag and contact.
+# A roundhouse cuts across with the shin while a push kick drives straight.
+func check_kicks():
+	for move in ["Low kick", "Body kick", "High kick", "Push kick"]:
+		var count = 0
+		var cut = 0.
+		var back = 0.
+		var belt = 0.
+		var cover = 0.
+		var lean = 0.
+		for n in 24:
+			@warning_ignore("integer_division")
+			var sim = Bout.new([KITS[n % 6], KITS[(n * 5 + 2 + n / 6) % 6]], 342 + n)
+			for i in 2:
+				var f = sim.fighters[i]
+				f.pos.x = (1.61 + n % 5 * .082) * (i - .5)
+				f.feet.clear()
+				sim.transition(f, "Block" if (n % 3) == 1 else "Hold", 2.)
+			sim.tick(DT)
+			var a = sim.fighters[0]
+			sim.attack(0, move)
+			a.side = 1 if n % 12 < 6 else -1
+			var j = int(a.side > 0)
+			var boot = 11 + 9 * j
+			for tick in 60:
+				sim.tick(DT)
+				if a.state != move:
+					break
+				var p = a.pose
+				for e in sim.events:
+					if e[0] != "hit" or e[1] != 0:
+						continue
+					var torso = p.hip * p.chest
+					var velocity = (a.vol[0][boot] - a.prev[0][boot]) / DT
+					cut -= velocity.dot(Basis(Vector3.UP, a.yaw).x) * a.side
+					back -= p[2 + 8 * j].z
+					cover += p[10 - 8 * j].distance_to(torso * p.head * Bout.Rig.VISOR)
+					belt -= p.hip.basis.get_euler().y * a.side
+					lean -= torso.basis.get_euler().x
+					count += 1
+				if a.connected:
+					break
+		print(move, " n ", count, " lateral m/s ", cut / count, " hip ", belt / count)
+		assert(count >= 20 and cover / count < .52, move)
+		if move == "Push kick":
+			assert(absf(cut / count) < 1.6 and back / count < 0.)
+		else:
+			assert(cut / count > 3. and back / count > -.03 and belt / count > .65, move)
+			if move == "High kick":
+				assert(back / count > .25 and lean / count > .38)
+	return true
+
+
 func _init():
+	if !check_kicks():
+		quit(1)
+		return
 	if !check_helix():
 		quit(1)
 		return

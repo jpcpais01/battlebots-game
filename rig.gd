@@ -743,16 +743,25 @@ static func sequence(a, p, kicking):
 		# Lift the knee before the lower link swings out. The boot returns
 		# under the knee before weight comes back onto it.
 		var lift = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .25, t)
-		if a.state in ROUND_KICKS:
-			# Load the supporting toe first. The shoulder girdle counters the
-			# leg instead of following the pelvis into the target.
-			p.pivot = -a.side * .34 * lift * (1. - back)
-			p.hip_turn -= a.side * (.18 * hip - .08 * load) * (1. - back)
-			p.chest_turn *= .51
-			p.chest_turn += a.side * .32 * shoulder * settle
 		p.chamber = lift * (1. - smoothstep(end + .035, reset, t))
 		p.kick = reach
 		p.high = .55 if a.state == "Body kick" else float(a.state in ["High kick", "Cyclone Kick"])
+		if a.state in ROUND_KICKS:
+			# Roll the support toe open, turn over the hip, then let
+			# the lower leg whip across. A stopped shin can still carry
+			# the waist a short way around the planted leg.
+			var high = p.high
+			var planted = smoothstep(-.86, .15, phase) * (1. - back)
+			var wheel = smoothstep(-.57, .41, minf(phase, a.strike_stop + .173)) * settle
+			var cut = smoothstep(-.19, .73, minf(phase, a.strike_stop + .234)) * settle
+			p.pivot = -a.side * (.382 * planted + .192 * wheel + .095 * high * lift * (1. - back))
+			p.hip_turn += a.side * (.16 * p.wind - (.346 + .136 * high) * wheel)
+			p.chest_turn = a.side * (.214 * p.wind + .413 * wheel - .286 * cut)
+			p.chest_turn -= .21 * planted
+			p.wheel = wheel
+			p.cut = cut
+			p.hip_drive = wheel
+			p.wind *= .82
 		match a.state:
 			"Push kick":
 				# Show a folded knee on the center line. The toe comes back
@@ -764,9 +773,6 @@ static func sequence(a, p, kicking):
 				p.chest_turn *= .26
 				p.chest_turn += a.side * .27 * shoulder * settle
 			"Body kick":
-				p.pivot -= a.side * .151 * p.chamber
-				p.hip_turn -= a.side * .179 * p.hip_drive
-				p.chest_turn += a.side * .18 * p.shoulder_drive
 				p.target.y = clampf(p.target.y, .95, 1.48)
 			"Reap Kick":
 				p.pivot = -a.side * .56 * p.chamber
@@ -919,12 +925,17 @@ static func roundhouse(p, hip: Vector3, plant: Vector3, length: float) -> Vector
 	var offset: Vector3 = p.target - hip
 	var azimuth := atan2(offset.x, maxf(.38, offset.z))
 	var elevation := atan2(offset.y, maxf(.52, offset.slide(Y).length()))
-	var open := smoothstep(.02, .76 - .28 * high, u)
-	var arc := lerpf(1.04, 1.29, high) * clampf(p.arc / (.51 + high * .238), .79, 1.19)
-	var yaw: float = azimuth * open + s * (arc - (arc + .39) * u + .36 * sin(PI * u)) + p.cast * sin(PI * u)
-	var pitch := lerpf(-.98 + .57 * high, elevation, open) + .094 * sin(PI * u)
+	# Lead with the knee. The boot leaves the mat behind the thigh,
+	# travels around the *outside* of the guard and then cuts in.
+	# Opening a short, vertical shin first used to run into the leg
+	# while the boot was still moving away from the contact line.
+	var lane := clampf(p.arc / (.51 + high * .238), .79, 1.19)
+	var arc := 1.712 + (lane - 1.) * 1.21 - high * .16
+	var open := smoothstep(.015, .74 - .22 * high, u)
+	var yaw: float = azimuth * open + s * (arc - (arc + .49) * u + .118 * sin(PI * u)) + p.cast * sin(PI * u)
+	var pitch := lerpf(-.829 + .441 * high, elevation, open) + .089 * sin(PI * u)
 	var ray := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
-	var radius := lerpf(.48, minf(length, offset.length() + .17), smoothstep(.16, .79, u))
+	var radius := lerpf(length * .681, minf(length, offset.length() + .17), smoothstep(.061, .744, u))
 	var leg := ray * radius
 	var gather := Vector3(.12 * s, -.52, .31)
 	leg = leg.lerp(gather, smoothstep(0., .77, release))
@@ -1227,9 +1238,17 @@ static func solve(kit, p, time):
 			lean += .056 * kick
 			stroke_pitch = -.153 * chamber - .365 * kick
 			bank = side * .11 * chamber
-		"Body kick":
-			stroke_pitch = -.168 * chamber - .103 * kick
-			shift -= side * .055 * hip_drive
+		"Low kick", "Body kick", "High kick":
+			# The belt carries the mass toward the target. Lay the
+			# shoulders back and away from the rising thigh to keep
+			# the center of mass over the single remaining tread.
+			var wheel = p.wheel
+			var cut = p.cut
+			low += .066 * wind + .051 * (1. - high) * cut
+			lean += .087 * wheel - .052 * wind
+			shift += side * (.046 * wind - .047 * wheel + .074 * cut)
+			stroke_pitch = -.102 * chamber - (.061 + .316 * high) * wheel + .112 * (1. - high) * cut
+			bank = side * (.094 * chamber + .291 * wheel - .18 * cut)
 		"Uppercut":
 			# Sink into the driving leg, then extend the knees before
 			# the rising glove clears the line of the shoulder.
@@ -1552,6 +1571,14 @@ static func solve(kit, p, time):
 					Vector3(s * .82, 1.48, -.16) if side == s else Vector3(s * .29, 2.04, .51)
 				)
 				match action:
+					"Low kick", "Body kick", "High kick":
+						if side == s:
+							# Hurl the arm out from the turning shoulder.
+							# Keep the inside glove high beside the visor.
+							var counter_arc = Vector3(s * .676, -.369, -.382)
+							balance = shoulder + counter_arc + Vector3(-s * .254, -.115, -.233) * p.cut
+						else:
+							balance = face + Vector3(s * .285, -.056, .28)
 					"Push kick":
 						balance = Vector3(.73 * s, 1.51, .08) if side == s else face + Vector3(.27 * s, -.09, .26)
 					"Rocket Knee":
@@ -1565,6 +1592,8 @@ static func solve(kit, p, time):
 						if side == s:
 							balance = Vector3(s * .97, 1.89, -.54)
 				var open = .5 * (chamber + kick)
+				if action in ROUND_KICKS:
+					open = .59 * chamber + .41 * p.wheel
 				hand = hand.lerp(balance, open)
 				if s == side:
 					# Sweep around the shoulder rather than through its socket.
@@ -2005,6 +2034,14 @@ static func solve(kit, p, time):
 				knee_pos = joint(hip, foot, knee_pos - (hip + foot) * .5, .595 * leg_len)
 			if action != "Rocket Knee":
 				p.motor.pos = foot
+		if s == side and action in ROUND_KICKS and chamber > 0.:
+			# Present the instep and distal shin. Save the heel-first
+			# angle for a straight push or a powered thrust.
+			var line = (foot - knee_pos).normalized()
+			var down_slope = atan2(-line.y, maxf(.41, line.z))
+			var toe = clampf(down_slope * .78 + .167, -.473, .88)
+			ankle.x = lerpf(ankle.x, toe, smoothstep(.19, .96, chamber))
+			ankle.z += side * (.36 - .24 * high) * kick
 		var offset = j * 8
 		frame[offset] = shoulder
 		frame[offset + 1] = elbow
@@ -2015,6 +2052,28 @@ static func solve(kit, p, time):
 		frame[offset + 6] = foot
 		frame[offset + 7] = ankle
 	return frame
+
+
+# A counterweight arm still has two massive links. During a break in
+# balance the wrist can pass close to the moving socket. Limit the turn
+# on the final, blended arm so the elbow cannot flip through the chest.
+static func guide_guard(a, p: Dictionary):
+	var length: float = .499 * Spec.arm_scale[a.kit[3]]
+	for j in 2:
+		if a.broken[3] == j:
+			continue
+		var k := j * 8
+		var upper: Vector3 = a.body.guide(j * 4, p[k + 1] - p[k], 11., 376.)
+		var hinge: Vector3 = p[k] + upper
+		var lower: Vector3 = (p[k + 2] - hinge).normalized() * length
+		var hand: Vector3 = hinge + a.body.guide(j * 4 + 1, lower, 14., 531.)
+		if hand.distance_squared_to(p[k + 2]) + hinge.distance_squared_to(p[k + 1]) < .00000001:
+			continue
+		p[k + 1] = hinge
+		p[k + 2] = hand
+		p[k + 3] = seat_wrist(hinge, hand, p[k + 3], .37)
+		accept_bend(a, p, k, j, false)
+		a.body.guard[j].constrain(hand)
 
 
 # Remaining area under a trapezoidal speed profile. An interrupted

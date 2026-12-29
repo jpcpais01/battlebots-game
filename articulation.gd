@@ -206,6 +206,7 @@ var shafts := PackedVector3Array()
 var tangents := PackedVector3Array()
 var swings := PackedVector3Array()
 var step_time := 0.
+var cuffs := [Basis.IDENTITY, Basis.IDENTITY]
 
 
 # The end-effector motor cannot by itself limit joint speed. A short
@@ -231,6 +232,22 @@ func guide(i: int, link: Vector3, rate: float, torque: float) -> Vector3:
 
 
 func orient(pose: Dictionary, step: float):
+	# Swing with the final knuckle axis, but slew the roll of the
+	# housing about it independently. A reversed forearm can otherwise
+	# swap the two sides of the glove in one frame. Its contact geometry
+	# and the telescoping piston are both on the unchanged Z axis.
+	for j in 2:
+		var k := j * 8 + 3
+		var bearing := Basis.from_euler(pose[k])
+		var old: Basis = cuffs[j]
+		if step_time > 0. and old.x.dot(bearing.x) < .996:
+			var carried := Quaternion(old.z, bearing.z) * old.x
+			var twist := carried.signed_angle_to(bearing.x, bearing.z)
+			var limit := step * 10.4
+			if absf(twist) > limit:
+				bearing = bearing.rotated(bearing.z, clampf(twist, -limit, limit) - twist)
+				pose[k] = bearing.get_euler()
+		cuffs[j] = bearing
 	if shafts.is_empty():
 		shafts.resize(8)
 		tangents.resize(8)

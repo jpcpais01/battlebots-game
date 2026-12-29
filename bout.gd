@@ -948,6 +948,8 @@ func sample(a, dt = 0.):
 				Rig.settle_legs(pose, a, free_leg)
 				if free_leg >= 0 and dt > 0.:
 					Rig.gather(a, pose, dt, p[free_leg], true)
+	if dt > 0. and a.down == 0. and !a.held and (a.state in KICKS or a.state not in MOVES):
+		Rig.guide_guard(a, pose)
 	if sky and (a.sky.fly or a.sky.blur > 0.):
 		sky.tuck(a, pose)
 	return pose

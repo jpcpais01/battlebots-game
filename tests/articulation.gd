@@ -10,16 +10,26 @@ func check_transport():
 	var body = Bout.Articulation.new()
 	var pose = {}
 	var last = Vector3.ZERO
+	var last_cuff = Basis.IDENTITY
 	for tick in 61:
 		var y = Vector3.RIGHT.rotated(Vector3.BACK, (tick - 30) * .03)
+		# An elbow plane reversal must not invert the glove or change
+		# the center line of its extending ram.
+		pose[3] = Vector3(.012 * tick, -.005 * tick, PI if tick > 22 else 0.)
+		pose[11] = Vector3.ZERO
+		var line = Basis.from_euler(pose[3]).z
 		for k in body.LINKS:
 			pose[k] = -k * y
 			pose[k + 1] = -(k + 1) * y
 		body.orient(pose, DT)
 		var x = pose[16]
+		var cuff = Basis.from_euler(pose[3])
 		assert(absf(x.dot(y)) < .00001 and x.is_normalized())
+		assert(cuff.z.distance_to(line) < .00001)
 		if tick:
 			assert(last.angle_to(x) < .1)
+			assert(last_cuff.x.angle_to(cuff.x) < .18)
+		last_cuff = cuff
 		last = x
 	return true
 
