@@ -2,6 +2,7 @@ extends RefCounted
 # Capture the actual interrupted pose once. Evaluate the fall in fighter
 # space at simulation time so hit volumes, live play and replay agree.
 const Rig = preload("res://rig.gd")
+const Mat = Rig.MatContact
 const Spec = preload("res://spec.gd")
 const G := 9.81
 const Y := Vector3.UP
@@ -35,6 +36,7 @@ var damping: float
 var rim_bounce: float
 var catch_time := -1.
 var first_pad := -1
+var first_shell := 1
 var closing_speed := 0.
 var pad_height: Array[float] = []
 var bank := 0.
@@ -43,6 +45,7 @@ var neck_rate := 0.
 var shoulder_contact := -1.
 var physics_steps := 0
 var back_pads: Array[Vector3] = []
+var shell_slots := PackedByteArray([3, 3, 1])
 var loaded: int
 var push_off: float
 var ankle_vel: Array[Vector3] = []
@@ -120,7 +123,7 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 	if a.broken[3] == 1 - post:
 		follow = 0.
 	rest = Rig.solve(a.kit, {"down": 1., "side": a.side, "fall_side": a.fall_side,
-		"loose_arm": 1 - post, "follow": follow}, 0.)
+		"loose_arm": 1 - post, "follow": follow, "bare_arm": a.broken[4], "missing_arm": a.broken[3]}, 0.)
 	head_offset = (rest.hip * rest.chest * rest.head).origin * a.height
 	# Calibrate contact pads in chest space from this kit's supported
 	# pose. Include the outer edge of each shoulder, not just the spine.
@@ -131,6 +134,26 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 		var pad = Spec.span[a.kit[1]] * .57 if a.broken[3] == int(s > 0) else width
 		back_pads.append(back * Vector3(s * pad, 0., shoulder.z))
 	back_pads.append(back * Vector3(0., 0., -.47))
+	# A folded fin, stack or high crown can meet the floor ahead of
+	# either shoulder. Include the extreme points of that fitted shell
+	# in the angular impulse calculation, using the same pads at render
+	# samples between integration ticks.
+	var armor := Mat.shape(a.kit[1], Mat.CHEST)
+	var crown := Mat.shape(a.kit[0], Mat.HEAD)
+	var stop: Basis = back.basis.transposed()
+	for lean in [-.47, 0., .33]:
+		for roll in [-.42, 0., .42]:
+			var orientation: Basis = Basis(Vector3.BACK, roll) * Basis(X, lean) * stop
+			var extra: Vector3 = orientation.transposed() * Mat.deepest(orientation, rest.head, armor, crown)
+			var distinct := true
+			for pad in back_pads:
+				if extra.distance_squared_to(pad) < .0016:
+					distinct = false
+					break
+			if distinct:
+				back_pads.append(extra)
+				var cap: Vector3 = rest.head.origin + orientation.transposed() * Mat.low(crown, orientation * rest.head.basis)
+				shell_slots.append(0 if extra.distance_squared_to(cap) < .000001 else 1)
 	# Carry an off-centre impact into the yaw of the whole chassis.
 	a.turn_rate = clampf(.52 * a.turn_rate + torque.y * 1.46, -2.45, 2.45)
 	var drop = (start.hip.origin.y - rest.hip.origin.y) * a.height
@@ -371,7 +394,11 @@ func catch_pads(a, t: float, land: float):
 	var impact = first_pad < 0
 	var impulse = minf(8., closing) * (1. + (rim_bounce if impact else 0.)) / inverse_mass
 	if impact:
-		first_pad = slot
+		# Report left, right or center separately from which exposed
+		# material hit first. A fin can break a fall on either side.
+		var contact_x = back_pads[slot].x
+		first_pad = 2 if absf(contact_x) < .11 else int(contact_x > 0.)
+		first_shell = shell_slots[slot]
 		closing_speed = closing * a.height
 		catch_time = t + clampf(pad_height[slot] / closing, -H, 0.)
 		recoil_rate += clampf(-axle * impulse * .57, -2.6, 2.6)
@@ -581,8 +608,12 @@ func working_pose(a):
 		foot.z -= maxf(0., foot.z - .138) * pull * (.53 + .16 * bridge)
 		foot.y += .064 * sin(PI*pull)
 		p[k + 4] = socket
-		var knee = Rig.joint(socket, foot, Vector3(s * .273, .67, 1.), leg)
-		p[k + 5] = rest[k + 5].lerp(knee, blend)
+		# Keep the same knee plane as the foot draws up. A fixed
+		# forward hint goes singular when a long shin points through it.
+		var line = rest[k + 6] - rest[k + 4]
+		var bend = rest[k + 5] - (rest[k + 4] + rest[k + 6]) * .5
+		var arc = Quaternion(line.normalized(), (foot - socket).normalized())
+		p[k + 5] = Rig.joint(socket, foot, arc * bend, leg)
 		p[k + 6] = foot
 	return p
 
@@ -724,9 +755,15 @@ func recovery(a, p, inv):
 	var arm = rest[8 * post + 2]
 	var shift = arm.slide(Y) * (.043 * gather)
 	shift += front.slide(Y).limit_length(.46) * (.073 * drive)
+	# Don't sit directly on top of a planted ankle. Leave room to
+	# fold the thick shin between heel and knee, then drive the hips
+	# past the tread as the other leg accepts the remaining load.
+	var crouch = smoothstep(.16, .402, rise_time) * (1. - smoothstep(.494, .796, rise_time))
+	shift.z -= maxf(.031, .337 - front.z * .72) * crouch
 	var age = maxf(0., rise_time - Rig.FRONT_SET)
 	shift.y = -(.033 + .024 * rise_load) * exp(-9. * age) * sin(18. * age)
 	shift.y *= 1. - smoothstep(.47, .58, rise_time)
+	shift.y += .041 * crouch
 	p.rise_shift = shift
 	p.first_boot = first_boot
 	p.rest_pose = handoff if working else rest
@@ -757,6 +794,9 @@ func sample(a):
 	hip.origin.y -= a.air / a.height
 	var chest: Transform3D = start.chest.interpolate_with(rest.chest, tilt)
 	var spine = trunk(settle)
+	var head: Transform3D = start.head.interpolate_with(rest.head, tilt)
+	head.basis = Basis(X, neck * settle) * head.basis
+	p.head = head
 	# Unilateral floor constraint. When a shoulder catches first,
 	# pivot about the seated pelvis until all three pads clear the mat.
 	var floor_y = hip.origin.y + a.air / a.height
@@ -767,6 +807,11 @@ func sample(a):
 			var r = offset + spine * pad
 			if floor_y + r.y < 0. and r.z < -.15:
 				fix = maxf(fix, atan2(-floor_y - r.y, -r.z))
+		# The helmet lags the shoulder on a hard landing. Check this
+		# tick's bearing as well as the fixed angular impulse pads.
+		var contact_point = offset + Mat.deepest(spine, head, Mat.shape(a.kit[1], Mat.CHEST), Mat.shape(a.kit[0], Mat.HEAD))
+		if floor_y + contact_point.y < .002 and contact_point.z < -.15:
+			fix = maxf(fix, atan2(.002 - floor_y - contact_point.y, -contact_point.z))
 		if fix > 0.:
 			var contact = Basis(X, fix)
 			spine = contact * spine
@@ -775,9 +820,6 @@ func sample(a):
 	hip = Transform3D(Basis(Y, heading - turned), Vector3.ZERO) * hip
 	p.hip = hip
 	p.chest = chest
-	var head: Transform3D = start.head.interpolate_with(rest.head, tilt)
-	head.basis = Basis(X, neck * settle) * head.basis
-	p.head = head
 	var release = smoothstep(0., .18, t)
 	for key in ["ram", "twist", "lean", "brace", "charge", "spin"]:
 		p[key] = lerpf(start[key], rest[key], release)
@@ -789,13 +831,10 @@ func sample(a):
 			var k = j * 8
 			var shoulder = torso * Vector3(Spec.span[a.kit[1]] * s, Spec.socket_y[a.kit[1]], 0)
 			solve_arm(a, p, k, j, s, shoulder, u, land)
-			if a.kit[3] == 3 and a.broken[3] != j and pass_index == 0 and shoulder.y < .57:
-				# Vector has a long rigid fairing behind the elbow pivot.
-				# Its lowest point depends on the solved upper arm, so this
-				# contact can only be evaluated after the first hinge solve.
-				var upper = shoulder - p[k + 1]
-				var right = X.slide(upper.normalized()).normalized()
-				var tip = shoulder + right * (.307 * s) + upper * .726 - right.cross(upper.normalized()) * .141
+			if a.kit[3] in [1, 3] and a.broken[3] != j and pass_index == 0 and shoulder.y < .57:
+				# Swept fairings can brace on the deck behind the pivot.
+				# Their support depends on the solved elbow.
+				var tip = Mat.shaft(a.kit[3], Mat.ARM, j, shoulder, p[k + 1])
 				var depth = .004 - tip.y - a.air / a.height
 				if depth > 0.:
 					correction_angle = maxf(correction_angle, atan2(depth, maxf(.5, shoulder.z * -1.)))
@@ -872,10 +911,14 @@ func solve_arm(a, p, k, j, s, shoulder, u, land):
 	if arm.length_squared() < .49 and t < .24:
 		var reference := Basis(hinge_start[j * 2].slerp(hinge_end[j * 2], bend)).z
 		var angle := reference.angle_to(arm)
-		var slack := smoothstep(.18, .7, arm.length())
-		var max_angle := lerpf(minf(PI, 8.6 * t + 86. * t * t), PI, slack)
-		if angle > max_angle:
-			arm = reference.slerp(arm.normalized(), max_angle / angle) * arm.length()
+		var reach_factor := smoothstep(.12, .69, arm.length())
+		var turn_limit := smoothstep(.035, .211, t)
+		# A short radius has almost no leverage on the elbow. Release
+		# the plane with a continuous gain instead of chasing a wrist
+		# past the socket and hitting an angular stop on the other side.
+		var travel := lerpf(turn_limit, 1., reach_factor * reach_factor)
+		if angle > .001 and travel < 1.:
+			arm = reference.slerp(arm.normalized(), travel) * arm.length()
 	# Ease into full extension. A hard reach clamp produces an
 	# unbounded angular velocity as the elbow opens straight.
 	var over = arm.length() - length * 1.75
@@ -956,14 +999,17 @@ func solve_leg(a, p, k, j, hip, u, land):
 	gap *= 1. - smoothstep(.113, SETTLE, land)
 	foot.y = heel + (gap - a.air) / a.height
 	foot.z -= minf(.27, gap * .49) * reach
+	# Swing about the tread that actually touches. The toe of an
+	# interrupted kick and the folded heel rarely have the same depth.
+	var bearing = Basis.from_euler(start[k + 7])
+	if !thrown:
+		bearing = Basis(Y, yaw - a.yaw) * bearing
+	p[k + 7] = bearing.slerp(Basis.from_euler(rest[k + 7]), reach).get_euler()
+	if foot.y + a.air / a.height < .38:
+		heel = maxf(heel, Mat.depth(a.kit[5], Mat.BOOT, j, p[k + 7]) - .004)
+		foot.y = maxf(heel - a.air / a.height, foot.y)
 	foot = hip + (foot - hip).limit_length(length * 1.994)
 	foot.y = maxf(heel - a.air / a.height, foot.y)
 	p[k + 4] = hip
 	p[k + 5] = hinge(j * 2 + 1, hip, foot, length, smoothstep(0., .94, u), .168 - a.air / a.height)
 	p[k + 6] = foot
-	# The ankle bearing remains aligned with the loaded tread while
-	# the hip and torso rotate into the line of the impact.
-	var bearing = Basis.from_euler(start[k + 7])
-	if !thrown:
-		bearing = Basis(Y, yaw - a.yaw) * bearing
-	p[k + 7] = bearing.slerp(Basis.from_euler(rest[k + 7]), reach).get_euler()

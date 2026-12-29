@@ -958,6 +958,14 @@ func sample(a, dt = 0.):
 					Rig.gather(a, pose, dt, p[free_leg], true)
 	if dt > 0. and a.down == 0. and !a.held and (a.state in KICKS or a.state not in MOVES):
 		Rig.guide_guard(a, pose)
+	if a.down == 0. and a.air <= 0. and (a.state in KICKS or a.state == "Check" or a.blend_kick):
+		var j = int(a.side > 0)
+		var step_up = Rig.seat_boot(pose, j, a.kit[5])
+		if dt > 0. and step_up > 0.:
+			Rig.accept_bend(a, pose, 4 + 8 * j, j, true)
+			if a.motor.has("pos") and a.state in KICKS and a.state != "Rocket Knee":
+				a.motor.pos = pose[6 + 8 * j]
+				a.motor.velocity.y = maxf(0., a.motor.velocity.y)
 	if sky and (a.sky.fly or a.sky.blur > 0.):
 		sky.tuck(a, pose)
 	return pose
@@ -1772,6 +1780,8 @@ func separate_links(a, b, dt, before_sweep = false):
 				p[link + 3] = Rig.seat_wrist(p[link + 1], p[link + 2], p[link + 3], .37)
 				correction = maxf(0., correction + adjust.dot(axis) * .47)
 		Rig.project_chain(p, link, leg, length, tip - joint, axis, correction)
+		if leg:
+			Rig.seat_boot(p, side, a.kit[5])
 		if a.motor.has("velocity"):
 			# Remove closing speed only. Never drag a hand after an
 			# escaping opponent or add energy to a withdrawing kick.

@@ -126,8 +126,9 @@ func motion(sim):
 			shell_down[i] = true
 			var closing = a.fall.closing_speed
 			if closing > 1.8:
-				var slot = 1 if a.fall.first_pad == 2 else 3
-				emit("shell" + str(a.kit[slot]), a.vol[0][1], -22. + minf(9., closing), mass * .81, 1)
+				var slot = a.fall.first_shell
+				var point = a.vol[0][0 if slot == 0 else 1]
+				emit("shell" + str(a.kit[slot]), point, -22. + minf(9., closing), mass * .81, 1)
 		if !landed[i] and a.down >= 1. and a.air <= 0.:
 			landed[i] = true
 			var speed_y = a.fall.impact_speed if a.fall else 4.5

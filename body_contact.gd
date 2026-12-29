@@ -262,6 +262,7 @@ static func withdraw(a, b, side: int):
 		var local := Basis(Y, -a.yaw) * axis.normalized()
 		var shift := minf(room, depth / a.height)
 		Rig.project_chain(a.pose, k, true, length, start + 2 - index, local, shift)
+		Rig.seat_boot(a.pose, side, a.kit[5])
 		Rig.accept_bend(a, a.pose, k, side, true)
 		a.vol = Rig.shapes(a)
 		room -= shift

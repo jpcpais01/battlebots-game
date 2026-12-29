@@ -14,7 +14,7 @@ const Z = Vector3.BACK
 # Local exhaust sockets shared by the shell builder and powered leg effects.
 const KNEE_INLET := Vector3(0, -.351, -.169)
 const KNEE_PORT := Vector3(0, -.401, -.182)
-const HEEL_PORT := Vector3(0, -.109, -.146)
+const HEEL_PORT := Vector3(0, -.089, -.146)
 var p
 var f
 var glow
@@ -1030,7 +1030,26 @@ func strut(parent, index, s):
 					1.08
 				)
 				bolt(Vector3(s * b * 1.17, -.146 - i * .131, .037), .024, X * s)
-			if !upper:
+			if index == 3:
+				# A swept greave ends clear of the metatarsal plates as
+				# the knee drives forward. Recess the radiator into the
+				# outer cheek and leave the ram visible below it.
+				base(Vector3(.096 * s, -.106, .048), Vector3(.069, s * .89, -s * .038))
+				f.plate(
+					[-.111,.107, .087,.107, .126,.046, .082,-.182,
+					.036,-.236, -.055,-.236, -.105,-.162, -.128,.051],
+					-.017, .073, SLATE, .019
+				)
+				f.plate([-.092,.082, .071,.082, .101,.034, .078,-.061, -.086,-.078, -.105,.031], .052, .033, p, .011)
+				f.plate([-.08,-.091, .065,-.076, .042,-.192, -.037,-.192], .054, .009, K, .004)
+				for i in 3:
+					f.box(Vector3(-.006, -.102 - .032 * i, .067), Vector3(.111 - .019 * i, .012, .017), BR, .002, X * .28)
+				if fine:
+					for side in [-1,1]:
+						bolt(Vector3(.07 * side, .044, .084), .013)
+					f.box(Vector3(0., -.211, .053), Vector3(.049, .008, .015), BR)
+				base()
+			elif !upper:
 				# Laminated shield shell wraps around the outside of the forearm.
 				base(Vector3(.109 * s, -.141, .061), Vector3(.021, s * .76, -s * .127))
 				f.plate(

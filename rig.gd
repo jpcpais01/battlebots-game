@@ -2,6 +2,7 @@ extends RefCounted
 # In fighter space, +Z is forward. Each step solves one skeleton that is shared
 # by the visible assemblies, collision shapes and replay recorder.
 const Integrity = preload("res://integrity.gd")
+const MatContact = preload("res://mat_contact.gd")
 const Spec = preload("res://spec.gd")
 const V = Vector3.ZERO
 const Y = Vector3.UP
@@ -24,9 +25,19 @@ const REAR_SET := .765
 static func joint(a: Vector3, b: Vector3, hint: Vector3, len: float) -> Vector3:
 	var d = b - a
 	var pole = hint.slide(d.normalized()).normalized() if d != V else hint.normalized()
-	var p = (a + b) * .5 + pole * sqrt(maxf(.001, len * len - d.length_squared() * .25))
-	p.y = maxf(.168, p.y)
-	return p
+	var center = (a + b) * .5
+	var radius = sqrt(maxf(.001, len * len - d.length_squared() * .25))
+	if center.y + pole.y * radius < .168:
+		# Rotate the bend around the socket-to-wrist line. Moving
+		# just the elbow vertically changes both shaft lengths.
+		var ray = d.normalized()
+		var up = Y.slide(ray)
+		var height = up.length() * radius
+		if height > .0001:
+			var amount = clampf((.168 - center.y) / height, -1., 1.)
+			var out = ray.cross(up).normalized()
+			pole = up.normalized() * amount + out * sqrt(1. - amount * amount) * (-1. if pole.dot(out) < 0. else 1.)
+	return center + pole * radius
 
 
 static func project_chain(p: Dictionary, link: int, leg: bool, length: float, index: int, normal: Vector3, correction: float):
@@ -72,6 +83,27 @@ static func accept_bend(a, p: Dictionary, link: int, side: int, leg: bool):
 	if bend.length_squared() > .0001:
 		a.body.axes[bearing] = axis
 		a.body.bends[bearing] = bend.normalized()
+
+
+# The ankle socket is above and behind the striking face. Ground
+# against the turned boot, including its outboard edge during sweeps.
+# Keep both shafts at full length and let the tread take up a few mm.
+static func seat_boot(p: Dictionary, j: int, maker: int) -> float:
+	var k := 4 + 8 * j
+	var toe: Vector3 = p[k + 2]
+	if toe.y > .38:
+		return 0.
+	var orientation: Vector3 = p[k + 3]
+	if absf(orientation.x) + absf(orientation.z) < .001:
+		return 0.
+	var gap := MatContact.depth(maker, MatContact.BOOT, j, orientation) - .004 - toe.y
+	if gap <= .005:
+		return 0.
+	var pole: Vector3 = p[k + 1] - (p[k] + toe) * .5
+	toe.y += gap
+	p[k + 1] = joint(p[k], toe, pole, .595 * Spec.leg_scale[maker])
+	p[k + 2] = toe
+	return gap
 
 
 # Stop the outer housing on the swept surface. The telescoping ram
@@ -505,12 +537,18 @@ static func plant(a, dt, kicking = false, tie = null):
 	# behind the hips. Gather the support tread before lifting. This
 	# uses the ordinary swing, pressure transfer and traction limits.
 	var switch_knee = kicking and a.state == "Rocket Knee" and int(a.side > 0) == front and until_lift > 0.
-	if switch_knee and a.step < 0 and !recovering and dt > 0. and a.clock <= dt + .001:
-		var stride = (center - a.feet[rear]).dot(rot.z) / a.height
-		if stride > .132 and until_lift > .078:
-			a.step = rear
-			a.start_foot = a.feet[rear]
-			a.start_yaw = a.foot_yaw[rear]
+	# A stomp needs its support directly below the falling weight.
+	# Step into range before raising the other knee. Once loaded the
+	# fighter has to live with this placement, even against a retreat.
+	var stamping = kicking and a.state == "Quake Stomp" and until_lift > 0.
+	var base = int(a.side < 0)
+	var set_depth = clampf((a.aim - center).dot(rot.z) / a.height - 1.01, .176, .597) if stamping else 0.
+	if (switch_knee or stamping) and a.step < 0 and !recovering and dt > 0. and a.clock <= dt + .001:
+		var stride = (center - a.feet[base]).dot(rot.z) / a.height
+		if stride + set_depth > .132 and until_lift > .078:
+			a.step = base
+			a.start_foot = a.feet[base]
+			a.start_yaw = a.foot_yaw[base]
 			a.step_time = until_lift + dt
 			a.phase = 0.
 	# On an interrupted kick the old anchor may be far behind the moving
@@ -577,13 +615,13 @@ static func plant(a, dt, kicking = false, tie = null):
 				goal += scuff.slide(Y) * .056
 			if striking and j == front and set_time > 0.:
 				goal += rot.z * (.091 * smoothstep(.1, 1.4, a.vel.dot(rot.z))) * a.height
-			if switch_knee and j == rear:
-				var lead = .124 + .135 * smoothstep(.18, 1.82, a.vel.dot(rot.z))
+			if (switch_knee or stamping) and j == base:
+				var lead = set_depth if stamping else .124 + .135 * smoothstep(.18, 1.82, a.vel.dot(rot.z))
 				var depth = rot.z.dot(goal - center) / a.height
 				goal += rot.z * maxf(0., lead - depth) * a.height
 			goal = place_step(a, goal, j, a.yaw + turn)
 			var reach = minf(.92 * a.height, a.step_time * 5.25)
-			if switch_knee:
+			if switch_knee or stamping:
 				reach = minf(reach, a.step_time * 3.9)
 			goal = a.start_foot + (goal - a.start_foot).limit_length(reach)
 			var yaw = a.yaw + turn + side * (.154 if j == a.stance.plan else .391)
@@ -929,6 +967,11 @@ static func sequence(a, p, kicking):
 				# head height. Counterturn the upper body so the visor
 				# stays on the opponent as the hips wind past the cut.
 				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + .064 * a.exit, t) * (1. - back)
+				# Carry the rising thigh directly into the wheel. The
+				# horizontal sweep leads extension and the boot crests
+				# just outside the guard, still travelling across it.
+				p.rising_arc = smoothstep(-.392, .645, progress)
+				p.sweep = smoothstep(-.125, 1.168, progress)
 				p.wheel = smoothstep(-.56, .38, minf(phase, a.strike_stop + .18)) * settle
 				p.cut = smoothstep(-.174, .74, minf(phase, a.strike_stop + .21)) * settle
 				p.spin = -a.side * 1.115 * p.wheel
@@ -1162,10 +1205,10 @@ static func roundhouse(p, hip: Vector3, plant: Vector3, length: float) -> Vector
 	if p.move == "Cyclone Kick":
 		# Rise outside, flatten out across the guard. On an empty
 		# swing carry the toe well beyond the far shoulder.
-		var rise := smoothstep(-.065, .539, u)
-		yaw = azimuth * rise + s * (1.94 - 2.58 * u + .327 * sin(PI * u)) + p.cast * sin(PI * u)
-		pitch = lerpf(-.14, elevation, rise) + .052 * sin(PI * u) - .071 * u
-		radius = lerpf(length * .647, length, smoothstep(.021, .412, u))
+		var rise: float = p.rising_arc
+		yaw = azimuth * rise + s * (2.03 - 2.68 * u + .452 * sin(PI * u)) + p.cast * sin(PI * u)
+		pitch = lerpf(-.319, elevation - .016, rise) - .038 * u
+		radius = lerpf(length * .605, length, smoothstep(.018, .427, u))
 	elif p.move == "Reap Kick":
 		var hook := smoothstep(.402, .931, u)
 		radius = lerpf(length * .548, length, smoothstep(.097, .686, u)) - .033 * hook
@@ -1173,9 +1216,18 @@ static func roundhouse(p, hip: Vector3, plant: Vector3, length: float) -> Vector
 		pitch = lerpf(-.409, clampf(elevation, -.49, -.294) - .084 * hook, smoothstep(.18, .664, u))
 	var ray := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
 	var leg := ray * radius
+	# Roll the instep inward as the boot descends, leaving enough
+	# space to sweep across the mat without slamming into it.
+	if high < .5:
+		var floor_y := .302 - hip.y
+		if leg.y < floor_y + .09:
+			var room := maxf(.0, leg.y - floor_y + .09)
+			leg.y = floor_y + room * room / .36
 	var gather := Vector3(.12 * s, -.52, .31)
 	leg = leg.lerp(gather, smoothstep(0., .77, release))
 	var lift := smoothstep(0., .94, p.chamber)
+	if p.move == "Cyclone Kick":
+		lift = p.chamber
 	return plant.lerp(hip + leg, lift)
 
 
@@ -1621,6 +1673,31 @@ static func solve(kit, p, time):
 			hip_angles.z -= (2 * j - 1) * 1.43 * compression * load_ratio
 			stroke_pitch -= stress.z * 1.07 * load_ratio
 			bank += stress.x * .973 * load_ratio
+	if drive and down == 0. and p.has("transfer") and pelvis.y < 1.15 * leg_len:
+		# The ankle stop limits how far a loaded knee can fold
+		# over the toes. Project the requested hip onto the arc
+		# swept by the thigh about that knee. Let the suspension
+		# absorb the correction before solving the final links.
+		var span = .595 * leg_len
+		var across = Basis.from_euler(hip_angles).x * .166
+		for j in 2:
+			if j == p.missing or (chamber > 0. and j == int(side > 0)):
+				continue
+			var boot: Vector3 = p[j]
+			if boot.y > .237:
+				continue
+			var heading = Basis(Y, p[2+j].y)
+			var seat = pelvis + across * (2 * j - 1)
+			var angle = .417 - .84 * clampf(p[2+j].x, 0., .34)
+			var over = (seat - boot).dot(heading.z)
+			# Inside the heel the joint still has its full travel.
+			var retreat = clampf(span * cos(angle) - over, 0., span)
+			var clearance = span * sin(angle) + sqrt(maxf(0., span * span - retreat * retreat))
+			var gap = boot.y + clearance - seat.y
+			if gap > 0.:
+				var limit_load = minf(.205, gap) * (1. - smoothstep(.13, .237, boot.y))
+				pelvis.y += .93 * limit_load
+				pelvis -= heading.z * .37 * limit_load
 	if drive:
 		pelvis = drive.center.advance(pelvis, drive.dt, 25. * drive.response, 3.8, 61. * drive.response)
 		hip_angles = drive.belt.advance(hip_angles, drive.dt, 27. * drive.response, 13., 184. * drive.response)
@@ -1722,6 +1799,12 @@ static func solve(kit, p, time):
 		),
 		Vector3(0, Spec.neck[body], [.064, .037, .086, .013, 0., .062, .051][body])
 	)
+	if down == 1. and progress == 0.:
+		var seated = p.get("rest_frames")
+		if !seated:
+			seated = MatContact.settle(kit, hips, chest, head, turn)
+		hips = seated[0]
+		chest = seated[1]
 	var torso = hips * chest
 	if posture:
 		# Counter-rotate the neck through the *composed* spine and belt.
@@ -2110,6 +2193,19 @@ static func solve(kit, p, time):
 				wrist = seated[2]
 			else:
 				wrist = seat_wrist(elbow, hand, wrist, flex)
+			if down == 1. and progress == 0. and !waving:
+				# Pivot the wrist as its exact housing comes to rest.
+				# Knuckle rails and cuffs have different support planes.
+				for trial in 3:
+					var height = MatContact.depth(kit[4], MatContact.GLOVE, j, wrist)
+					if p.get("bare_arm", -1) == j:
+						height = cuff_depth(arms, (elbow - hand).normalized(), s) + .005
+					if absf(height - hand.y) < .001:
+						break
+					hand.y = height
+					hand = shoulder + (hand - shoulder).limit_length(length1 * 1.994)
+					elbow = joint(shoulder, hand, pole, length1)
+					wrist = seat_wrist(elbow, hand, wrist, flex)
 			if action == "Solar Flare" and side == s:
 				var line = target - hand
 				line.z = maxf(.74,line.z)
@@ -2233,6 +2329,7 @@ static func solve(kit, p, time):
 				foot.z -= maxf(0., s * spill) * .135
 				ankle.x -= .78
 				ankle.y += .19 * s - spill * .21
+				foot.y = MatContact.depth(legs, MatContact.BOOT, j, ankle)
 				bend.y = .67
 			foot = hip + (foot - hip).limit_length(1.188 * leg_len)
 		foot.y = maxf(.125, foot.y)
@@ -2320,6 +2417,23 @@ static func solve(kit, p, time):
 		frame[offset + 5] = knee_pos
 		frame[offset + 6] = foot
 		frame[offset + 7] = ankle
+	if down == 1. and progress == 0. and arms == 1 and p.get("pad_solve", 0) < 3:
+		# Long swept pauldrons can bear weight before the chest. Tip
+		# the spine and re-solve the two elbows at their planted hands.
+		var clearance = .004
+		for j in 2:
+			if j == p.get("missing_arm", -1):
+				continue
+			var k = 8 * j
+			var upper = MatContact.shaft(arms, MatContact.ARM, j, frame[k], frame[k+1])
+			var lower = MatContact.shaft(arms, MatContact.FORE, j, frame[k+1], frame[k+2])
+			clearance = minf(clearance, minf(upper.y, lower.y))
+		if clearance < .001:
+			chest.basis = hips.basis.transposed() * Basis(X, (.005 - clearance) * 2.26) * torso.basis
+			var next = p.duplicate()
+			next.rest_frames = [hips, chest]
+			next.pad_solve = p.get("pad_solve", 0) + 1
+			return solve(kit, next, time)
 	return frame
 
 
