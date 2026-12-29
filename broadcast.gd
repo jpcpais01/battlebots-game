@@ -130,6 +130,10 @@ func _init(camera, audio, stage, pair, inks, match_seed, detailed := true, upgra
 
 
 func react(event):
+	if event[0] == "glance":
+		var maker = 0 if event[3] == Spec.FLARE else event[3]
+		foley.emit("shell" + str(maker), event[1], -22. + minf(9., event[2] * .18), 1.26, 0)
+		return
 	if event[0] == "sky":
 		var kind = event[2]
 		var point = event[3]

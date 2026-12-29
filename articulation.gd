@@ -50,6 +50,7 @@ var center := Drive.new()
 var belt := Drive.new()
 var spine := Drive.new()
 var guard := [Drive.new(), Drive.new()]
+var compression := {}
 var bends := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 var axes := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 var knee_clearance := Vector2.ZERO
@@ -145,6 +146,7 @@ func track(ray: Vector3, dt_seconds: float, gain: float):
 
 
 func reset():
+	compression.clear()
 	knee_clearance = Vector2.ZERO
 	look.value = Vector3.ZERO
 	look.velocity = Vector3.ZERO

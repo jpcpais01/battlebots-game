@@ -6,6 +6,7 @@ const Articulation = preload("res://articulation.gd")
 const Stance = preload("res://stance.gd")
 const Ringcraft = preload("res://ringcraft.gd")
 const BodyContact = preload("res://body_contact.gd")
+const Interception = preload("res://interception.gd")
 const Rig = preload("res://rig.gd")
 const Y = Vector3.UP
 # Load, drive, recover, energy cost, desired engagement range, effective
@@ -1976,7 +1977,7 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 	if !burning and !clash and !grab:
 		var drag = .23 if move in KICKS else .16
 		if effect >= 0:
-			drag = [.12, .39, .51, .08, .42, .53, .59, .25, 0., .58, .31, .69, .43][effect]
+			drag = Interception.DRAG[effect]
 		var tangent = travel.slide(n) / maxf(1., travel.length())
 		n = (n + tangent * drag).normalized()
 	if grab and grip < 0:
@@ -2006,6 +2007,11 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 		check = hit[4] in [9 + foot * 9, 10 + foot * 9]
 		check = check and b.pose[6 + foot * 8].y > .31 and b.pose[14 - foot * 8].y <= .145
 		block = block or check
+	var backing := -1
+	if guard_link and !using_hand and !clash and !remote and !burning and !grab and !finishing:
+		if !block and brace < .27 and move not in INSIDE and Interception.glance(self, a, b, hit, travel, dt):
+			return
+		backing = Interception.backing(b, hit[4], n)
 	if !remote:
 		a.connected = true
 	if !remote and !grab and !burning:
@@ -2277,12 +2283,20 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 	if !knocked and !grab:
 		var active = b.state in MOVES and int(b.side > 0) == target_side
 		var striking_link = active and ((b.state in KICKS) == (zone == 5))
-		b.body.absorb(b, hit[4], p, exchange, brace_b, block, striking_link)
+		var direct_load = exchange
+		if backing >= 0:
+			b.body.compression.clear()
+			direct_load = Interception.transmit(b, hit[4], backing, exchange, brace_b, block)
+		elif !remote and !burning and !using_hand and !clash and hit[4] in [6, 7, 15, 16]:
+			b.body.compression = {"slot": hit[4], "zone": zone, "time": .087, "line": n,
+				"load": exchange.length() * .54, "support": brace_b, "guarded": block}
+		b.body.absorb(b, hit[4], p, direct_load, brace_b, block, striking_link)
 		var local = Basis(Y, -b.yaw)
 		var blow = local * shock
 		var eccentric = (local * (p - b.vol[0][0])).cross(blow)
 		var snap = Vector3(blow.z - .46 * blow.y, eccentric.y * 1.65, -blow.x)
-		b.body.angular += snap.limit_length(12.) * (.93 if zone == 0 else -.42)
+		if backing != 0:
+			b.body.angular += snap.limit_length(12.) * (.93 if zone == 0 else -.42)
 	b.impact_vel += shock * direct
 	b.transmitted += shock * (1. - direct)
 	var prior_sink = b.sink_speed
@@ -2436,6 +2450,8 @@ func advance(dt):
 		a.prev = a.vol
 		a.pose = sample(a, dt)
 		a.vol = Rig.shapes(a)
+		if !a.body.compression.is_empty():
+			Interception.settle(self, a, dt)
 	for i in fighters.size() - 1:
 		for j in range(i + 1, fighters.size()):
 			BodyContact.press(self, fighters[i], fighters[j])
