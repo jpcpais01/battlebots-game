@@ -225,6 +225,7 @@ func _init(pair, game_seed, upgrade = -1):
 			"blend_time": 0.,
 			"blend_start": 0.,
 			"blend_kick": false,
+			"carry_boot": Vector3.ZERO,
 			"fall_span": 0.,
 			"fall": null,
 			"down_time": 0.,
@@ -297,7 +298,7 @@ func transition(a, name1, length):
 	elif (MOVES.has(a.state) or a.state == "Check" or falling_boot) and a.clock < a.duration and name1 == "Stagger":
 		a.blend_from = a.pose
 		a.blend_time = Rig.STAGGER_BLEND
-		a.blend_kick = falling_boot or ((a.state in KICKS or a.state == "Check") and a.clock > a.entry * Rig.LIFT_START and a.clock < Rig.reset_time(a))
+		a.blend_kick = falling_boot or ((a.state in KICKS or a.state == "Check") and a.clock >= Rig.lift_time(a) and a.clock < Rig.reset_time(a))
 		if a.blend_kick:
 			var j = 0 if a.side > 0 else 1
 			a.blend_pivot = angle_difference(a.foot_yaw[j], a.yaw + a.pose[j * 8 + 7].y)
@@ -310,6 +311,7 @@ func transition(a, name1, length):
 	else:
 		a.blend_from = {}
 		a.blend_time = 0.
+	a.carry_boot = Vector3.ZERO
 	a.clock = 0.
 	a.state = name1
 	a.duration = length
@@ -707,6 +709,23 @@ func attack(i, option, head_call = false, scanned = false):
 	for slot in [5] if is_kick else [3, 4]:
 		if a.broken[slot] >= 0:
 			a.side = 1 - a.broken[slot] * 2
+	if is_kick and a.step >= 0:
+		var wait = a.step_time * (1. - a.phase)
+		var freeing = a.step == int(a.side > 0) and a.body.scuff == Vector3.ZERO
+		if freeing and (option in Rig.ROUND_KICKS or option == "Push kick") and wait > .045 and a.phase <= .74:
+			# Swing directly into a folded knee. The tread under the
+			# other leg stays loaded until this kick actually comes back.
+			a.carry_boot = a.pose[6 + 8 * a.step]
+			var behind = a.pose[4 + 8 * a.step].z - a.carry_boot.z
+			var draw = smoothstep(.19, .81, behind) * (.108 if option == "Push kick" else .049)
+			a.entry += draw
+			a.duration += draw
+		else:
+			# Finish the supporting step without rushing a long stride
+			# into a fraction of the normal time for a quick counter.
+			var gather = maxf(0., wait * .95 / Rig.LIFT_START - a.entry)
+			a.entry += gather
+			a.duration += gather
 	# An uncovered cheek invites a shot from the opposite hand.
 	# Pick the lane before the swing, while the target can still slip.
 	var open_side = b.broken[3] if b.broken[3] >= 0 else b.broken[4]
@@ -859,6 +878,18 @@ func sample(a, dt = 0.):
 		if a.heel[j] > 0.:
 			p[j] += Rig.heel_offset(a.kit[5], yaw, a.heel[j])
 			pitch += a.heel[j]
+		if a.carry_boot.y > 0. and j == int(a.side > 0) and a.clock <= a.entry + .14 * a.exit:
+			# Retain the lift at the top of the stride and let its
+			# forward travel die away as the hip takes over. Summing
+			# both paths doubles the speed of a trailing boot.
+			if dt > 0.:
+				a.carry_boot.y = maxf(a.carry_boot.y, p[j].y)
+			var travel = (p[j] - a.carry_boot).slide(Y)
+			var span = travel.length()
+			if span > .01:
+				var carried = .01 + .11 * (1. - exp(- (span - .01) / .11))
+				p[j] -= travel * (1. - carried / span)
+			p[j].y = maxf(p[j].y, a.carry_boot.y)
 		p[2 + j] = Vector3(pitch, yaw, 0.)
 	if a.state == "Feint":
 		a.mind.intent.pose(p, a.clock / a.duration)
@@ -999,7 +1030,7 @@ func traction(a, desired: Vector3, busy: bool, dt: float):
 	if a.step >= 0 and a.broken[5] < 0:
 		free_leg = a.step
 		load = 1. - .32 * sin(PI * a.phase)
-	elif (a.state in KICKS or a.state == "Check") and a.broken[5] < 0 and a.clock >= a.entry * Rig.LIFT_START and a.clock < Rig.reset_time(a):
+	elif (a.state in KICKS or a.state == "Check") and a.broken[5] < 0 and a.clock >= Rig.lift_time(a) and a.clock < Rig.reset_time(a):
 		free_leg = int(a.side > 0)
 		load = .78
 	elif a.blend_kick and a.clock < a.blend_time and a.broken[5] < 0:

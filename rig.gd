@@ -217,7 +217,7 @@ static func rebalance(a, dt: float, kicking: bool):
 		return
 	var single = a.broken[5] >= 0
 	var free = a.broken[5] if single else a.step
-	var airborne = (single and a.step >= 0) or kicking and a.clock >= a.entry * LIFT_START and a.clock < reset_time(a)
+	var airborne = (single and a.step >= 0) or kicking and a.clock >= lift_time(a) and a.clock < reset_time(a)
 	if free < 0 and (airborne or (a.blend_kick and a.clock < a.blend_time)):
 		free = int(a.side > 0)
 	var offset = mass_offset(a, a.vol)
@@ -527,7 +527,7 @@ static func plant(a, dt, kicking = false, tie = null):
 	var across = smoothstep(.34, 1.77, absf(a.vel.dot(rot.x)))
 	var spread_out = .083 * across + .107 * a.unsteady
 	spread += (rot.x * spread_out + rot.z * (.084 * across * orientation)) * a.height
-	var until_lift = a.entry * LIFT_START - a.clock if kicking else INF
+	var until_lift = lift_time(a) - a.clock if kicking else INF
 	var locked = kicking and until_lift < duration + .025
 	var pry = Vector2.ZERO
 	if tie:
@@ -647,7 +647,9 @@ static func plant(a, dt, kicking = false, tie = null):
 				a.landing += ((goal - a.landing) * steer).limit_length(dt * 1.92) * authority
 				a.landing_yaw = rotate_toward(a.landing_yaw, yaw, dt * 3.2 * authority)
 		# A short counter can start during an existing step.
-		var remaining = minf((1. - x) * a.step_time, until_lift + dt)
+		var remaining = (1. - x) * a.step_time
+		if a.carry_boot.y <= 0.:
+			remaining = minf(remaining, until_lift + dt)
 		a.phase = 1. if remaining <= dt else x + dt * (1. - x) / remaining
 		x = a.phase
 		var swing = swing_progress(x)
@@ -685,7 +687,7 @@ static func plant(a, dt, kicking = false, tie = null):
 		# that load into the landing before the suspension has settled.
 		var under = rot.inverse() * (a.feet[1 - j] - center) / a.height
 		var receive = rot.inverse() * (a.landing - center) / a.height
-		var handoff = smoothstep(.44, .96, x)
+		var handoff = 0. if a.carry_boot.y > 0. else smoothstep(.44, .96, x)
 		load = under.limit_length(.49) * (.39 * (1. - handoff))
 		load += receive.limit_length(.49) * (.23 * handoff)
 		load.y = .063 * lift - .032
@@ -693,9 +695,10 @@ static func plant(a, dt, kicking = false, tie = null):
 		if x >= 1.:
 			# Accept the load at the new contact, strongest when the foot
 			# lands ahead of the moving center of mass to brake a shove.
-			var forward = (a.landing - center).slide(Y).normalized()
-			var closing = maxf(0., a.vel.dot(forward))
-			a.sink_speed += (.29 * length_factor + .32 * closing) / a.height
+			if a.carry_boot.y <= 0.:
+				var forward = (a.landing - center).slide(Y).normalized()
+				var closing = maxf(0., a.vel.dot(forward))
+				a.sink_speed += (.29 * length_factor + .32 * closing) / a.height
 			a.last_step = j
 			a.step = -1
 			a.body.scuff = V
@@ -707,7 +710,7 @@ static func plant(a, dt, kicking = false, tie = null):
 		var support = (a.feet[0 if a.side > 0 else 1] - center) / a.height
 		load = (rot.inverse() * support).limit_length(.54) * .39
 		load.y = -.033
-		load *= smoothstep(0., a.entry * LIFT_START, a.clock) * (1. - release)
+		load *= (1. if a.carry_boot.y > 0. else smoothstep(0., lift_time(a), a.clock)) * (1. - release)
 		# Let only the airborne boot find a new landing under the body.
 		if reach > .2 and release < .58:
 			var j = 1 if a.side > 0 else 0
@@ -779,6 +782,11 @@ static func suspend(a, rot, dt, load, goal):
 	a.stride_rate = (a.stride_rate - swing_rate * twist) * follow
 	a.stride_twist = goal + (a.stride_twist - goal + twist) * follow
 	a.turn_lag = lerpf(a.turn_lag, clampf(a.turn_rate * .063, -.156, .156), 1. - follow)
+
+
+# A boot already clear of the mat can chamber straight away.
+static func lift_time(a):
+	return 0. if a.carry_boot.y > 0. else a.entry * LIFT_START
 
 
 # End of an uninterrupted return. Ordinary punches can pass the
@@ -913,7 +921,8 @@ static func sequence(a, p, kicking):
 	if kicking:
 		# Lift the knee before the lower link swings out. The boot returns
 		# under the knee before weight comes back onto it.
-		var lift = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .25, t)
+		var start = lift_time(a)
+		var lift = smoothstep(start, a.entry + a.exit * .25, t)
 		p.chamber = lift * (1. - smoothstep(end + .035, reset, t))
 		p.kick = reach
 		p.high = .55 if a.state == "Body kick" else float(a.state in ["High kick", "Cyclone Kick"])
@@ -925,7 +934,7 @@ static func sequence(a, p, kicking):
 			# Raise the thigh before unfolding the knee. A high kick
 			# needs to reach face level outside the elbows, so the
 			# instep can travel across the guard instead of up into it.
-			p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .113, t) * (1. - smoothstep(end + .027, reset, t))
+			p.chamber = smoothstep(start, a.entry + a.exit * .113, t) * (1. - smoothstep(end + .027, reset, t))
 			p.rising_arc = smoothstep(-.224 - .351 * high, .639 - .192 * high, progress)
 			p.sweep = smoothstep(-.091, 1.073 + .038 * high, progress)
 			var planted = smoothstep(-.86, .15, phase) * (1. - back)
@@ -943,7 +952,7 @@ static func sequence(a, p, kicking):
 			"Push kick":
 				# Show a folded knee on the center line. The toe comes back
 				# before the hip extends to drive through with the sole.
-				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .074, t) * (1. - smoothstep(end + .059, reset, t))
+				p.chamber = smoothstep(start, a.entry + a.exit * .074, t) * (1. - smoothstep(end + .059, reset, t))
 				p.kick = smoothstep(.074, .925, drive) * (1. - smoothstep(end, lerpf(end, reset, .72), t))
 				p.pivot = -a.side * .216 * p.chamber
 				p.hip_turn *= .68
@@ -954,7 +963,7 @@ static func sequence(a, p, kicking):
 			"Reap Kick":
 				# Sink into the supporting leg, lead the outside of the
 				# knee and collect the opponent's tread on the return.
-				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .11, t) * (1. - back)
+				p.chamber = smoothstep(start, a.entry + a.exit * .11, t) * (1. - back)
 				p.wheel = smoothstep(-.64, .48, minf(phase, a.strike_stop + .21)) * settle
 				p.cut = smoothstep(.074, .878, drive) * (1. - back)
 				p.pivot = -a.side * (.357 * p.chamber + .312 * p.wheel)
@@ -964,7 +973,7 @@ static func sequence(a, p, kicking):
 			"Axe Heel":
 				# Clear the outside of the shoulder before turning
 				# the heel inward. Dropping the hip leads the heel.
-				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .27, t) * (1. - back)
+				p.chamber = smoothstep(start, a.entry + a.exit * .27, t) * (1. - back)
 				p.pivot = -a.side * .383 * p.chamber
 				p.hip_turn *= .53
 				p.chest_turn *= .43
@@ -974,7 +983,7 @@ static func sequence(a, p, kicking):
 				# Keep the point below the opening until ignition. The
 				# supporting tread turns as its suspension extends, the
 				# pelvis drives in and the thigh fires from behind it.
-				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .067, t) * (1. - back)
+				p.chamber = smoothstep(start, a.entry + a.exit * .067, t) * (1. - back)
 				p.knee = smoothstep(.057, .864, drive) * (1. - back)
 				p.kick = .662 * smoothstep(.044, .824, drive) * (1. - back)
 				p.pivot = -a.side * .28 * p.chamber
@@ -984,7 +993,7 @@ static func sequence(a, p, kicking):
 				# Hike up the knee, level the sole and collapse the
 				# support suspension into the downward stroke.
 				p.target.y = clampf(p.target.y - .43, .136, .254)
-				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .05, t) * (1. - back)
+				p.chamber = smoothstep(start, a.entry + a.exit * .05, t) * (1. - back)
 				p.kick = smoothstep(.125, .799, drive) * (1. - back)
 				p.pivot = -a.side * .128 * p.chamber
 				p.hip_turn *= .31
@@ -994,7 +1003,7 @@ static func sequence(a, p, kicking):
 				# Plant, turn over and let the shin whip around at
 				# head height. Counterturn the upper body so the visor
 				# stays on the opponent as the hips wind past the cut.
-				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + .064 * a.exit, t) * (1. - back)
+				p.chamber = smoothstep(start, a.entry + .064 * a.exit, t) * (1. - back)
 				# Carry the rising thigh directly into the wheel. The
 				# horizontal sweep leads extension and the boot crests
 				# just outside the guard, still travelling across it.
@@ -1008,7 +1017,7 @@ static func sequence(a, p, kicking):
 			"Comet Heel":
 				# Fold the knee across the centerline and set the
 				# standing toe away before the long heel thrust.
-				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .045, t) * (1. - back)
+				p.chamber = smoothstep(start, a.entry + a.exit * .045, t) * (1. - back)
 				p.kick = smoothstep(.116, .91, drive) * (1. - back)
 				p.hip_turn -= a.side * (.513 * p.chamber + .371 * p.hip_drive)
 				p.chest_turn = a.side * (.276 * p.chamber + .118 * p.shoulder_drive)

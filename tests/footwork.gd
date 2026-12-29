@@ -51,7 +51,7 @@ func observe(a, old):
 				toe_offs += 1
 				assert(a.heel[j] >= .9 * old.heel[j])
 				assert(ankle.y >= prior.y - .005)
-		if old.step == j and a.step == -1 and !kicking:
+		if old.step == j and a.step == -1 and !kicking and a.carry_boot.y <= 0.:
 			landings += 1
 			if (ankle - prior).slide(Vector3.UP).length() > .0167:
 				fast += 1
@@ -169,6 +169,40 @@ func check_interruption(kit):
 	return true
 
 
+func check_entry(kit, move: String, carry: bool, phase: float):
+	# Launch off a real advancing step. Either the moving boot
+	# drives on into the kick or it must first accept the weight.
+	var sim = Bout.new([kit, KITS[0]], 73)
+	var a = sim.fighters[0]
+	sim.transition(a, "Step", 3.)
+	sim.transition(sim.fighters[1], "Hold", 3.)
+	for tick in 36:
+		sim.tick(DT)
+		if tick > 7 and a.step >= 0 and a.phase >= phase and a.phase < phase + .16:
+			break
+	assert(a.step >= 0 and a.phase <= .74)
+	var j = a.step
+	var index = 6 + 8 * j
+	var last = a.pos + Basis(Vector3.UP, a.yaw) * a.pose[index] * a.height
+	a.side = 1 - 2 * (j if carry else 1 - j)
+	sim.attack(0, move)
+	assert(a.state == move and (a.carry_boot.y > 0.) == carry)
+	var rise = 0.
+	while a.clock < a.entry * .9:
+		sim.tick(DT)
+		var boot = a.pos + Basis(Vector3.UP, a.yaw) * a.pose[index] * a.height
+		if a.clock < .106:
+			assert(boot.distance_to(last) < DT * (8. if carry else 7.))
+		if carry:
+			assert(boot.y >= last.y - .002 and a.pose[index].y > .132)
+			rise += boot.y - last.y
+		elif a.clock >= Bout.Rig.lift_time(a):
+			assert(a.step == -1 and a.pose[index].y < .14)
+		last = boot
+	assert(!carry or rise > .095)
+	return true
+
+
 func check_fence(kit):
 	var sim = Bout.new([kit, KITS[0]], 14)
 	var a = sim.fighters[0]
@@ -227,6 +261,13 @@ func _init():
 	assert(landings > 100 and fast < landings * .01)
 	for kit in KITS:
 		if !(check_heel(kit) and check_drive(kit) and check_interruption(kit)):
+			quit(1)
+			return
+		for move in ["Push kick", "High kick", "Body kick", "Low kick"]:
+			if !(check_entry(kit, move, true, .13) and check_entry(kit, move, true, .58)):
+				quit(1)
+				return
+		if !check_entry(kit, "Low kick", false, .13):
 			quit(1)
 			return
 		check_pivot(kit)
