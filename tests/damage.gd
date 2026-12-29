@@ -114,6 +114,17 @@ func check_impacts(e):
 		kinds[particle[3]] = true
 		delay = maxf(delay, particle[6])
 	assert(delay > .025 and kinds.has(fx.CHIP) and kinds.has(fx.OIL) and kinds.has(fx.EMBER))
+	assert(e.flakes.size() >= 4)
+	for flake in e.flakes:
+		var early: Transform3D = flake.at(.08)
+		assert(!early.basis.is_equal_approx(flake.at(.10).basis))
+		assert(flake.at(2.6).is_equal_approx(flake.stopped))
+		assert(absf(flake.stopped.basis.y.normalized().y) > .999)
+		assert(absf(flake.stopped.origin.y - flake.clearance(flake.stopped.basis)) < .0001)
+		for i in 130:
+			var px: Transform3D = flake.at(i / 60.)
+			assert(px.origin.y >= flake.clearance(px.basis) - .0001)
+		assert(flake.at(.08) == early)
 
 	var start = bot.position
 	var economy = fx.eco
@@ -124,11 +135,14 @@ func check_impacts(e):
 	assert(e.jets[0][0] == first)
 	assert(e.jets[2][0].is_equal_approx(first + Vector3(.26, 0, 0)))
 	var full = Vector3i(fx.hot, fx.cool, fx.mist_count)
+	var flakes = fx.scrap.count
+	assert(flakes >= 4)
 	assert(full.z > 3 and full.x > 20)
 	var release = e.jets.duplicate(true)
 	fx.eco = true
 	fx.render(b.wear, .49, game.cam, game.audio)
 	assert(fx.hot < full.x and fx.cool < full.y and fx.mist_count < full.z)
+	assert(fx.scrap.count < flakes)
 	fx.eco = false
 	bot.position = start
 	b.wear.seek(.16)
@@ -137,11 +151,13 @@ func check_impacts(e):
 	b.wear.seek(.49)
 	fx.render(b.wear, .49, game.cam, game.audio)
 	assert(release == e.jets and full == Vector3i(fx.hot, fx.cool, fx.mist_count))
+	assert(fx.scrap.count == flakes)
 	# The jet has shut off, but released steam is still expanding.
 	fx.render(b.wear, 1.17, game.cam, game.audio)
 	assert(fx.mist_count > 0)
 	fx.render(b.wear, 2.2, game.cam, game.audio)
-	assert(fx.mist_count == 0 and fx.hot == 0 and fx.cool == e.oil.size())
+	assert(fx.mist_count == 0 and fx.hot == 0 and fx.cool - fx.shadows == e.oil.size())
+	assert(fx.shadows > 0 and fx.scrap.count == flakes)
 	fx.eco = economy
 
 
@@ -150,6 +166,7 @@ func check_scars():
 	var press = hit(6, 30., .2, Vector3(-6, 0, 0), 2.)
 	var fire = hit(6, 14., .3, Vector3(-7, 0, 0), 9., 8)
 	assert(fire.node == press.node and fire.process == wear.BURN and !fire.tear)
+	assert(fire.flakes.is_empty() and fire.oil.is_empty())
 	var model = preload("res://fracture.gd").new()
 	model.remember(fire.material, "")
 	assert(model.crushed(fire.point) == fire.point)
@@ -356,6 +373,7 @@ func run():
 		assert(b.impacts.hot <= 112 and b.impacts.cool <= 64)
 		b.impacts.render(b.wear, 25., game.cam, game.audio)
 		assert(b.impacts.hot == 0 and b.impacts.cool == 0)
+		assert(b.impacts.scrap.count == 0)
 		assert(b.wear.cursor == 9)
 		await process_frame
 	game.start("quick")

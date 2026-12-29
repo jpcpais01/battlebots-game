@@ -21,10 +21,9 @@ void fragment(){
 		ALBEDO=COLOR.rgb*light;
 		ALPHA=plume.a*(1.-smoothstep(.59,.98,d))*COLOR.a;
 	}else if(params.x<.75){
-		// Irregular enamel flakes, with a bright sheared edge on one side.
-		float cut=max(abs(p.x+.27*p.y),abs(p.y-.34*p.x))+.23*(mist.r-.5);
-		ALBEDO=COLOR.rgb+vec3(.54,.62,.7)*smoothstep(.59,.82,cut)*max(0.,p.y);
-		ALPHA=(1.-smoothstep(.76,.97,cut))*COLOR.a;
+		// Contact shadow of a separate tumbling metal fragment.
+		ALBEDO=vec3(.004,.008,.015);
+		ALPHA=(1.-smoothstep(.04,.82,d))*COLOR.a;
 	}else{
 		// Dark hydraulic fluid with a thin edge reflecting the arena LEDs.
 		float radius=d+.81*(mist.r-.5);

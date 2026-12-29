@@ -1,11 +1,14 @@
 extends Node3D
-# All impacts share two fixed-size batches, even during overlapping bursts.
+# Two particle batches and one opaque mesh batch, shared across both teams.
 const Y = Vector3.UP
 const Z = Vector3.BACK
 const Damage = preload("res://damage.gd")
+const Scrap = preload("res://scrap.gd")
 enum { MIST, CHIP, OIL, EMBER }
 var sparks
 var vapor
+var scrap := Scrap.new()
+var shadows := 0
 var hot = 0
 var cool = 0
 var prev = -1.
@@ -41,6 +44,7 @@ func batch(shader, capacity, priority):
 func _init():
 	sparks = batch(preload("res://flare.gdshader"), 112, 2)
 	vapor = batch(preload("res://vapor.gdshader"), 64, 1)
+	add_child(scrap)
 	rand.seed = 98791
 
 
@@ -69,13 +73,14 @@ func ribbon(velocity, w, h):
 	return Basis(along.cross(view.z) * w, along * h, view.z)
 
 
-func prepare(e, index):
+func prepare(e, index, fence: float):
 	# A shower starts at the contact patch. The wide spray carries the
 	# sliding velocity, with a second, slower release from the torn edge.
 	rand.seed = 8821 + index * 487
 	e.spray = []
 	e.airborne = 0.
 	e.oil = []
+	e.flakes = []
 	var burning: bool = e.process == Damage.BURN and !e.broken
 	var force = e.force * .29 if burning else e.force
 	var up = Y if absf(e.normal.y) < .94 else Z
@@ -110,10 +115,35 @@ func prepare(e, index):
 		var life = rand.randf_range(.18, .64) * (.76 + force * .39) if kind == EMBER else floor_t + .54
 		if kind == OIL:
 			e.oil.append(j)
-		else:
+		elif kind == EMBER:
 			e.airborne = maxf(e.airborne, delay + life)
 		e.spray.append([velocity, life, width, kind, floor_t, start, delay])
+		if kind == CHIP:
+			var scale1 := 1.56 if j == 2 and e.tear else 1.
+			e.flakes.append(Scrap.Flake.new(e.spray.back(), e.when * 5. + j, scale1, fence))
 	e.chip_color = Color(e.source.paint)
+
+
+func debris(e: Dictionary, age: float):
+	for j in range(0, e.flakes.size(), 2 if eco else 1):
+		if scrap.count >= scrap.budget:
+			break
+		var flake: Scrap.Flake = e.flakes[j]
+		var elapsed := age - flake.delay
+		var life := 8.96 - j * .478
+		if elapsed < 0. or elapsed >= life:
+			continue
+		var strength := 1. - smoothstep(life - .86, life, elapsed)
+		var frame := scrap.draw(flake, elapsed, e.chip_color, strength, e.charged)
+		var height := frame.origin.y
+		if height > .13 or cool >= vapor.instance_count - 8:
+			continue
+		var p := frame.origin + Vector3(.42, 0., -.35) * height
+		p.y = .003
+		var radius := flake.size * 2.26 * strength + height
+		var opacity := .83 * strength * (1. - smoothstep(.008, .13, height))
+		draw_soft(p, Basis(Vector3.RIGHT * radius, Z * radius * .75, Y), Color(0, 0, 0, opacity), CHIP, .0)
+		shadows += 1
 
 
 func impact(e, age):
@@ -155,7 +185,7 @@ func impact(e, age):
 		var kind = particle[3]
 		var floor_t = particle[4]
 		var elapsed = age - particle[6]
-		if elapsed < 0. or (elapsed > span and kind != OIL):
+		if kind == CHIP or elapsed < 0. or (elapsed > span and kind != OIL):
 			continue
 		var a = minf(elapsed, floor_t)
 		var center = particle[5] + v * a - Y * 4.905 * a * a
@@ -163,7 +193,8 @@ func impact(e, age):
 		if kind == OIL:
 			if elapsed >= floor_t:
 				var size = width * 5.3 * (.46 + .54 * smoothstep(0., .32, elapsed - floor_t))
-				var alpha = .86 * (1. - smoothstep(2.3, 4., age))
+				var alpha = .86 * (1. - smoothstep(5.1, 8.82, age))
+				center.y = .003
 				draw_soft(center, Basis(Vector3.RIGHT * size, Z * size * .73, Y), Color(0, 0, 0, alpha), OIL, i * .683)
 			else:
 				draw_soft(center, ribbon(speed, width, width * 1.87), Color.WHITE, OIL, i * .217)
@@ -175,14 +206,6 @@ func impact(e, age):
 			speed -= Y * 9.81 * a
 			if center.y < .014:
 				continue
-		if kind == CHIP:
-			var angle = i * 1.78 + elapsed * (17. + i * .63)
-			var tilt = cos(angle * 1.71)
-			var size = Vector3(width, width * (.16 + absf(tilt) * .62), 1.)
-			var col = e.chip_color if tilt > 0 else Color(.54, .62, .72)
-			col = col.darkened((1. - absf(tilt)) * .69)
-			draw_soft(center, (view * Basis(Z, angle)).scaled_local(size), col, CHIP, i * .47)
-			continue
 		# Integrate the trail backwards to its last position. Truncate it at
 		# the instant of release and on the rebound so it never stabs through
 		# the shell or the mat. Project onto the sensor to avoid long streaks
@@ -303,6 +326,9 @@ func render(journal, t, cam, sound):
 	view = cam.global_basis
 	hot = 0
 	cool = 0
+	shadows = 0
+	scrap.count = 0
+	scrap.budget = 24 if eco else Scrap.CAP
 	mist_count = 0
 	var dt = t - prev
 	if dt < 0. or dt > .25:
@@ -317,10 +343,10 @@ func render(journal, t, cam, sound):
 		# A later scuff can share the same mesh with a still-open leak.
 		if e.tear:
 			vent(e, t, dt, sound, cam)
-		if age >= 4.:
-			continue
 		if !e.has("spray"):
-			prepare(e, j)
+			prepare(e, j, journal.fence_radius)
 		impact(e, age)
+		debris(e, age)
 	sparks.visible_instance_count = hot
 	vapor.visible_instance_count = cool
+	scrap.multimesh.visible_instance_count = scrap.count
