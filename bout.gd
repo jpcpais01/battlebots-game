@@ -1729,10 +1729,15 @@ func move_guard(b, index: int, n: Vector3, depth: float) -> float:
 func separate_links(a, b, dt, before_sweep = false):
 	if !before_sweep and (a.follow.is_empty() or !a.connected or a.state in INSIDE):
 		return
-	var age = a.clock - a.stop_time
 	var leg = a.state in KICKS
-	if !before_sweep and (age > (.345 if leg else .244) or a.clock >= Rig.reset_time(a)):
-		return
+	if !before_sweep:
+		var age = a.clock - a.stop_time
+		if age > (.345 if leg else .244) or a.clock >= Rig.reset_time(a):
+			return
+		# The standing guard takes over on withdrawal. During a fall
+		# there is no opposing guard and no standing pressure solve.
+		if !leg and b.down <= 0. and b.air <= .04 and !Rig.loaded_glove(a):
+			return
 	var side = int(a.side > 0)
 	var base = 9 * side
 	var tip = base + (11 if leg else 7)

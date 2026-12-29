@@ -816,6 +816,13 @@ static func swing_end(a):
 	return a.entry + a.exit * a.strike_stop
 
 
+# Hold an exact striking surface through the impulse and follow-through.
+# A withdrawing hand needs the two-sided constraints of the guard once
+# again, before an advancing shoulder can pin it behind its own armor.
+static func loaded_glove(a) -> bool:
+	return a.connected and !a.follow.is_empty() and a.clock <= swing_end(a) + .043
+
+
 # A kick caught in the opponent's guard must actually clear it before a
 # follow-up. Reserve time for the *remaining* arc of thigh and shin when
 # a check has taken the boot away from the unobstructed return path.
@@ -2640,7 +2647,7 @@ static func guard_clearance(a, p: Dictionary, driving: bool):
 		if a.broken[3] == j:
 			continue
 		var active: bool = driving and int(a.side > 0) == j
-		if active and (a.motor.has("contact") or a.connected and a.clock - a.stop_time < .092):
+		if active and (a.motor.has("contact") or loaded_glove(a)):
 			continue
 		if seat_guard(a, p, j, dome, chest, hub):
 			var k := 8 * j
@@ -2759,6 +2766,31 @@ static func socket(a, j):
 	return j * 9 + (3 if a.broken[3] == j else 4)
 
 
+# A turn can put the collar between the pulling hand and its purchase
+# on the upper arm. Slide the grip along the rounded shoulder until the
+# fitted knuckle clears the adjoining plates, without breaking contact.
+static func cup(b, slot: int, glove: float, normal: Vector3) -> Vector3:
+	var radius: float = b.vol[1][slot] + glove
+	var origin: Vector3 = b.vol[0][slot]
+	for plate in [0, 1, 2, 3, 12]:
+		if plate == slot or b.vol[1][plate] <= 0.:
+			continue
+		var line: Vector3 = b.vol[0][plate] - origin
+		var room: float = b.vol[1][plate] + glove + .003
+		if line.distance_squared_to(normal * radius) >= room * room:
+			continue
+		var span := line.length()
+		if span < .0001:
+			continue
+		var axis := line / span
+		var cut := clampf((radius * radius + span * span - room * room) / (2. * radius * span), -1., 1.)
+		var along := normal.slide(axis)
+		if along.length_squared() < .00001:
+			along = (Basis(Y, b.yaw).z - Y * .24).slide(axis)
+		normal = axis * cut + along.normalized() * sqrt(1. - cut * cut)
+	return normal
+
+
 # A locked hand removes all but one degree of freedom. The elbow
 # still has a circle of travel about the shoulder-to-hand axis. Keep
 # the hinge on the outside of the rib cage while the opponent turns.
@@ -2812,6 +2844,7 @@ static func bind_arms(a, b, weight, pulling):
 			var line = (shoulder - target).normalized()
 			var reach = (target - shoulder).length() - radius
 			normal = normal.slerp(line, smoothstep(1.69, 2.094, reach / length))
+			normal = inv * cup(b, slot, a.vol[1][7 + j * 9], inv.transposed() * normal)
 		var grab = Basis.from_euler(Vector3(-.12, -s * .52, s * .39))
 		var wrist = Basis.from_euler(a.pose[k + 3]).slerp(grab, weight).get_euler()
 		var bend = a.pose[k + 1] - (shoulder + a.pose[k + 2]) * .5
