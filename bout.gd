@@ -851,6 +851,9 @@ func sample(a, dt = 0.):
 					p.chest_turn = -.14 * a.side * (1. - turn) * p.grab
 		else:
 			Rig.sequence(a, p, a.state in KICKS)
+			if a.follow.has("stroke"):
+				var settle = smoothstep(0., a.follow.span, t - a.stop_time)
+				p.ram = minf(p.ram, a.follow.stroke + settle * .024)
 			if a.effect == Spec.FLARE_FX and int(a.side > 0) in [a.broken[3],a.broken[4]]:
 				p.jet = 0.
 			if dt > 0. or a.stop_time > 0.:
@@ -871,7 +874,7 @@ func sample(a, dt = 0.):
 			p.hip_turn *= a.effort
 			p.chest_turn *= a.effort
 			if a.state not in KICKS and a.stop_time > 0. and t < a.stop_time + .15:
-				p.tip = 0. if a.broken[4] == int(a.side > 0) else .063 + p.get("ram", 0.)
+				p.checked = true
 			# Leave room for the lead arm to accelerate at short range.
 			if a.state in ["Jab", "Cross", "Lance Strike"]:
 				p.draw_back = (
@@ -1525,19 +1528,22 @@ func stop_strike(a, b, hit, dt, clash = false, block = false):
 		if clash:
 			# Both active surfaces stop at the same swept point.
 			center = hit[1] - hit[2] * a.vol[1][hit[5]]
-		a.motor.contact = inv * (center - a.pos - Y*a.air) / a.height
+		Rig.seat_contact(a, int(a.side > 0), inv * (center - a.pos - Y*a.air) / a.height)
 	elif !a.motor.is_empty():
 		# Back the striking foot up to its actual swept contact. A knee
 		# strike is driven by the thigh and does not use this motor.
 		var correction = a.prev[0][k].lerp(a.vol[0][k], hit[6]) - a.vol[0][k]
 		a.motor.contact = a.motor.pos + Basis(Y, -a.yaw) * correction / a.height
-	a.pose = sample(a)
-	if a.motor.has("contact"):
+	if a.state in KICKS:
+		a.pose = sample(a)
+	if a.motor.has("velocity"):
 		var normal = Basis(Y, -a.yaw) * hit[2]
 		var inward = maxf(0., a.motor.velocity.dot(normal))
 		var rebound = -.21 if clash or block else .29 * give
 		a.motor.velocity = a.motor.velocity.slide(normal) * .71 + normal * inward * rebound
 		a.motor.erase("contact")
+		if a.state not in KICKS:
+			a.body.guard[int(a.side > 0)].velocity = a.motor.velocity
 	a.vol = Rig.shapes(a)
 
 

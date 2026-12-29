@@ -74,6 +74,53 @@ static func accept_bend(a, p: Dictionary, link: int, side: int, leg: bool):
 		a.body.bends[bearing] = bend.normalized()
 
 
+# Stop the outer housing on the swept surface. The telescoping ram
+# takes axial compression first. Then solve the wrist, forearm and
+# remaining extension as one link, preserving the actual wrist bend.
+static func seat_contact(a, side: int, target: Vector3):
+	var p: Dictionary = a.pose
+	var k := 8 * side
+	var shoulder: Vector3 = p[k]
+	var elbow: Vector3 = p[k + 1]
+	var wrist := Basis.from_euler(p[k + 3])
+	if p.ram > 0. and a.broken[4] != side:
+		var travel := wrist.z.dot(target - p[k + 2]) - .063
+		p.ram -= minf(.102, maxf(0., p.ram - maxf(0., travel)) * .82)
+		if !a.follow.is_empty():
+			a.follow.stroke = p.ram
+	var tip: float = 0. if a.broken[4] == side else .063 + p.ram
+	var length: float = .499 * Spec.arm_scale[a.kit[3]]
+	var lower: Vector3 = (p[k + 2] - elbow).normalized() * length + wrist.z * tip
+	var distal := lower.length()
+	# Solve the unequal links in the plane transported from the live
+	# elbow. Near full extension keep the same side of the bend.
+	var old := (elbow + lower - shoulder).normalized()
+	var ray := target - shoulder
+	var axis := ray.normalized() if ray.length_squared() > .000001 else old
+	if axis == V:
+		axis = Z
+	var span := clampf(ray.length(), absf(length - distal) + .0005, length + distal - .001)
+	var along := (length * length - distal * distal + span * span) / (2. * span)
+	var pole := (elbow - shoulder).slide(old)
+	if pole.length_squared() > .000001 and old != V:
+		pole = Quaternion(old, axis) * pole.normalized()
+	else:
+		pole = Vector3(2 * side - 1, -1., -.3).slide(axis).normalized()
+		if pole == V:
+			pole = axis.cross(Z).normalized()
+	elbow = shoulder + axis * along + pole * sqrt(maxf(0., length * length - along * along))
+	target = shoulder + span * axis
+	wrist = Basis(Quaternion(lower.normalized(), (target - elbow).normalized())) * wrist
+	var hand := target - wrist.z * tip
+	p[k + 1] = elbow
+	p[k + 2] = hand
+	p[k + 3] = wrist.get_euler()
+	accept_bend(a, p, k, side, false)
+	a.body.guard[side].constrain(hand)
+	if a.motor.has("pos"):
+		a.motor.pos = hand
+
+
 # Two different response times for the load-bearing spine and free hands.
 # Integrate the change of velocity, including collision and fence impulses.
 # Both springs live in world space so turning does not rotate their momentum.
@@ -882,7 +929,7 @@ static func roundhouse(p, hip: Vector3, plant: Vector3, length: float) -> Vector
 # Track the swing with a damped motor in chassis space. The reference
 # supplies the intended arc. Acceleration, momentum and available reach
 # determine where the actual limb gets this tick, before solving the hinge.
-static func actuate(p, goal: Vector3, socket: Vector3, span: float, tip = V) -> Vector3:
+static func actuate(p, goal: Vector3, socket: Vector3, span: float) -> Vector3:
 	goal = socket + (goal - socket).limit_length(span)
 	if !p.has("motor"):
 		return goal
@@ -892,7 +939,7 @@ static func actuate(p, goal: Vector3, socket: Vector3, span: float, tip = V) -> 
 		m.velocity = V
 		m.reference = goal
 	if m.has("contact"):
-		m.pos = socket + (m.contact - tip - socket).limit_length(span)
+		m.pos = socket + (m.contact - socket).limit_length(span)
 	elif p.dt > 0.:
 		var dt = p.dt
 		var rate = p.rate
@@ -1628,14 +1675,13 @@ static func solve(kit, p, time):
 				wrist.y -= s * arc * extension
 				wrist.x -= dip * extension
 			if punching and s == side:
-				var tip = Basis.from_euler(wrist).z * p.get("tip", 0.)
 				# Hand off position and velocity from guard to strike, then
 				# back to guard even on an interrupted or linked blow.
 				if drive and !p.motor.has("pos") and drive.guard[j].primed:
 					p.motor.pos = drive.guard[j].value
 					p.motor.velocity = drive.guard[j].velocity
 					p.motor.reference = drive.guard[j].last
-				hand = actuate(p, hand, shoulder, length1 * 1.994, tip)
+				hand = actuate(p, hand, shoulder, length1 * 1.994)
 				if drive:
 					drive.guard[j].value = hand
 					drive.guard[j].velocity = p.motor.velocity
@@ -1643,7 +1689,7 @@ static func solve(kit, p, time):
 					drive.guard[j].primed = true
 			elif drive:
 				hand = drive.guard[j].advance(hand, drive.dt, 25. * drive.response, 8.8, 128. * drive.response)
-			if posture and hand.distance_squared_to(dome) < .21 and !p.has("tip"):
+			if posture and hand.distance_squared_to(dome) < .21 and !p.has("checked"):
 				# The bent elbow brings the cuff up from below. Keep the
 				# knuckles on the outside of the helmet as it ducks.
 				var knuckles = hand + Vector3(0., .045, .038)
@@ -1672,7 +1718,7 @@ static func solve(kit, p, time):
 					pole = pole.lerp(Vector3(s * .98, .94, -.51), wheel)
 				# A jammed punch can fold almost back to the shoulder. Keep
 				# the bend hint away from the line of the forearm in that case.
-				if p.has("tip"):
+				if p.has("checked"):
 					pole.z *= smoothstep(.04, .32, hand.z - shoulder.z)
 			if down > 0.:
 				var spread = .48 if arms == 1 else -.09
@@ -1693,7 +1739,7 @@ static func solve(kit, p, time):
 					pole += drive.flex[j] * 4.7
 				pole = drive.hinge(j, hand - shoulder, pole)
 			elbow = joint(shoulder, hand, pole, length1)
-			if drive and s == side and punching and !p.motor.has("contact"):
+			if drive and s == side and punching:
 				var upper = drive.guide(j * 4, elbow - shoulder, 15.6, 468.)
 				elbow = shoulder + upper
 				var lower = (hand - elbow).normalized() * length1
@@ -1760,17 +1806,6 @@ static func solve(kit, p, time):
 				var swing = Basis(Vector3.RIGHT, gain * angle)
 				hand = elbow + swing * (hand - elbow)
 				wrist = (swing * Basis.from_euler(wrist)).get_euler()
-			if s == side and p.has("tip") and p.motor.has("contact"):
-				# The aligned wrist changes the tip of an extended piston.
-				# Resolve the contact with that axis before recording the pose.
-				var tip = Basis.from_euler(wrist).z * p.tip
-				hand = p.motor.contact - tip
-				hand = shoulder + (hand - shoulder).limit_length(length1 * 1.994)
-				p.motor.pos = hand
-				if drive:
-					drive.guard[j].value = hand
-				elbow = joint(shoulder, hand, pole, length1)
-				wrist = seat_wrist(elbow, hand, wrist, flex)
 		var hip = hips * Vector3(.166 * s, 0, 0)
 		var foot = (
 			Vector3(s * [.341, .208, .444, .228, 0., .379, .286][legs], .125, -s * [.22, .398, .129, .229, 0., .246, .354][legs])

@@ -6,6 +6,9 @@ const DT = 1. / 60.
 
 
 func _init():
+	for maker in Spec.FACTORIES:
+		for side in 2:
+			check_fitted_housing(maker, side)
 	# One frame of motion crosses both a raised forearm and a head.
 	# The forearm must intercept it, regardless of iteration order.
 	assert(is_equal_approx(Rig.sweep(Vector3(2, 0, 0), Vector3(-4, 0, 0), .5), .375))
@@ -64,6 +67,31 @@ func _init():
 		check_special(index)
 	print("Swept contact, misses, planted feet, detached limbs, momentum and all 12 melee drives passed.")
 	quit()
+
+
+func check_fitted_housing(maker, side):
+	var kit = [maker, 1, 0, maker, 3, 5]
+	var sim = Bout.new([kit, Spec.standard], 37)
+	var a = sim.fighters[0]
+	var length = .499 * Spec.arm_scale[maker]
+	var k = side * 8
+	sim.attack(0, "Lance Strike")
+	a.side = side * 2 - 1
+	for extension in [0., .34, .57, .81, 1.]:
+		a.clock = a.entry + a.exit * extension
+		a.pose = sim.sample(a)
+		var p = a.pose
+		var tip = p[k + 2] + Basis.from_euler(p[k + 3]).z * (.063 + p.ram)
+		var elbow = p[k + 1]
+		# A grazing target moves inward and across the striking line.
+		var target = p[k] + (tip - p[k]).rotated(Vector3.UP, .073 * a.side) * .918
+		Rig.seat_contact(a, side, target)
+		var plate = Rig.shapes(a)[0][7 + 9 * side]
+		var world = a.pos + Basis(Vector3.UP, a.yaw) * target * a.height
+		assert(world.distance_to(plate) < .001)
+		assert(absf(p[k + 1].distance_to(p[k]) - length) < .0001)
+		assert(absf(p[k + 2].distance_to(p[k + 1]) - length) < .0001)
+		assert(p[k + 1].distance_to(elbow) < .28)
 
 
 func check_special(index):
