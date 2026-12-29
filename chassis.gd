@@ -131,7 +131,7 @@ func mount_frame(parent: Node3D, a: Dictionary, side: int) -> Transform3D:
 	if parent == hips:
 		return a.hip
 	if parent == core:
-		return a.hip * Transform3D(Basis.from_euler(Vector3(0, a.twist, a.lean)), Vector3.ZERO)
+		return a.hip * Transform3D(Rig.core_basis(a), Vector3.ZERO)
 	if parent == chest:
 		return a.hip * a.chest
 	if parent == head:
@@ -150,7 +150,7 @@ func pose(state, time):
 	hips.transform = a.hip
 	chest.transform = a.chest
 	head.transform = a.head
-	core.rotation = Vector3(0, a.twist, a.lean)
+	core.basis = Rig.core_basis(a)
 	# The helmet and cuirass are independently swappable. Extra mechanisms
 	# inherit their own armor mesh's visibility when a plate is torn off.
 	if panels.has(3):

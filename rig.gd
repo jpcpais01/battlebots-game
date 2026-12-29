@@ -13,6 +13,7 @@ const DOME := [.19, .175, .217, .18, 0., .192, .181]
 const CHEST := [.276, .24, .307, .223, 0., .286, .258]
 const STERNUM := Vector3(0., .375, .047)
 const HUB := Vector3(0., .205, .05)
+const COLUMN := .37
 const VISOR := Vector3(0., .047, .046)
 const BOXING := ["Jab", "Cross", "Hook", "Uppercut", "Overhand", "Body hook"]
 const ARM_DRIVES := BOXING + ["Piston Punch", "Lance Strike", "Arc Flash", "Pile Driver", "Elbow", "Crosscut", "Lift Hook"]
@@ -230,8 +231,11 @@ static func rebalance(a, dt: float, kicking: bool):
 	a.mass_rate = a.mass_rate.lerp(drift.limit_length(1.48), 1. - exp(-14. * dt))
 	var center = a.vol[0][2] + offset + a.vel * dt
 	var projected = center + (a.vel + a.mass_rate) * sqrt(maxf(.5, center.y) / 9.81)
-	var support = a.feet[1-free] if free >= 0 else Geometry3D.get_closest_point_to_segment(
-		projected, a.feet[0], a.feet[1]
+	# Resolve projected load against the tread, not the ankle
+	# socket. A rolling boot moves its pressure toward the toe.
+	# Compare the planned landing on the same horizontal plane.
+	var support = foot_pressure(a, 1 - free) if free >= 0 else Geometry3D.get_closest_point_to_segment(
+		projected.slide(Y), foot_pressure(a, 0).slide(Y), foot_pressure(a, 1).slide(Y)
 	)
 	if single and a.step >= 0:
 		support = a.landing
@@ -239,8 +243,9 @@ static func rebalance(a, dt: float, kicking: bool):
 	var gap = outside.length()
 	var need = outside
 	if a.step >= 0 and !single:
-		need = (projected - Geometry3D.get_closest_point_to_segment(
-			projected, support, a.landing)).slide(Y) / a.height
+		var contact = a.landing + Basis(Y, a.landing_yaw).z * .055 * a.height
+		need = (projected.slide(Y) - Geometry3D.get_closest_point_to_segment(
+			projected.slide(Y), support.slide(Y), contact.slide(Y))) / a.height
 	# A moving gait intentionally leads the supporting foot. Only the
 	# unplanned component needs a corrective reach during an approach.
 	var walking = a.state in ["Step", "Circle", "Angle", "Retreat"]
@@ -765,6 +770,14 @@ static func plant(a, dt, kicking = false, tie = null, fighters: Array = []):
 			angle = .37 * smoothstep(.235, .736, stride) * pace
 		if j == rear:
 			angle = maxf(angle, .34 * push)
+		if !kicking and !striking and !recovering and !a.held and !a.grabbed:
+			# A long trailing shin rolls up onto the ball of the foot
+			# under load, even at low speed. Let the heels settle when
+			# the fighter backs off or waits for the count.
+			var behind = Basis(Y, a.foot_yaw[j]).z.dot(center - a.feet[j]) / a.height
+			var pressure = a.stance.loaded + a.stance.duck + .57 * absf(a.slip)
+			var roll = smoothstep(.146, .519, behind) * minf(.333, .28 * pressure)
+			angle = maxf(angle, roll * (1. - a.stance.relax))
 		angle = maxf(angle, pry[j])
 		a.heel[j] = move_toward(a.heel[j], angle, (5. if kicking else 3.1) * dt)
 
@@ -1198,7 +1211,7 @@ static func powered_fist(p, shoulder: Vector3, ready: Vector3, length: float) ->
 			# sweep touches the far side of the guard on the way in.
 			var load := shoulder + Vector3(.442 * s, -.486, .286) * length
 			var start := ready.lerp(load, p.charge)
-			var ray := axis.rotated(Y, s * (1.361 - 1.761 * u) * p.arc / .554 + p.cast)
+			var ray := axis.rotated(Y, s * (1.473 - 1.873 * u) * p.arc / .554 + p.cast)
 			ray.y += -.363 * sin(PI * u) + .244 * u
 			var sweep := shoulder + ray.normalized() * reach
 			shot = start.lerp(sweep, smoothstep(.014, .577, u))
@@ -1277,7 +1290,7 @@ static func roundhouse(p, hip: Vector3, plant: Vector3, length: float) -> Vector
 		var lane := clampf(p.arc / (.51 + high * .238), .79, 1.19)
 		var arc := 1.712 + (lane - 1.) * 1.21 - high * .16
 		yaw = azimuth * open + s * (arc - (arc + .49) * u + (.118 + .276 * high) * arc_phase)
-		pitch = lerpf(-.829 + .319 * high, elevation, rise) + .046 * sin(PI * rise) + .063 * high * rise
+		pitch = lerpf(-.786 + .276 * high, elevation, rise) + .046 * sin(PI * rise) + .063 * high * rise
 		radius = lerpf(length * .637, minf(length, offset.length() + .17), smoothstep(.013, .582 - .179 * high, u))
 	yaw += p.cast * arc_phase
 	var ray := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
@@ -1425,6 +1438,15 @@ static func posted_hand(p, kit, j, shoulder, goal, pole, length, wrist, elbow):
 		elbow = joint(shoulder, hand, pole, length)
 		bearing = seat_wrist(elbow, hand, wrist, .34)
 	return [elbow, hand, bearing]
+
+
+# The physical motor, armor, hanging leads and contact volumes all
+# use the same bearing between the belt and chest, even in replay.
+static func core_basis(p: Dictionary) -> Basis:
+	var axis: Vector3 = p.chest.origin
+	if absf(axis.x) + absf(axis.z) < .000001:
+		return Basis.from_euler(Vector3(0., p.twist, p.lean))
+	return Basis(Quaternion(Y, axis.normalized())) * Basis(Y, p.twist)
 
 
 static func solve(kit, p, time):
@@ -1695,6 +1717,7 @@ static func solve(kit, p, time):
 		bank += p.wrestle.z
 	if posture:
 		pelvis += posture.weight
+		pelvis.y += .056 * leg_len * (1. - down) * (1. - .67 * limp)
 		pelvis.y -= posture.compression
 	if down > 0.:
 		# Sit on the hip fairings, leaving room for the widest core.
@@ -1737,7 +1760,12 @@ static func solve(kit, p, time):
 			hip_angles.z -= (2 * j - 1) * 1.43 * compression * load_ratio
 			stroke_pitch -= stress.z * 1.07 * load_ratio
 			bank += stress.x * .973 * load_ratio
-	if drive and down == 0. and p.has("transfer") and pelvis.y < 1.15 * leg_len:
+	# In a deep coil the knees track out around the waist instead
+	# of trying to fold farther over the toes. Account for that width
+	# when solving the height available to the two links.
+	var crouch = low + (.243 * posture.duck if posture else 0.)
+	var open_knee = smoothstep(.031, .22, crouch) if down == 0. and posture else 0.
+	if (drive or posture) and down == 0. and p.has("transfer"):
 		# The ankle stop limits how far a loaded knee can fold
 		# over the toes. Project the requested hip onto the arc
 		# swept by the thigh about that knee. Let the suspension
@@ -1752,11 +1780,17 @@ static func solve(kit, p, time):
 				continue
 			var heading = Basis(Y, p[2+j].y)
 			var seat = pelvis + across * (2 * j - 1)
-			var angle = .417 - .84 * clampf(p[2+j].x, 0., .34)
+			# Measured up from the deck. A flat heel leaves the
+			# shin roughly forty degrees of travel from vertical.
+			var angle = .863 - .94 * clampf(p[2+j].x, 0., .38)
 			var over = (seat - boot).dot(heading.z)
+			var width = span * .373 * open_knee * (2 * j - 1)
+			var outside = (seat - boot).dot(heading.x) * open_knee - width
 			# Inside the heel the joint still has its full travel.
 			var retreat = clampf(span * cos(angle) - over, 0., span)
-			var clearance = span * sin(angle) + sqrt(maxf(0., span * span - retreat * retreat))
+			var shin_y = span * sin(angle)
+			var clearance = sqrt(maxf(0., shin_y * shin_y - width * width))
+			clearance += sqrt(maxf(0., span * span - retreat * retreat - outside * outside))
 			var gap = boot.y + clearance - seat.y
 			if gap > 0.:
 				var limit_load = minf(.205, gap) * (1. - smoothstep(.13, .237, boot.y))
@@ -1835,8 +1869,24 @@ static func solve(kit, p, time):
 				- post_side * .256 * weight + bank
 			)
 		),
-		Vector3(0, .37, 0)
+		Y * COLUMN
 	)
+	if (posture or drive) and down <= 0.:
+		# Let the rib cage travel on an arc about the waist. The
+		# shoulders rotate faster than the massive lower assembly.
+		# Drive the latter with the planned bend, load on the lead
+		# tread and acceleration, leaving its own momentum intact.
+		var bend: Vector3 = chest.basis.y.slide(Y) * .51
+		var push_off: Vector3 = transfer.slide(Y) * .42 + tilt * .21 - counter * .24
+		bend += (hip_basis.transposed() * push_off).slide(Y)
+		bend = bend.limit_length(.316)
+		if drive:
+			bend = drive.lumbar.advance(bend, drive.dt, 16.4 * drive.response, 4.26, 73. * drive.response)
+			if bend.length_squared() > .133225:
+				bend = bend.limit_length(.365)
+				drive.lumbar.constrain(bend)
+		bend.y = sqrt(1. - bend.length_squared())
+		chest.origin = bend * COLUMN
 	if drive:
 		var rotation = drive.spine.advance(chest.basis.get_euler(), drive.dt, 24. * drive.response, 11., 160. * drive.response)
 		chest.basis = Basis.from_euler(rotation)
@@ -1882,11 +1932,11 @@ static func solve(kit, p, time):
 		# roll. A twisting strike can outrun the bearing's travel.
 		var crest = torso.basis * head.basis
 		var gaze = Basis.from_euler(Vector3(
-			.043 + .063 * block + .49 * posture.chin + .51 * recoil.z,
+			.024 + .031 * block + .35 * posture.chin + .51 * recoil.z,
 			turn * .051, -.091 * slip - .42 * recoil.x
 		))
 		var turn_limit = .57 / maxf(.01, crest.z.angle_to(gaze.z))
-		head.basis = torso.basis.inverse() * crest.slerp(gaze, minf(.81, turn_limit))
+		head.basis = torso.basis.inverse() * crest.slerp(gaze, minf(.87, turn_limit))
 	if p.has("ground_chest") and progress < .24:
 		head = p.rest_pose.head.interpolate_with(head, smoothstep(0., .24, progress))
 	if drive:
@@ -1907,7 +1957,7 @@ static func solve(kit, p, time):
 		"head": head,
 		"toe": TOE[legs],
 		"twist": turn * .18,
-		"lean": -slip * .18,
+		"lean": 0. if posture else -slip * .18,
 		"ram": ram,
 		"spin": spin,
 		"side": side,
@@ -2373,7 +2423,7 @@ static func solve(kit, p, time):
 				-s * .67 * high * kick,
 				side * high * .97 * kick
 			)
-		var bend = Vector3(.273 * s, 0, 1)
+		var bend = Vector3((.273 + .65 * open_knee) * s, 0, 1)
 		if p.has("wrestle"):
 			bend.x += s * p.wrestle.y
 		if down > 0.:
@@ -2440,7 +2490,9 @@ static func solve(kit, p, time):
 				# A planted foot keeps its mark while the knee buckles.
 				# An unloaded shin can also recoil away from impact.
 				var deflect = drive.flex[j + 2]
-				bend += deflect * 4.64
+				# With the leg straighter there is less hinge travel
+				# for a given tilt. Let the knee yield under the blow.
+				bend += deflect * 6.
 				if s == side and p.has("shield"):
 					foot += deflect * (1.23 * p.shield)
 					foot.y = maxf(.125, foot.y)
@@ -2607,7 +2659,7 @@ static func seat_guard(a, p: Dictionary, j: int, dome: Vector3, chest: Vector3, 
 
 static func brace_arm(a, p: Dictionary, j: int):
 	var torso: Transform3D = p.hip * p.chest
-	seat_guard(a, p, j, torso * p.head * VISOR, torso * STERNUM, p.hip * HUB)
+	seat_guard(a, p, j, torso * p.head * VISOR, torso * STERNUM, p.hip * (core_basis(p) * HUB))
 
 
 static func turn_cuff(a, p: Dictionary, j: int, pressure: Vector3):
@@ -2642,7 +2694,7 @@ static func guard_clearance(a, p: Dictionary, driving: bool):
 	var torso: Transform3D = p.hip * p.chest
 	var dome: Vector3 = torso * p.head * VISOR
 	var chest := torso * STERNUM
-	var hub: Vector3 = p.hip * HUB
+	var hub: Vector3 = p.hip * (core_basis(p) * HUB)
 	for j in 2:
 		if a.broken[3] == j:
 			continue
@@ -2885,10 +2937,9 @@ static func bind_arms(a, b, weight, pulling):
 		a.pose[k + 1] = elbow
 		a.pose[k + 2] = hand
 		a.pose[k + 3] = wrist
-		if !pulling:
-			# The torso can arrive before the posting arm finishes
-			# turning. Let the loose glove slide over the armor.
-			brace_arm(a, a.pose, j)
+		# The torso can arrive before a posting arm or a wrapping
+		# hand finishes turning. Slide it over the moving armor.
+		brace_arm(a, a.pose, j)
 		accept_bend(a, a.pose, k, j, false)
 		a.body.guard[j].constrain(a.pose[k + 2])
 
@@ -2991,7 +3042,7 @@ static func shapes(a):
 	points.resize(21)
 	points[0] = skull * VISOR
 	points[1] = chest * STERNUM
-	points[2] = hips * HUB
+	points[2] = hips * (core_basis(pose) * HUB)
 	for j in 2:
 		var k = j * 8
 		var idx = 3 + j * 9

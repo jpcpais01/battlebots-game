@@ -88,6 +88,11 @@ static func reserve(a, fighters: Array, goal: Vector3, j: int, yaw: float,
 			# Two feet in flight bow out beyond the direct line between
 			# anchors. Leave space for that arc before the final plant.
 			var room: Vector3 = tread + Vector3(.043, 0., .028) * b.height if moving else tread
+			# A boot rolling off its toe during a collar turn can
+			# sweep outside its final rectangle while the other
+			# fighter plants. Allow for the arc of both toe caps.
+			if a.grabbed or a.held or b.grabbed or b.held or a.state in ["Clinch", "Throw"] or b.state in ["Clinch", "Throw"]:
+				room += Vector3(.032, 0., .054) * b.height
 			var spare := (goal - base).dot(out) - minimum if a.broken[5] < 0 else INF
 			goal = separate(goal, start, boot, size, out, spare, other, heading, room, occupied)
 	return goal

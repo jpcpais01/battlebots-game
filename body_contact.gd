@@ -7,6 +7,19 @@ const Spec = preload("res://spec.gd")
 const Y = Vector3.UP
 const PLATES = [0, 1, 2, 3, 4, 12, 13]
 const WITH_THIGHS = [0, 1, 2, 3, 4, 12, 13, 8, 17]
+const WITH_LEFT_KNEE = [0, 1, 2, 3, 4, 12, 13, 8, 17, 9]
+const WITH_RIGHT_KNEE = [0, 1, 2, 3, 4, 12, 13, 8, 17, 18]
+
+
+static func loaded_plates(sim, a) -> Array:
+	if a.state not in sim.KICKS and a.state != "Check" and !a.blend_kick:
+		return PLATES
+	# A knee driven up the middle is itself the scoring surface.
+	# The shin carries a round kick. Its knee can bear weight if an
+	# advancing opponent crowds the arc or traps it on the return.
+	if a.state == "Rocket Knee" or a.state == "Check":
+		return WITH_THIGHS
+	return WITH_RIGHT_KNEE if a.side > 0 else WITH_LEFT_KNEE
 
 
 # Occupied depth of the stance along the current line of entry. A turn
@@ -48,15 +61,15 @@ static func press(sim, a, b):
 	# A chambered thigh can be trapped between the shoulder and
 	# the lower body on a deep entry. Include the hip-to-knee link
 	# in the load, even if the shin and foot missed overhead.
-	var left := WITH_THIGHS if a.state in sim.KICKS or a.state == "Check" or a.blend_kick else PLATES
-	var right := WITH_THIGHS if b.state in sim.KICKS or b.state == "Check" or b.blend_kick else PLATES
+	var left := loaded_plates(sim, a)
+	var right := loaded_plates(sim, b)
 	for i in left:
 		var radius: float = a.vol[1][i]
 		if radius <= 0.:
 			continue
 		var center: Vector3 = a.vol[0][i]
 		for j in right:
-			if i in [8, 17] and j in [8, 17]:
+			if i in [8, 9, 17, 18] and j in [8, 9, 17, 18]:
 				continue
 			var other: float = b.vol[1][j]
 			var span := other + radius - .012
@@ -203,6 +216,51 @@ static func deepest(points: PackedVector3Array, radii: PackedFloat32Array,
 	return winner
 
 
+# A high swing can clear a ducking helmet with the entire forearm,
+# then trap the helmet between the elbow and shoulder. The upper arm
+# is a solid link too. Move the elbow onto the tangent cone from its
+# socket, carrying the forearm with it instead of bending the link.
+static func upper(a, b, side: int, tip: int) -> bool:
+	var socket: Vector3 = a.vol[0][tip - 3]
+	if socket.distance_squared_to(b.vol[0][1]) > 1.98:
+		return false
+	var origin: Vector3 = a.vol[0][tip - 2] - socket
+	var reach := origin.length()
+	if reach < .001:
+		return false
+	var link := origin / reach
+	var moved := false
+	for slot in PLATES:
+		var ray: Vector3 = b.vol[0][slot] - socket
+		var along := link.dot(ray)
+		if along <= 0. or along >= reach or b.vol[1][slot] <= 0.:
+			continue
+		var radius: float = b.vol[1][slot] + .091 * a.height
+		var span := ray.length_squared()
+		if span - along * along >= radius * radius:
+			continue
+		var axis := ray.normalized()
+		var tangent := link.slide(axis)
+		if tangent.length_squared() < .00001:
+			tangent = (a.prev[0][tip - 2] - a.prev[0][tip - 3]).slide(axis)
+			if tangent.length_squared() < .00001:
+				tangent = axis.cross(Y if absf(axis.y) < .9 else Vector3.RIGHT)
+		var sine := minf(1., radius / sqrt(span))
+		link = axis * sqrt(1. - sine * sine) + tangent.normalized() * sine
+		moved = true
+	if !moved:
+		return false
+	var change := (link * reach - origin).limit_length(.143 * a.height)
+	change = (origin + change).normalized() * reach - origin
+	change = Basis(Y, -a.yaw) * change / a.height
+	var k := 8 * side
+	a.pose[k + 1] += change
+	a.pose[k + 2] += change
+	Rig.brace_arm(a, a.pose, side)
+	a.vol = Rig.shapes(a)
+	return true
+
+
 static func arm(sim, a, b, side: int):
 	# Both hands are still bearing the load on the release tick. This
 	# exact grip also seeds the first unweighted frame of follow-through.
@@ -214,8 +272,13 @@ static func arm(sim, a, b, side: int):
 	if own and a.state not in sim.INSIDE and Rig.loaded_glove(a):
 		return
 	var tip := 7 + 9 * side
+	var shifted := false
+	# Don't lever a scoring elbow or shoulder away from a charge.
+	# Only the cuff is free to move on those entries.
+	if !a.grabbed and !a.held and !(own and a.state in ["Elbow", "Shoulder drive"]):
+		shifted = upper(a, b, side, tip)
 	var slot := deepest(a.vol[0], a.vol[1], b.vol[0], b.vol[1], tip - 2, false, a.grabbed)
-	if slot < 0:
+	if slot < 0 and !shifted:
 		return
 	var k := 8 * side
 	var inv := Basis(Y, -a.yaw)
@@ -235,6 +298,8 @@ static func arm(sim, a, b, side: int):
 		passes = 8
 	var trapped := false
 	for attempt in passes:
+		if slot < 0:
+			break
 		var index := slot >> 5
 		var plate := slot & 31
 		var span: float = a.vol[1][index] + b.vol[1][plate]
@@ -250,6 +315,7 @@ static func arm(sim, a, b, side: int):
 		if a.grabbed and (plate >= 5 and plate < 8 or plate >= 14 and plate < 17):
 			depth *= .4
 		var normal := inv * axis
+		var before: Vector3 = a.vol[0][index]
 		# A landing elbow is the striking plate. Rotate the trailing
 		# forearm clear without taking that elbow off its target.
 		if own and a.state == "Elbow" and a.connected and a.clock == a.stop_time:
@@ -258,18 +324,21 @@ static func arm(sim, a, b, side: int):
 			Rig.turn_cuff(a, p, side, normal * depth * (1. if index == tip else 1.86))
 		else:
 			Rig.project_chain(p, k, false, length, tip - index, normal, depth)
-			if !a.grabbed:
-				Rig.brace_arm(a, p, side)
+			Rig.brace_arm(a, p, side)
 		if powered:
 			a.motor.velocity -= normal * maxf(0., a.motor.velocity.dot(normal))
 		a.vol = Rig.shapes(a)
+		# A glove carried around a helmet by the upper arm can
+		# still be resting on the breastplate. Discount the travel
+		# the two constraints have already cancelled.
+		if shifted:
+			var moved := before.distance_to(a.vol[0][index]) / float(a.height)
+			depth = clampf(moved, depth * .23, depth)
 		budget -= depth
 		if budget < .004 or attempt == passes - 1:
 			trapped = true
 			break
 		slot = deepest(a.vol[0], a.vol[1], b.vol[0], b.vol[1], tip - 2, false, a.grabbed)
-		if slot < 0:
-			break
 	Rig.accept_bend(a, p, k, side, false)
 	a.body.guard[side].constrain(p[k + 2])
 	if powered:

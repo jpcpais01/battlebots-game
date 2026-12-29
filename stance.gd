@@ -228,14 +228,16 @@ func glove(kit, face: Vector3, socket: Vector3, side: int, guard: float) -> Vect
 	var arm: float = Spec.arm_scale[kit[3]]
 	var pad: float = Spec.glove_size[kit[4]]
 	var width := .141 + pad + lerpf(.024, .04, lead)
-	var height := lerpf(-.163, -.299, lead)
+	# Rest the rear glove by the chin. The lead can hover lower
+	# to probe the body line, then both rise when a threat arrives.
+	var height := lerpf(-.264, -.386, lead)
 	var depth := lerpf(.204, .405 + reach + .63 * (arm - 1.), lead)
 	var goal := face + Vector3(side * width, height + lift * lerpf(.57, 1., lead), depth)
 	# When the torso turns, let the upper arm follow the plate. A
 	# jammed hand must stay in front of its own advancing shoulder.
 	var elbow_room := socket + Vector3(-side * .128, lerpf(.138, .039, lead), arm * lerpf(.415, .56, lead))
 	goal = goal.lerp(elbow_room, .27)
-	var shell := face + Vector3(side * (.046 + .77 * pad), lerpf(-.041, -.003, lead), .341 + .027 * lead)
+	var shell := face + Vector3(side * (.065 + .82 * pad), lerpf(-.093, -.061, lead), .319 + .031 * lead)
 	if rib_cover > .001:
 		shell += Vector3(.126 * side, -.495, -.083) * rib_cover
 	if parry * side > 0.:

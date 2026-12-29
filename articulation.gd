@@ -48,6 +48,9 @@ var shock := Vector3.ZERO
 var angular := Vector3.ZERO
 var center := Drive.new()
 var belt := Drive.new()
+# Horizontal direction cosines of the waist column in the belt frame.
+# This lower bearing carries the weight of the entire shoulder assembly.
+var lumbar := Drive.new()
 var spine := Drive.new()
 # The shoulder yoke can twist against the commanded turn. The controller
 # still has its own velocity when this compliance winds back out.
@@ -86,6 +89,14 @@ func absorb(a, slot: int, point: Vector3, impulse: Vector3, support: float, guar
 	var shock: Vector3 = lever * TORSION[zone] * yield_ratio
 	shock.y *= .51
 	var arm := zone == 3 or zone == 4
+	# Resolve the same impulse about the heel of the waist column.
+	# A leg strike principally removes support, while a shoulder hit
+	# sends the loaded end of the column away before it winds back up.
+	if zone != 5:
+		var moment: Vector3 = (hit - a.pose.hip.origin).cross(dv)
+		var local: Vector3 = a.pose.hip.basis.transposed() * moment
+		var bend := local.cross(Vector3.UP) * yield_ratio
+		lumbar.velocity += (bend * (1.07 if arm else 1.89)).limit_length(2.94)
 	spine.velocity += shock.limit_length(5.2) * (.44 if arm else 1.)
 	if zone != 5:
 		var moment := lever
@@ -196,12 +207,14 @@ func reset():
 	torsion = Vector3.ZERO
 	center.primed = false
 	belt.primed = false
+	lumbar.primed = false
 	spine.primed = false
 	for arm in guard:
 		arm.primed = false
 		arm.velocity = Vector3.ZERO
 	center.velocity = Vector3.ZERO
 	belt.velocity = Vector3.ZERO
+	lumbar.velocity = Vector3.ZERO
 	spine.velocity = Vector3.ZERO
 	axes.fill(Vector3.ZERO)
 	loaded = 0
