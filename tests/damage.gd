@@ -13,7 +13,7 @@ func _initialize():
 	run.call_deferred()
 
 
-func hit(volume, hp, t, velocity = Vector3(-6, 0, 0), power = 19.):
+func hit(volume, hp, t, velocity = Vector3(-6, 0, 0), power = 19., fx = -1):
 	b.sim.clock = t
 	var zone = fighter.vol[2][volume]
 	var side = fighter.vol[3][volume]
@@ -24,7 +24,7 @@ func hit(volume, hp, t, velocity = Vector3(-6, 0, 0), power = 19.):
 		fighter.broken[zone] = maxi(side, 0)
 	var normal = Vector3.RIGHT
 	var p = fighter.vol[0][volume] + normal * fighter.vol[1][volume]
-	b.react(["hit", 1, "CROSS", zone, power, false, p, -1, 125., "Cross", volume, normal, velocity, Vector3.ZERO])
+	b.react(["hit", 1, "CROSS", zone, power, false, p, fx, 125., "Cross", volume, normal, velocity, Vector3.ZERO])
 	b.apply(b.sim.frame(), t)
 	b.impacts.render(b.wear, t, game.cam, game.audio)
 	return b.wear.events.back()
@@ -95,6 +95,13 @@ func check_impacts(e):
 	assert(e.material.get_shader_parameter("axis_grade").w > .93)
 	assert(e.tear.mesh.get_surface_count() == 1)
 	assert(e.tear.get_aabb().size.z > 1.)
+	assert(e.material.shader == preload("res://fracture.gd").PUNCTURED)
+	var opening = Transform3D(e.material.get_shader_parameter("cut_frame_a"))
+	assert((opening * e.tear.position).length() < .00001)
+	assert(e.material.get_shader_parameter("cut_a") == e.tear.get_meta("cut"))
+	assert(e.material.get_shader_parameter("wear_map") == bot.finish_material.get_shader_parameter("wear_map"))
+	if bot.skin_id:
+		assert(e.material.get_shader_parameter("wrap_tile") == game.skins.coating(bot.skin_id))
 	var delay = 0.
 	var kinds = {}
 	for particle in e.spray:
@@ -136,6 +143,36 @@ func check_impacts(e):
 	fx.render(b.wear, 2.2, game.cam, game.audio)
 	assert(fx.mist_count == 0 and fx.hot == 0 and fx.cool == e.oil.size())
 	fx.eco = economy
+
+
+func check_scars():
+	var wear = b.wear
+	var press = hit(6, 30., .2, Vector3(-6, 0, 0), 2.)
+	var fire = hit(6, 14., .3, Vector3(-7, 0, 0), 9., 8)
+	assert(fire.node == press.node and fire.process == wear.BURN and !fire.tear)
+	var model = preload("res://fracture.gd").new()
+	model.remember(fire.material, "")
+	assert(model.crushed(fire.point) == fire.point)
+	model = preload("res://fracture.gd").new()
+	model.remember(fire.material, "prior_")
+	assert(model.crushed(press.point).distance_to(press.point) > .005)
+	var cut = hit(6, 9., .45, Vector3(-4, 1, 4), 12., 9)
+	assert(cut.tear.visible and cut.deepest == press)
+	assert(cut.material.get_shader_parameter("scar_modes") == Vector3(wear.CUT, wear.BURN, wear.PRESS))
+	var arc = hit(6, 8., .5, Vector3(-8, 2, 1), 11., 1)
+	assert(arc.material.get_shader_parameter("scar_modes") == Vector3(wear.ARC, wear.CUT, wear.BURN))
+	assert(!cut.tear.visible and arc.tear.visible)
+	wear.seek(2.)
+	assert(arc.heat == 0. and arc.older.x == 0. and arc.older.y > .38)
+	var heat = arc.older
+	wear.seek(6.)
+	assert(arc.older == Vector2.ZERO)
+	wear.seek(.46)
+	assert(cut.tear.visible and !arc.tear.visible)
+	wear.seek(.31)
+	assert(!cut.tear.visible and fire.node.material_override == fire.material)
+	wear.seek(2.)
+	assert(arc.older == heat and arc.tear.visible)
 
 
 func check_panels():
@@ -279,5 +316,12 @@ func run():
 		assert(b.impacts.hot == 0 and b.impacts.cool == 0)
 		assert(b.wear.cursor == 9)
 		await process_frame
+	game.start("quick")
+	game.action("skip")
+	b = game.bout
+	fighter = b.sim.fighters[0]
+	bot = b.bots[0]
+	check_scars()
+	print("PASS fitted fracture openings, independent burning, scored and arced panels, retained skins and replay")
 	print("PASS grounded arm contacts, damage tracking, all six slots on six kits, replay rewind, bounded sparks, moving jets, Eco, oil and debris")
 	quit()

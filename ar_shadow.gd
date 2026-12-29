@@ -4,7 +4,7 @@ extends MeshInstance3D
 # Only transforms and changed dent materials cross into the light's world.
 const SIDE = 384
 const DENTS = [&"dent", &"axis_grade", &"shear", &"prior_dent", &"prior_axis",
-	&"prior_shear", &"deep_dent", &"deep_axis", &"deep_shear"]
+	&"prior_shear", &"deep_dent", &"deep_axis", &"deep_shear", &"scar_modes"]
 var mask = SubViewport.new()
 var stage = Node3D.new()
 var plain = ShaderMaterial.new()
