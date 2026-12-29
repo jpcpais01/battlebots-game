@@ -13,7 +13,11 @@ const MOVES = {
 	"Cross": [.223, .159, .323, 11, 1.83, .116, .08, .04],
 	"Hook": [.247, .201, .328, 13, 1.61, .14, .67, .042],
 	"Uppercut": [.276, .19, .39, 15, 1.58, .15, .197, .61],
+	"Body hook": [.211, .193, .314, 11, 1.485, .124, .547, .29],
+	"Overhand": [.315, .212, .399, 16, 1.76, .157, .414, -.36],
 	"Low kick": [.246, .212, .348, 13, 1.77, .16, .51, 0.],
+	"Body kick": [.29, .226, .406, 16, 1.779, .177, .673, 0.],
+	"Push kick": [.249, .198, .376, 12, 1.839, .188, .083, 0.],
 	"High kick": [.354, .238, .468, 19, 1.69, .2, .748, 0.],
 	"Shoulder drive": [.257, .254, .423, 16, 1.13, .372, 0., 0.],
 	"Head ram": [.213, .194, .362, 12, 1.08, .208, 0., 0.],
@@ -34,8 +38,8 @@ const MOVES = {
 	"Axe Heel": [.36, .299, .49, 24, 1.51, .197, .22, 0.],
 	"Comet Heel": [.345, .217, .471, 19, 1.94, .163, .032, 0.]
 }
-const KICKS = ["Low kick", "High kick", "Rocket Knee", "Cyclone Kick", "Quake Stomp", "Comet Heel", "Reap Kick", "Axe Heel"]
-const PUNCHES = ["Jab", "Cross", "Hook", "Uppercut"]
+const KICKS = ["Low kick", "Body kick", "High kick", "Push kick", "Rocket Knee", "Cyclone Kick", "Quake Stomp", "Comet Heel", "Reap Kick", "Axe Heel"]
+const PUNCHES = Rig.BOXING
 # Existing rig shape indices on the left side. Right-side links are nine
 # places later. The single helmet belongs to neither arm.
 const INSIDE = {"Shoulder drive": 4, "Head ram": 0, "Elbow": 5}
@@ -487,6 +491,12 @@ func choose(i, d):
 			"Clinch": 10 if close else 0,
 			"Throw": 10 * a.mass / 130. if close else 0
 		}
+		var charging = smoothstep(.44, 1.94, b.vel.dot((a.pos - b.pos).normalized()))
+		var extended = smoothstep(1.43, 2.03, gap)
+		pool["Push kick"] = (3. + 24. * charging + 7. * (1. - b.balance)) * extended * mobility
+		pool["Body kick"] = (5. + 12. * coverage) * (.49 + .65 * extended) * mobility
+		pool["Body hook"] = (9. + 17. * coverage) * (1. - extended) * strength
+		pool["Overhand"] = 6. * strength * (1. + coverage + charging) if gap > 1.43 and gap < 2.09 else 0.
 		# Use straight shots to exploit an open lane at the edge of reach.
 		if d > 1.90 and advantage > .17:
 			pool["Jab"] *= 1.72
@@ -508,6 +518,8 @@ func choose(i, d):
 		# free boot back under the torso. A probe is easier on a bad base.
 		var footing = 1. - .76 * a.load_error
 		pool["High kick"] *= footing
+		pool["Body kick"] *= footing
+		pool["Push kick"] *= footing
 		pool["Low kick"] *= sqrt(footing)
 		pool["Jab"] *= 1. + .43 * a.load_error
 		if b.balance < .5:
@@ -635,6 +647,8 @@ func attack(i, option, head_call = false):
 	a.exit = sweep
 	a.recover = recover
 	a.side = -a.side if option != "Jab" else -1
+	if option == "Push kick" and a.step != 1:
+		a.side = -1
 	for slot in [5] if is_kick else [3, 4]:
 		if a.broken[slot] >= 0:
 			a.side = 1 - a.broken[slot] * 2
@@ -660,9 +674,9 @@ func attack(i, option, head_call = false):
 	a.zone = pick(weights)
 	if option in ["Low kick", "Quake Stomp", "Reap Kick"]:
 		a.zone = 5
-	if option in ["High kick", "Uppercut", "Cyclone Kick", "Pile Driver", "Hook", "Crosscut"]:
+	if option in ["High kick", "Uppercut", "Cyclone Kick", "Pile Driver", "Hook", "Overhand", "Crosscut"]:
 		a.zone = 0
-	if option in ["Rocket Knee", "Lift Hook"]:
+	if option in ["Body kick", "Push kick", "Body hook", "Rocket Knee", "Lift Hook"]:
 		a.zone = 2
 	if option in ["Comet Heel", "Axe Heel"] or option in GRABS:
 		a.zone = 1
@@ -805,7 +819,7 @@ func sample(a, dt = 0.):
 			# One continuous arc from the loaded shoulder or hip, with
 			# transverse momentum past the intended point of contact.
 			p.cast = a.cast
-			if a.state not in PUNCHES and a.state not in ["High kick", "Low kick"]:
+			if a.state not in PUNCHES and a.state not in Rig.ROUND_KICKS and a.state != "Push kick":
 				# Powered guides constrain lateral play, especially on the
 				# initial bypass around the guard.
 				p.cast *= .14
@@ -1093,6 +1107,9 @@ func motion(i, dt):
 				circle = a.orbit * (1.14 if a.connected else .38)
 			elif a.connected and a.state == "Rocket Knee":
 				walk = -1.52
+			elif a.connected and a.state == "Push kick":
+				walk = -.69
+				circle = a.orbit * .47
 			elif (
 				a.connected
 				and a.state in ["Jab", "Cross", "Lance Strike"]
@@ -1896,6 +1913,12 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 			recoil *= 1.94
 		b.balance = maxf(0., b.balance - .19 * minf(1., recoil))
 		damage *= .74
+	elif move == "Push kick" and !clash:
+		# A broad sole distributes the same impulse across more surface.
+		# The primary benefit is recovering space, not breaking a plate.
+		damage *= .63
+		if block:
+			recoil *= 1.45
 	elif move == "Head ram":
 		a.transmitted -= n * minf(3.6, impulse / a.mass * 2.1)
 		a.balance = maxf(0., a.balance - .12 * recoil)

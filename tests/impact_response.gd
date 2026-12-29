@@ -8,10 +8,9 @@ const DT = 1. / 60.
 
 func trial(move, n):
 	var kit = KITS[n % 6].duplicate()
-	match move:
-		"Rocket Knee": kit[5] = 0
-		"Comet Heel": kit[5] = 3
-		"Piston Punch": kit[4] = 0
+	for slot in [4, 5]:
+		if move in Bout.Spec.models[slot]:
+			kit[slot] = Bout.Spec.models[slot].find(move)
 	@warning_ignore("integer_division")
 	var sim = Bout.new([kit, KITS[(n * 5 + 2 + n / 6) % 6]], 342 + n)
 	var a = sim.fighters[0]
@@ -56,16 +55,19 @@ func trial(move, n):
 func _init():
 	var hits = 0
 	var deep = 0
-	for move in ["Jab", "Cross", "Hook", "Uppercut", "Low kick", "High kick",
-			"Rocket Knee", "Piston Punch", "Comet Heel"]:
+	for move in Bout.MOVES:
+		if move in Bout.GRABS or move in Bout.INSIDE or move == "Solar Flare":
+			continue
+		var before = hits
 		var worst = 0.
 		for n in 24:
 			var depth = trial(move, n)
 			hits += int(depth >= 0.)
 			deep += int(depth > .05)
 			worst = maxf(worst, depth)
-		print(move, " peak overlap ", worst)
+		print(move, " hits ", hits - before, " peak overlap ", worst)
+		assert(hits - before >= 19, move)
 		assert(worst < (.075 if move == "Rocket Knee" else .05))
-	assert(hits >= 210 and deep <= 2)
+	assert(hits >= 510 and deep <= 2)
 	print("PASS ", hits, " contacts, ", deep, " over 5 cm")
 	quit()
