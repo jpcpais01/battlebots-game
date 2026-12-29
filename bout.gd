@@ -1383,6 +1383,9 @@ func constrain_pair(a, b, dt, tied):
 	var dir = delta.normalized() if d > .0001 else Vector3.RIGHT
 	var grapple = a.state in GRABS or b.state in GRABS
 	var min_gap = 1.207 if grapple else 1.598
+	var mobile = !tied and !grapple and a.broken[5] < 0 and b.broken[5] < 0 and !sky
+	if mobile and d < 1.98:
+		min_gap = minf(min_gap, BodyContact.stance(a, dir) + BodyContact.stance(b, -dir))
 	for actor in [a, b]:
 		if actor.state in INSIDE:
 			# Relax the engagement buffer, never pull either fighter into range.
@@ -1418,6 +1421,15 @@ func constrain_pair(a, b, dt, tied):
 	if finishing:
 		min_gap = minf(min_gap, .81 if finishing.index in [Finisher.FREIGHT_TRAIN, Finisher.BLACKOUT] else 1.13)
 	var inv_mass = 1. / a.mass + 1. / b.mass
+	if mobile and !finishing and d < min_gap + .194 and d > min_gap:
+		# Brake progressively as supporting shins converge. No impulse
+		# across the lane, and no discontinuity when the stance narrows.
+		var closing = (a.vel - b.vel).dot(dir)
+		var space = d - min_gap
+		var brake = minf(13.4 * dt, maxf(0., closing - space * 8.3))
+		brake *= 1. - smoothstep(.09, .194, space)
+		a.vel -= dir * (brake / (a.mass * inv_mass))
+		b.vel += dir * (brake / (b.mass * inv_mass))
 	# After a tie-up or a body check the stance widens only as quickly
 	# as the roots actually move apart. Let each chassis accelerate
 	# out of the pocket according to its mass.

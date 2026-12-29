@@ -205,9 +205,34 @@ func check_release():
 	return true
 
 
+func check_lane():
+	var sim = Bout.new([KITS[1], KITS[0]], 11)
+	var a = sim.fighters[0]
+	var b = sim.fighters[1]
+	var front = Vector3.RIGHT
+	var toe = Bout.BodyContact.stance(a, front)
+	var outside = Bout.BodyContact.stance(a, front.rotated(Vector3.UP, .62))
+	assert(absf(toe - outside) > .023)
+	var gap = minf(1.598, toe + Bout.BodyContact.stance(b, -front)) + .07
+	for i in 2:
+		var actor = sim.fighters[i]
+		var shift = front * (gap * (i - .5) - actor.pos.x)
+		actor.pos += shift
+		for j in actor.vol[0].size():
+			actor.vol[0][j] += shift
+		actor.vel = Vector3(1.24 * (1 - 2 * i), 0., i - .5)
+	var total = a.mass * a.vel + b.mass * b.vel
+	sim.constrain(DT)
+	assert(is_equal_approx(gap, a.pos.distance_to(b.pos)))
+	assert(a.vel.x > 0. and a.vel.x < 1.24 and b.vel.x > -1.24 and b.vel.x < 0.)
+	assert(a.vel.z == -.5 and b.vel.z == .5)
+	assert((total - a.mass * a.vel - b.mass * b.vel).length() < .0001)
+	return true
+
+
 func _initialize():
 	if !(check_support() and check_commit() and check_openings() and check_suspension()
-		and check_timing() and check_leverage() and check_bracing() and check_release()):
+		and check_timing() and check_leverage() and check_bracing() and check_release() and check_lane()):
 		quit(1)
 		return
 	print("PASS support, inertia, catch steps, suspension, committed strike line and independent approaches")

@@ -8,6 +8,29 @@ const Y = Vector3.UP
 const PLATES = [0, 1, 2, 3, 4, 12, 13]
 
 
+# Occupied depth of the stance along the current line of entry. A turn
+# outside a planted lead lets the hips come closer. A raised knee isn't
+# another supporting leg. The loaded tread and shin keep their lane.
+static func stance(a, front: Vector3) -> float:
+	var h: float = a.height
+	var toe := 0.
+	var knee := 0.
+	for j in 2:
+		var boot := 11 + 9 * j
+		if a.vol[1][boot] <= 0. or a.vol[0][boot].y > .29 * h:
+			continue
+		var reach: Vector3 = (a.vol[0][boot] - a.pos) / h
+		var offset: float = absf(front.cross(reach).y)
+		var overlap := 1. - smoothstep(.124, .387, offset)
+		toe = maxf(toe, reach.dot(front) * (.38 + .62 * overlap))
+		var shin: Vector3 = (a.vol[0][boot - 2] - a.pos) / h
+		knee = maxf(knee, shin.dot(front))
+	var width: float = Spec.span[a.kit[1]]
+	var body := .595 + .44 * (width - .395)
+	var lead := .227 * clampf(knee, .0, .61) + .133 * minf(.71, toe)
+	return h * clampf(body + lead, .612, .823)
+
+
 # A fixed distance between feet cannot account for two overlapping
 # shoulder turns. Move the suspended weight when rigid plates meet,
 # without dragging the toes. Keep a little compression for the sweep
@@ -86,6 +109,8 @@ static func pair(sim, a, b):
 	for side in 2:
 		if a.broken[3] != side and (!a.grabbed or sim.grip_time < .185):
 			arm(sim, a, b, side)
+			if a.held and b.grabbed:
+				post(a, b, side)
 		if falling or a.broken[5] == side:
 			continue
 		var kicking: bool = int(a.side > 0) == side and a.state in sim.KICKS
@@ -94,6 +119,37 @@ static func pair(sim, a, b):
 			withdraw(a, b, side)
 		elif distance < 3.32 and (!kicking or a.clock > Rig.reset_time(a) - .055):
 			knee(a, b, side)
+
+
+# A post can slide around the opposing shoulder as the two bodies
+# turn. Solve the outside of all the neighboring plates together.
+# The clavicle and helmet are solid even when the forearms are crossed.
+static func post(a, b, side: int):
+	var hand := 7 + side * 9
+	var point: Vector3 = a.vol[0][hand]
+	var start := point
+	var radius: float = a.vol[1][hand]
+	for iteration in 6:
+		var depth := .003
+		var shift := Vector3.ZERO
+		for slot in [0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 16]:
+			if b.vol[1][slot] <= 0.:
+				continue
+			var room := .016 if slot in [5, 6, 7, 14, 15, 16] else .002
+			var span: float = radius + b.vol[1][slot] - room
+			var diff: Vector3 = point - b.vol[0][slot]
+			var distance := diff.length_squared()
+			if distance >= (span - depth) * (span - depth):
+				continue
+			depth = span - sqrt(distance)
+			shift = diff.normalized() * depth
+		if shift == Vector3.ZERO:
+			break
+		point += shift
+	if start.distance_squared_to(point) > .000009:
+		point = start + (point - start).limit_length(.107 * a.height)
+		Rig.seat_contact(a, side, Basis(Y, -a.yaw) * (point - a.pos) / a.height)
+		a.vol = Rig.shapes(a)
 
 
 # Three contiguous centers per chain. A new search only runs when a
