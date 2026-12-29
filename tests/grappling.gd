@@ -31,7 +31,7 @@ func check_pair(x, y, move):
 	var launch = 0.
 	var release_pos = Vector3.ZERO
 	var tangent = Vector3.ZERO
-	for tick in 170:
+	for tick in 235:
 		var pos = a.pos
 		var other = b.pos
 		sim.tick(DT)
@@ -93,7 +93,13 @@ func check_pair(x, y, move):
 			assert(carry.length() > 1.05 and carry.dot(tangent) > .25)
 			landings += 1
 			landed = true
-		if age == 108:
+		# The press starts after landing. A longer arc must never
+		# shorten it. Require a timely handoff to a real live action.
+		var ready = b.fall.wake + b.fall.rise_span
+		assert(b.fall.rise_span >= .94 and ready < 2.71)
+		if t + .00001 < ready:
+			assert(b.state == "Down" and (age == 0 or b.down > 0.))
+		if t >= ready + .05:
 			return landed and b.down == 0. and b.state != "Down"
 	return false
 

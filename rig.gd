@@ -960,7 +960,11 @@ static func glove_depth(maker: int, up: Vector3) -> float:
 # If the only surviving arm has lost its fist, post on the cuff.
 # The projecting rails on the long forearm clear the floor as it tilts.
 static func cuff_depth(arm: int, axis: Vector3, side: int) -> float:
+	# Envelope of the outer rail and socket on a bare forearm. A
+	# steeper strut brings the narrower end of the taper to the floor.
 	match arm:
+		0:
+			return clampf(.087 - .026 * axis.y, .057, .093)
 		1:
 			# The swept fin can touch before the exposed Kite socket.
 			# Use the same forearm basis and length as Chassis.link().
@@ -970,9 +974,13 @@ static func cuff_depth(arm: int, axis: Vector3, side: int) -> float:
 			var rim := Vector2(.077 * x.y, .131 * z.y).length()
 			return maxf(.038, center + rim + .004)
 		2:
-			return .112
+			return clampf(.111 - .045 * axis.y, .071, .12)
 		3:
 			return clampf(.099 - .121 * axis.y, .041, .088)
+		Spec.SABLE:
+			return clampf(.113 - .106 * axis.y, .031, .108)
+		Spec.RELAY:
+			return clampf(.113 - .112 * axis.y, .028, .108)
 	return .086
 
 
@@ -1307,6 +1315,10 @@ static func solve(kit, p, time):
 	if drive:
 		drive.center.constrain(pelvis)
 	var hips = Transform3D(hip_basis, pelvis)
+	if p.has("ground_hip"):
+		var seated = p.ground_hip
+		hips = seated.interpolate_with(hips, smoothstep(0., .41, progress))
+		hips.origin.y = maxf(hips.origin.y, minf(seated.origin.y, p.rest_pose.hip.origin.y))
 	var back_stop = 0.
 	if down > 0.:
 		# Lift the upper spine against the exhaust stacks or swept fins.
@@ -1346,6 +1358,13 @@ static func solve(kit, p, time):
 		var rotation = drive.spine.advance(chest.basis.get_euler(), drive.dt, 24. * drive.response, 11., 160. * drive.response)
 		chest.basis = Basis.from_euler(rotation)
 		turn = hip_turn + rotation.y
+	if p.has("ground_chest"):
+		# Carry the chest over the newly planted tread on a single arc.
+		# The shoulder sockets and both arms solve from that same frame.
+		var over_knee = Basis.from_euler(Vector3(.5, .15 * post_side, -.29 * post_side))
+		var climb = p.ground_chest.slerp(over_knee, smoothstep(0., .568, progress))
+		var blend = smoothstep(.34, .61, progress)
+		chest.basis = (hips.basis.inverse() * climb).slerp(chest.basis, blend)
 	var head = Transform3D(
 		Basis.from_euler(
 			Vector3(
@@ -1373,6 +1392,8 @@ static func solve(kit, p, time):
 		))
 		var turn_limit = .57 / maxf(.01, crest.z.angle_to(gaze.z))
 		head.basis = torso.basis.inverse() * crest.slerp(gaze, minf(.81, turn_limit))
+	if p.has("ground_chest") and progress < .24:
+		head = p.rest_pose.head.interpolate_with(head, smoothstep(0., .24, progress))
 	if drive:
 		# Rotate around the center of the helmet bearing. The sweep and
 		# rendered head always use the same local pivot.
@@ -1571,7 +1592,7 @@ static func solve(kit, p, time):
 					var anchor = p.floor_pose * p.rest_pose[j * 8 + 2]
 					hand = anchor.lerp(hand, release)
 					# Clear the thigh on the way back to guard.
-					hand += Vector3(.154 * s, -.156, .289) * (4. * release * (1. - release))
+					hand += Vector3(.154 * s, .039, .289) * (4. * release * (1. - release))
 				else:
 					# Raise the free hand before sweeping across the knee.
 					brace += Vector3(-s * .31, 1.12, 1.12) * rise
@@ -1655,6 +1676,13 @@ static func solve(kit, p, time):
 				if s == post_side:
 					# Clear the shoulder as the loaded elbow folds back.
 					pole = pole.lerp(Vector3(.42 * s, -.35, -1.), push)
+				if p.has("ground_hip") and progress < .24:
+					var k = 8 * j
+					var start = p.rest_pose
+					var bend = start[k + 1] - .5 * (start[k] + start[k + 2])
+					var join = smoothstep(0., .24, progress)
+					pole = (p.floor_pose.basis * bend).normalized().lerp(pole, join)
+					wrist = (p.floor_pose.basis * Basis.from_euler(start[k + 3])).slerp(Basis.from_euler(wrist), join).get_euler()
 			if drive:
 				if drive.loaded & (1 << j):
 					pole += drive.flex[j] * 4.7
@@ -1834,6 +1862,11 @@ static func solve(kit, p, time):
 				var rest_hint = bend + Y * .67
 				var folding = rest_hint.lerp(tucked, smoothstep(0., .32, fold_leg))
 				bend = folding.lerp(bend, smoothstep(.025, .43, hip.y - foot.y))
+				if p.has("ground_hip") and progress < .21:
+					var k = 8 * j + 4
+					var start = p.rest_pose
+					var axis = start[k + 1] - .5 * (start[k] + start[k + 2])
+					bend = (p.floor_pose.basis * axis).normalized().lerp(bend, smoothstep(0., .21, progress))
 			else:
 				var contact = [.187, .19, .211, .188, 0., .198, .189][legs]
 				var reach = 1.19 * leg_len - [.157, .188, .128, .128, 0., .163, .166][legs]

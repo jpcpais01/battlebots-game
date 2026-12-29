@@ -47,11 +47,19 @@ func _init(seed_value: int):
 
 
 func advance(a, b, dt: float, threatening: bool, waiting: bool):
-	if a.down > 0. or a.air > .04:
+	if (a.down > 0. and (!a.fall or !a.fall.rising)) or a.air > .04:
 		recovering = true
 		return
 	if recovering:
 		weight = Vector3.ZERO
+		opening = 0.
+		roll = 0.
+		turn = 0.
+		pitch = 0.
+		chin = 0.
+		reach = 0.
+		lift = 0.
+		slack = 0.
 		relax = 0.
 		loaded = 0.
 		duck = 0.

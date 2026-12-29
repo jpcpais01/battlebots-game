@@ -4,7 +4,6 @@ extends RefCounted
 const Rig = preload("res://rig.gd")
 const Spec = preload("res://spec.gd")
 const G := 9.81
-const STANDING := 1.69
 const Y := Vector3.UP
 const X := Vector3.RIGHT
 
@@ -59,6 +58,7 @@ var base: Vector3
 var facing: float
 var rise_time := 0.
 var rise_begin := 0.
+var rise_span := 1.
 var rise_load: float
 var motors: RandomNumberGenerator
 var working := false
@@ -78,7 +78,6 @@ var pulls := Vector2.ZERO
 var tuck_goal := 0.
 var tuck := 0.
 var handoff: Dictionary
-var carry_load := 0.
 var impact_cue := 0.
 var first_boot: int
 var footfall := -1
@@ -200,6 +199,11 @@ func _init(a, point: Vector3, impulse: Vector3, lift: float, dt: float):
 	var projected = pitch + angular_speed * a.fall_span
 	settle_time += .216 * (1. - smoothstep(.05, 1.04, projected))
 	wake = maxf(.76, a.fall_span + settle_time)
+	# Time the press from contact with the mat. A longer flight used
+	# to consume the time needed to plant a hand and gather the legs.
+	rise_span = .944 + .186 * rise_load + .071 * (1. - a.balance)
+	if a.broken[5] >= 0:
+		rise_span += .14
 	for pad in back_pads:
 		pad_height.append(((launch_hip * start.chest) * pad).y)
 	# As the knee buckles the boot can pivot, but its normal load drops
@@ -610,7 +614,6 @@ func advance(a, dt: float, recover: bool):
 				# Finish from the exact boot and hand placements at the
 				# successful roll, even half way through a weight transfer.
 				handoff = a.pose
-				carry_load = minf(.098,rise_time*.4)
 				var choice = int(reaches.x > reaches.y) if maxf(reaches.x, reaches.y) > .012 else brace_arm
 				if choice != a.broken[3]:
 					post = choice
@@ -619,12 +622,20 @@ func advance(a, dt: float, recover: bool):
 			else:
 				anchor(a)
 			rise_begin = maxf(wake, t - dt)
+			if working:
+				# A count gives time to brace properly. A bot that has
+				# already pulled a knee up can finish the drive sooner.
+				var purchase = .48 * extension + .14 * pulls[first_boot]
+				var cost = .194 * rise_load + .205 * fatigue
+				if a.broken[5] >= 0:
+					cost += .13
+				rise_span = clampf(1.088 + cost - purchase, .965, 1.57)
 		var last := rise_time
 		# Load the arm before lifting the torso. A heavy chassis has a
 		# longer wind-up and carries more momentum through extension.
-		var phase = minf(1., (t - rise_begin) / maxf(.57, STANDING - wake))
+		var phase = minf(1., (t - rise_begin) / rise_span)
 		var tension = sin(PI * minf(1., phase / .49))
-		rise_time = lerpf(carry_load, 1., phase - (.009 + .012 * rise_load) * tension * tension)
+		rise_time = phase - (.009 + .012 * rise_load) * tension * tension
 		if last < Rig.FRONT_SET and rise_time >= Rig.FRONT_SET:
 			footfall = first_boot
 		elif last < Rig.REAR_SET and rise_time >= Rig.REAR_SET and a.broken[5] < 0:
@@ -675,9 +686,6 @@ func coast(a, dt: float):
 func join_rise(a, pose, dt):
 	# A gathered heel can pass directly under the thigh. Transport the
 	# bend plane rather than letting an almost parallel IK pole flip it.
-	if rise_time < Rig.FRONT_SET:
-		var weight = 1. - smoothstep(carry_load, Rig.FRONT_SET, rise_time)
-		Rig.mix_pose(pose, handoff, weight)
 	a.body.dt = dt
 	for j in 2:
 		var k = 8*j
@@ -686,11 +694,17 @@ func join_rise(a, pose, dt):
 		var hint = pose[k+5] - (hip+foot)*.5
 		var pole = a.body.hinge(j+2,foot-hip,hint)
 		pose[k+5] = Rig.joint(hip,foot,pole,.595*Spec.leg_scale[a.kit[5]])
-		if rise_time < Rig.FRONT_SET:
+		# The free glove passes close to the shoulder as the hand
+		# comes around the knee. Preserve its elbow plane through that
+		# turn and through the first tick in the standing guard.
+		if j != post or rise_time > .47:
 			var shoulder = pose[k]
-			var hand = pose[k+2]
-			var bend = pose[k+1] - (shoulder+hand)*.5
-			pose[k+1] = Rig.joint(shoulder,hand,bend,.499*Spec.arm_scale[a.kit[3]])
+			var hand = pose[k + 2]
+			var bend = pose[k + 1] - (shoulder + hand) * .5
+			var normal = a.body.hinge(j, hand - shoulder, bend.normalized())
+			var elbow = Rig.joint(shoulder, hand, normal, .499 * Spec.arm_scale[a.kit[3]])
+			pose[k + 1] = elbow
+			pose[k + 3] = Rig.seat_wrist(elbow, hand, pose[k + 3], .34)
 
 
 func recovery(a, p, inv):
@@ -714,6 +728,15 @@ func recovery(a, p, inv):
 	p.post = post
 	p.bare = a.broken[4] == post
 	p.floor_pose = Transform3D(Basis(Y, facing - a.yaw), inv * (base - a.pos) / a.height)
+	if rise_time < .61:
+		# Keep turning forward from the live effort, including its
+		# velocity. Interpolating a seated chassis back through a lying
+		# pose here used to make it rock backwards on a successful roll.
+		var start: Transform3D = p.floor_pose * p.rest_pose.hip
+		p.ground_hip = start
+		var ahead = (a.down_time - rise_begin) * exp(-6.3 * (a.down_time - rise_begin))
+		var momentum = clampf(extension_rate, -.46, 1.08) * ahead
+		p.ground_chest = Basis(X, 3.11 * momentum) * start.basis * p.rest_pose.chest.basis
 
 
 func sample(a):

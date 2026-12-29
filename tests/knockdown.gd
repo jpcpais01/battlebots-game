@@ -27,7 +27,7 @@ func check_arc(kit, lift, hz):
 	var heights = PackedFloat32Array()
 	var land = 0
 	var separated = false
-	for i in (hz * 2):
+	for i in (hz * 3):
 		var dt = 1. / hz
 		a.fall.advance(a, dt, true)
 		a.pose = sim.sample(a)
@@ -54,14 +54,13 @@ func check_arc(kit, lift, hz):
 func check_bout(glove_clash = false):
 	# Reproduce the interrupted jab directly. Footwork changes can
 	# change which attack the AI chooses in a complete seeded bout.
-	# Seed 17 keeps the two timings on the same piston line with
-	# execution variance. Seed 8 now slips the jab through before it.
+	# Seed 17 keeps both timings on the same piston line. With one
+	# tick less extension the glove catches the piston. A tick earlier
+	# and the exposed forearm takes the full blow.
 	var sim = Bout.new([KITS[0], KITS[1]], 17)
 	for j in 2:
 		var fighter = sim.fighters[j]
-		# At the longer range the gloves meet first. A slightly earlier
-		# jab at close range exposes the arm to the full piston stroke.
-		fighter.pos.x = (j - .5) * (2.15 if glove_clash else 2.06)
+		fighter.pos.x = (j - .5) * 2.15
 		fighter.feet.clear()
 		sim.transition(fighter, "Block", 1.)
 	sim.tick(DT)
@@ -72,7 +71,7 @@ func check_bout(glove_clash = false):
 	var landed = false
 	var ticks = 0
 	for i in 150:
-		if i == (10 if glove_clash else 9):
+		if i == (11 if glove_clash else 10):
 			sim.attack(1, "Jab")
 		var striking = a.state == "Jab" and a.clock >= a.entry
 		sim.tick(DT)
@@ -147,8 +146,8 @@ func check_recovery(kit, direction, missing = -1, bare = false):
 	var change = Vector3(-1.65, .19, direction * .88)
 	a.vel = change.slide(Vector3.UP)
 	a.fall = Bout.Knockdown.new(a, a.vol[0][0], a.mass * change, 1.52, DT)
-	sim.transition(a, "Down", 1.77)
-	a.stun = 1.746
+	a.stun = a.fall.wake + a.fall.rise_span
+	sim.transition(a, "Down", a.stun + .024)
 	var bot = Chassis.new().build(kit, 0)
 	root.add_child(bot)
 	bot.damage(a.parts, a.broken)
@@ -156,7 +155,7 @@ func check_recovery(kit, direction, missing = -1, bare = false):
 	var last = []
 	var planted = Vector3.ZERO
 	var steps = []
-	for tick in 103:
+	for tick in 165:
 		var previous = a.pose
 		sim.tick(DT)
 		if !a.fall.rising:
@@ -191,6 +190,7 @@ func check_recovery(kit, direction, missing = -1, bare = false):
 			var k = j * 8
 			assert(previous[k + 5].distance_to(a.pose[k + 5]) < .22)
 			assert(previous[k + 1].distance_to(a.pose[k + 1]) < .22)
+			assert(previous[k + 2].distance_to(a.pose[k + 2]) < .16)
 			var length = .595 * Bout.Spec.leg_scale[kit[5]]
 			assert(absf(a.pose[k + 4].distance_to(a.pose[k + 5]) - length) < .003)
 		if tick % 4 == 0:
@@ -206,6 +206,10 @@ func check_recovery(kit, direction, missing = -1, bare = false):
 		if t > .14 and t < .17:
 			a.pos.x += .008
 			a.yaw += .004
+		if a.down == 0.:
+			assert(a.down_time - a.fall.rise_begin >= .94)
+			assert(a.down_time - a.fall.rise_begin < a.fall.rise_span + DT + .00001)
+			break
 	assert(a.down == 0. and planted != Vector3.ZERO)
 	assert(steps == ([0, 1] if missing < 0 else [1 - missing]))
 	bot.free()
@@ -221,7 +225,7 @@ func check_finish():
 		a.fall = Bout.Knockdown.new(a, a.vol[0][0], Vector3.LEFT * a.mass, 0., DT)
 		sim.transition(a, "Down", 1.77)
 		a.stun = 1.746
-		for tick in 105:
+		for tick in 154:
 			if tick == (0 if knockout else 76):
 				sim.result = 1
 			sim.tick(DT)
@@ -421,6 +425,9 @@ func check_attempts(maker, missing, stand_at = 0):
 			last = pose
 			continue
 		if fall.rising and a.down <= 0.:
+			for k in [0, 8]:
+				assert(pose[k + 2].distance_to(last[k + 2]) < .066)
+				assert(pose[k + 1].distance_to(last[k + 1]) < .066)
 			break
 		assert(fall.brace_arm != a.broken[3] and fall.first_boot != a.broken[5])
 		shifts += int(change != fall.next_shift)
@@ -479,8 +486,9 @@ func run():
 	for lost in 2:
 		check_recovery(KITS[3], 1, lost)
 		check_recovery(KITS[2], -1, lost)
-		for maker in 4:
-			check_recovery(KITS[maker], 1 - 2 * lost, lost, true)
+		for maker in Bout.Spec.FACTORIES:
+			var full_kit = [maker, maker, maker, maker, maker, maker]
+			check_recovery(full_kit, 1 - 2 * lost, lost, true)
 	check_finish()
 	# A swept helmet on the narrow chassis and a low-slung set of
 	# legs under the full wing assembly both need additional clearance.

@@ -434,7 +434,7 @@ func choose(i, d):
 		# Catch the moving chassis before choosing another committed attack.
 		option = "Block"
 		length = .16
-	elif (count and !team) or b.down > .1 or b.rest > 0:
+	elif (count and !team) or b.down > 0. or b.rest > 0:
 		option = "Circle"
 	elif threat and !follow and rand.randf() < (.826 if mind.react else .52) * defense / pressure:
 		option = mind.defend(self, a, d)
@@ -782,6 +782,9 @@ func sample(a, dt = 0.):
 	}
 	if a.down > 0.:
 		a.fall.recovery(a, p, inv)
+		# The unweighted arm is already returning to the live guard
+		# as the support arm finishes the press.
+		p.stance = a.stance
 	else:
 		if !sky or !a.sky.fly:
 			p.stance = a.stance
@@ -891,7 +894,7 @@ func sample(a, dt = 0.):
 	if sky and a.down == 0.:
 		sky.pose(a, p)
 	var pose = Rig.solve(a.kit, p, clock)
-	if a.down > 0. and a.fall.working:
+	if a.down > 0.:
 		a.fall.join_rise(a, pose, dt)
 	if a.down == 0. and a.state in KICKS and a.clock > Rig.swing_end(a):
 		if dt > 0.:
@@ -1436,7 +1439,7 @@ func collision(i, dt, receiver = -1):
 	# After first contact only the visual front follows moving armor.
 	if a.connected and a.effect == Spec.FLARE_FX and a.pose.jet > 0.:
 		flame_contact(a,b,striking_slot(a))
-	if !MOVES.has(a.state) or a.connected or a.held or b.down > .175 or (b.air > .04 and (!sky or a.state in GRABS)):
+	if !MOVES.has(a.state) or a.connected or a.held or b.down > 0. or (b.air > .04 and (!sky or a.state in GRABS)):
 		return []
 	if !can_execute(a, a.state, int(a.side > 0)):
 		return []
@@ -2230,8 +2233,8 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 			result = i
 			finishing = null
 		b.fall = Knockdown.new(b, p, knock, lift, dt)
-		b.stun = 1.746
-		transition(b, "Down", 1.77)
+		b.stun = b.fall.wake + b.fall.rise_span
+		transition(b, "Down", b.stun + .024)
 		if !grab and !finale:
 			var timer = StandingCount.new(victim, b, move, zone, force, critical)
 			b.fall.begin_count(hash([recovery_rng.seed, victim, b.knocks, move, zone]), timer.burden)
