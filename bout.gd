@@ -1023,6 +1023,7 @@ func motion(i, dt):
 	var d = delta.length()
 	var dir = delta.normalized()
 	if a.down <= 0.:
+		a.body.release(dt)
 		var ray = Basis(Y, -a.yaw) * (b.vol[0][0] - a.vol[0][0])
 		var lock = .85 if a.stun <= 0. and a.state != "Head ram" else .28
 		a.body.track(ray, dt, lock)
@@ -1625,7 +1626,9 @@ func separate_links(a, b, dt, before_sweep = false):
 				# A fast, loaded forearm can clear a loose hand on the
 				# way in. Let the effective mass and closing speed decide
 				# how much of the correction the defender must absorb.
-				var speed = maxf(0., ((a.vol[0][joint] - a.prev[0][joint]) / dt - a.vel).dot(Basis(Y, a.yaw) * axis) / a.height - surface_speed)
+				var path = (a.vol[0][joint] - a.prev[0][joint]) / dt - a.vel
+				var approach = path.dot(Basis(Y, a.yaw) * axis) / a.height
+				var speed = maxf(0., approach - surface_speed)
 				var weight = strike_mass(a, joint) / b.mass
 				share += (.308 - .063 * b.guard) * smoothstep(.067, .66, speed * weight)
 			var amount = minf(room, depth * share)
@@ -2162,6 +2165,9 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 	var shock = direction * minf(12., recoil * 7.) * response
 	var direct = .12 if block or clash else (.41 if zone == 0 else .30)
 	if !knocked and !grab:
+		var active = b.state in MOVES and int(b.side > 0) == target_side
+		var striking_link = active and ((b.state in KICKS) == (zone == 5))
+		b.body.absorb(b, hit[4], p, exchange, brace_b, block, striking_link)
 		var local = Basis(Y, -b.yaw)
 		var blow = local * shock
 		var eccentric = (local * (p - b.vol[0][0])).cross(blow)

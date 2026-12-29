@@ -1656,6 +1656,8 @@ static func solve(kit, p, time):
 					# Clear the shoulder as the loaded elbow folds back.
 					pole = pole.lerp(Vector3(.42 * s, -.35, -1.), push)
 			if drive:
+				if drive.loaded & (1 << j):
+					pole += drive.flex[j] * 4.7
 				pole = drive.hinge(j, hand - shoulder, pole)
 			elbow = joint(shoulder, hand, pole, length1)
 			if drive and s == side and punching and !p.motor.has("contact"):
@@ -1867,6 +1869,15 @@ static func solve(kit, p, time):
 			bend = bend.lerp(lift - tuck, up)
 			ankle += Vector3(.647 * up, s * .348, s * .143) * up
 		if drive:
+			if drive.loaded & (4 << j):
+				# A planted foot keeps its mark while the knee buckles.
+				# An unloaded shin can also recoil away from impact.
+				var deflect = drive.flex[j + 2]
+				bend += deflect * 4.2
+				if s == side and p.has("shield"):
+					foot += deflect * (1.23 * p.shield)
+					foot.y = maxf(.125, foot.y)
+					ankle.z -= deflect.x * 1.35 * p.shield
 			bend = drive.hinge(j + 2, foot - hip, bend)
 		knee_pos = joint(hip, foot, bend, .595 * leg_len)
 		if action == "Rocket Knee" and s == side and chamber > 0.:

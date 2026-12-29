@@ -35,6 +35,14 @@ class Drive:
 			value = actual
 
 
+# Compliance of the spine around its bearing, and give at the belt.
+# Slots follow Integrity's head, chest, core, arms, fists, legs order.
+const TORSION = [3.3, 5.2, 4.1, 2.45, 1.7, .78]
+const TRANSLATION = [.19, .5, 1.63, .36, .21, .71]
+const DECAY = 9.1
+const FREQUENCY = 13.7
+const STIFFNESS = DECAY * DECAY + FREQUENCY * FREQUENCY
+
 var look := Drive.new()
 var shock := Vector3.ZERO
 var angular := Vector3.ZERO
@@ -44,8 +52,74 @@ var spine := Drive.new()
 var guard := [Drive.new(), Drive.new()]
 var bends := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 var axes := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+# Independent compliance at the two elbow and two knee bearings. The
+# drives still solve the requested movement under the external load.
+var flex := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+var kickback := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+var loaded := 0
 var dt := 0.
 var response := 1.
+
+
+# A contact does not move a joint on the scoring frame. Inject velocity
+# into the struck chain, around the actual spine pivot, before the next
+# servo update. This is deformation relative to the translating chassis.
+func absorb(a, slot: int, point: Vector3, impulse: Vector3, support: float, guarded: bool, active: bool):
+	var inv := Basis(Vector3.UP, -a.yaw)
+	var dv: Vector3 = inv * impulse / (a.mass * a.height)
+	var hit: Vector3 = inv * (point - a.pos - Vector3.UP * a.air) / a.height
+	var torso: Transform3D = a.pose.hip * a.pose.chest
+	var zone: int = a.vol[2][slot]
+	var lever := (hit - torso.origin).cross(dv)
+	var yield_ratio := 1. - .32 * support
+	# A high cross torques the upper bearing. A blow at the belt
+	# folds it the other way and drives the pelvis back under it.
+	var shock: Vector3 = lever * TORSION[zone] * yield_ratio
+	shock.y *= .51
+	spine.velocity += shock.limit_length(5.2)
+	var base: Vector3 = dv * TRANSLATION[zone] * yield_ratio
+	if zone == 2:
+		base.y -= .32 * dv.length()
+	center.velocity += base.limit_length(2.84)
+	var side: int = a.vol[3][slot]
+	if side < 0:
+		return
+	var leg := zone == 5
+	var j := side + (2 if leg else 0)
+	var index := 8 * side + (4 if leg else 0)
+	var reach: float = hit.distance_to(a.pose[index])
+	var free_end := smoothstep(.1, .95, reach)
+	var gain := lerpf(3.1, 2.6, free_end) if leg else lerpf(2., 3.13, free_end)
+	if guarded:
+		gain *= 1.35 if leg else .85
+	kickback[j] += (dv * gain).limit_length(5.3)
+	loaded |= 1 << j
+	# A strike already in flight can be knocked off its line, but
+	# a kick cannot tug a planted boot toward a new location.
+	if !leg:
+		guard[side].velocity += (dv * (1.36 + 1.13 * free_end)).limit_length(4.35)
+	if active and a.motor.has("velocity"):
+		a.motor.velocity += (dv * (1.22 + 1.47 * free_end)).limit_length(4.86)
+
+
+func release(dt_seconds: float):
+	if !loaded:
+		return
+	# Exact damped spring, peaking at about four simulation steps.
+	var envelope := exp(-DECAY * dt_seconds)
+	var c := envelope * cos(FREQUENCY * dt_seconds)
+	var s := envelope * sin(FREQUENCY * dt_seconds) / FREQUENCY
+	for j in 4:
+		if !(loaded & (1 << j)):
+			continue
+		var offset: Vector3 = flex[j]
+		var rate: Vector3 = kickback[j]
+		flex[j] = ((c + DECAY * s) * offset + s * rate).limit_length(.194)
+		kickback[j] = (c - DECAY * s) * rate - STIFFNESS * s * offset
+		if kickback[j].length_squared() + STIFFNESS * flex[j].length_squared() < .00004:
+			loaded &= ~(1 << j)
+			flex[j] = Vector3.ZERO
+			kickback[j] = Vector3.ZERO
 
 
 # Track the rival independently of the chest, including before the feet
@@ -85,6 +159,9 @@ func reset():
 	belt.velocity = Vector3.ZERO
 	spine.velocity = Vector3.ZERO
 	axes.fill(Vector3.ZERO)
+	loaded = 0
+	flex.fill(Vector3.ZERO)
+	kickback.fill(Vector3.ZERO)
 
 
 # Transport the bend plane along the moving chain. Projecting an authored
