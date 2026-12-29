@@ -1,0 +1,338 @@
+extends RefCounted
+
+# Short-lived reads of one opponent. Each fighter gets a separate stream
+# of decisions. Observe both corners before either one acts this tick.
+# Nothing here advances while a replay is being shown.
+const DELAY := [.13, .086, .163, .109, 0., .12, .096]
+const MOBILE := ["Step", "Circle", "Angle", "Retreat", "Feint"]
+const EVASIVE := ["Slip", "Roll", "Pull"]
+var rng := RandomNumberGenerator.new()
+var opponent := -1
+var observed := -1
+var delay := 0.
+var warning := false
+var react := false
+var flinch := false
+var fake := 0.
+var label := ""
+var incoming := 0.
+var high := false
+var heavy := false
+var outside := 1
+var parry := 0
+var protect := 0.
+var response := .35
+# Evidence decays. A string of high attacks can sell a level change.
+var head_habit := .45
+var shell_habit := .2
+var rush := 0.
+var drift := 0.
+var fooled := 0.
+var confidence := 0.
+var quiet := 0.
+var pause := 0.
+var challenge := 0.
+var appetite := 0.
+var measure := 0.
+var shift := 0.
+var range_goal := 0.
+var initiative := 0.
+var set_time := 0.
+var lead_time := 0.
+var settling := false
+var exchange := 0
+var lanes := [Vector2.ONE, Vector2.ONE, Vector2.ONE]
+var opening := Vector3.ONE
+var right := Vector3.RIGHT
+
+
+func _init(seed_value: int):
+	rng.seed = seed_value
+	reassess()
+
+
+func reassess():
+	# Don't change the desired distance every time a foot lands.
+	# Stay with an idea long enough to act on it, or until checked.
+	measure = rng.randf_range(.66, 1.65)
+	appetite = rng.randf_range(-.42, .42)
+	shift = rng.randf_range(-.11, .33)
+	lead_time = rng.randf_range(.033, .322)
+
+
+func observe(sim, i: int, dt: float):
+	var a = sim.fighters[i]
+	var current: int = sim.targets[i]
+	var b = sim.fighters[current]
+	if current != opponent:
+		opponent = current
+		head_habit = .45
+		shell_habit = .2
+		rush = 0.
+		drift = 0.
+		observed = -1
+		fake = 0.
+		fooled = 0.
+	react = false
+	flinch = false
+	warning = false
+	label = ""
+	if sim.result != -1 or sim.finishing or sim.count or a.down > 0. or b.down > 0. or a.held or a.grabbed:
+		quiet = 0.
+		pause = 0.
+		exchange = 0
+		return
+	var delta: Vector3 = b.pos - a.pos
+	var d := delta.length()
+	var dir := delta / maxf(.01, d)
+	drift = lerpf(drift, b.vel.dot(dir.cross(Vector3.UP)), 1. - exp(-dt * 3.8))
+	rush = lerpf(rush, -b.vel.dot(dir), 1. - exp(-dt * 6.))
+	shell_habit = lerpf(shell_habit, b.guard, 1. - exp(-dt * 1.63))
+	confidence = move_toward(confidence, 0., dt * .162)
+	fooled = move_toward(fooled, 0., dt * .08)
+	pause = maxf(0., pause - dt)
+	quiet += dt
+	measure -= dt
+	if measure <= 0.:
+		reassess()
+	var freshness: float = clampf((a.energy - b.energy) / 85., -.46, .52)
+	challenge = appetite + confidence + .5 * freshness + .23 * (b.strain - a.strain)
+	challenge += .42 * smoothstep(1.01, 2.26, quiet)
+	# Who is taking ground? Both fighters can decide to lead, but a
+	# retreat under pressure generally favours drawing a counter. Carry
+	# this judgement through footfalls instead of changing it per frame.
+	var pressing: float = (a.vel + b.vel).dot(dir) - .46 * (a.load_error - b.load_error)
+	var balance: float = a.balance - b.balance
+	var chase := clampf(.64 * pressing + .6 * balance, -1., 1.)
+	initiative = lerpf(initiative, chase, 1. - exp(-dt * 4.7))
+	challenge += .53 * initiative
+	range_goal = clampf(shift - .33 * challenge, -.246, .517)
+	if d < 2.409 * a.height:
+		set_time += dt
+		settling = true
+	elif d > 2.604 * a.height and settling:
+		# Don't lose the pressure read on the edge of reach. Reset
+		# only when the corners have really broken contact.
+		settling = false
+		set_time = 0.
+		lead_time = rng.randf_range(.043, .347)
+	if sim.targets[current] != i or d > 3.27:
+		return
+	# Delay starts at a visible preparation, not at a hidden choice in
+	# the other fighter's decision function. Shock and fatigue can delay
+	# recognition. A feint is allowed to draw a response on this channel.
+	var fatigue := 1. - smoothstep(10., 49., a.energy)
+	if b.state == "Feint":
+		if b.feint_at != fake:
+			fake = b.feint_at
+			delay = DELAY[a.kit[0]] + rng.randf_range(.021, .055) + .043 * fatigue
+		if a.seen_feint != fake and b.clock >= delay:
+			a.seen_feint = fake
+			if d < 2.29 and a.state in MOBILE and rng.randf() < .39 + .27 * head_habit - .28 * fooled:
+				flinch = true
+				fooled = minf(1., fooled + .63)
+		return
+	if !sim.MOVES.has(b.state) or b.connected or b.clock > b.entry + b.exit:
+		return
+	if observed != b.strikes:
+		observed = b.strikes
+		var error: float = .058 * fatigue + .114 * a.shock + .037 * a.strain
+		delay = clampf(DELAY[a.kit[0]] + error + rng.randf_range(-.01, .042), .078, .304)
+	if b.clock < delay:
+		return
+	var reach: float = sim.MOVES[b.state][4] * b.height + .56
+	if d - clampf((a.vel - b.vel).dot(dir) * .17, -.22, .39) > reach:
+		return
+	warning = true
+	label = b.state
+	incoming = maxf(0., b.entry + .66 * b.exit - b.clock)
+	if a.seen == observed:
+		return
+	a.seen = observed
+	# Infer the lane. In particular a jab or cross can always go to
+	# the body. Never inspect the attacker's selected target or aim.
+	var upper := label in ["Overhand", "Hook", "Uppercut", "High kick", "Head ram", "Elbow", "Pile Driver", "Cyclone Kick"]
+	var low := label in ["Body hook", "Body kick", "Push kick", "Low kick", "Quake Stomp", "Reap Kick", "Rocket Knee"]
+	var chance := .13 + .78 * head_habit
+	if upper or low:
+		chance = lerpf(chance, float(upper), .77 - .29 * fatigue)
+	high = rng.randf() < chance
+	heavy = sim.MOVES[label][5] >= .14
+	var sweep: bool = sim.MOVES[label][6] > .3
+	outside = b.side if sweep else -b.side
+	if rng.randf() < .16 + .14 * fatigue:
+		outside *= -1
+	if a.state not in MOBILE or b.clock >= b.entry + .32 * b.exit:
+		return
+	var notice := .849 - .21 * maxf(0., challenge) - .16 * fatigue
+	react = rng.randf() < notice
+
+
+func engage(a, b, pressure: float, advantage: float, distance: float) -> bool:
+	var urgency := smoothstep(.91, 1.89, quiet)
+	var reach := clampf(advantage * smoothstep(1.59, 2.28, distance), -.274, .274)
+	var attack := .586 * pressure + .17 * initiative + .49 * reach + urgency * .348
+	attack += .278 * float(b.stun > 0.) - .298 * a.load_error
+	if a.state == "Feint":
+		attack += .259
+	# Set the lead foot or intercept on entry. A quick fighter can
+	# time a rush before the opponent has established their base.
+	if set_time < lead_time and urgency < .88:
+		var timing := .5 + .31 * initiative + .35 * reach
+		attack *= clampf(timing, .24, .93)
+	if warning:
+		attack *= .41
+	return rng.randf() < clampf(attack, .086, .992)
+
+
+# Pick a physical response to the last cue. The available time, open
+# space, energy and ability to brace determine whether it can succeed.
+func defend(sim, a, d: float) -> String:
+	var free: bool = a.broken[5] < 0 and a.balance > .38
+	var wall := smoothstep(sim.fence_radius - 2.25, sim.fence_radius - 1.29, a.pos.length())
+	var mobile: float = (1. if free else .22) * (.53 + .47 * a.balance)
+	var pull := (1. - wall) * smoothstep(1.43, 2., d) * mobile
+	var kick: bool = label in sim.KICKS
+	var tie: bool = label in sim.GRABS
+	var line := label in ["Cross", "Jab", "Piston Punch", "Lance Strike", "Head ram", "Shoulder drive"]
+	var tall := 1. if high else .24
+	var speed := float(a.stats[1]) / 75.
+	var option = sim.pick({
+		"Block": (12. if tie else 33.) * (.48 + .52 * a.stats[2] / 71.),
+		"Pull": (21. if line or high else 6.) * pull,
+		"Roll": (23. if !line else 8.) * mobile * tall if !tie and label != "Uppercut" else 0.,
+		"Slip": (31. if line else 9.) * mobile * tall * speed if !tie and !kick else 0.,
+		"Retreat": (45. if tie or kick else 7.) * (1. - wall),
+		"Angle": (26. if tie or !high else 5.) * mobile
+	})
+	parry = 0
+	protect = 0.
+	response = clampf(incoming + rng.randf_range(.125, .219), .242, .546)
+	if option in EVASIVE:
+		a.side = outside
+		if option == "Roll":
+			response = maxf(.388, response)
+	elif option == "Block":
+		# Protect the ribs or extend a single hand to deflect. A missing
+		# forearm can never form a shield on the lost side.
+		protect = 0. if high else rng.randf_range(.54, 1.)
+		if !tie and (line or !high) and rng.randf() < .71:
+			var side := -outside if !line else outside
+			if a.broken[3] != int(side > 0):
+				parry = side
+	elif option == "Angle":
+		if wall < .38:
+			a.orbit = -outside
+		response = maxf(.31, response)
+	return option
+
+
+func receive(zone: int, guarded: bool, force: float, caught: bool):
+	if !guarded:
+		head_habit = lerpf(head_habit, float(zone == 0), .26 if zone < 3 or zone == 5 else .084)
+		confidence = maxf(-.66, confidence - .08 - .32 * force)
+		if force > .44:
+			measure = .19
+			shift = maxf(shift, .16)
+	else:
+		confidence = minf(.63, confidence + .154)
+	if caught or force > .68:
+		exchange = 0
+	quiet = 0.
+
+
+func land(guarded: bool, force: float):
+	confidence = clampf(confidence + (-.128 if guarded else .07 + .24 * force), -.66, .63)
+	if quiet > 1.21:
+		exchange = 0
+	exchange += 1
+	quiet = 0.
+	if exchange >= 2 and rng.randf() < .13 + .21 * float(guarded) + .15 * (exchange - 2):
+		pause = rng.randf_range(.52, 1.06)
+		exchange = 0
+		measure = pause
+		shift = .37
+
+
+# Once per offensive decision, sight two approaches to each of the
+# helmet, sternum and core. Project the six visible forearm/glove
+# volumes onto those lines. A wrist that's actually pulled back, busy
+# attacking, or gone altogether should leave an opening.
+func scan(a, b):
+	var axis: Vector3 = (b.pos - a.pos).normalized()
+	right = Vector3.UP.cross(axis)
+	for z in 3:
+		var exposure := Vector2.ZERO
+		for j in 2:
+			var source := 4 + 9 * j
+			if a.vol[1][source] <= 0.:
+				continue
+			var start: Vector3 = a.vol[0][source].lerp(a.vol[0][source + 3], .37)
+			var end: Vector3 = b.vol[0][z] + right * ((2 * j - 1) * b.vol[1][z] * .53)
+			var path := end - start
+			var length_sq := maxf(.001, path.length_squared())
+			var free := 1.
+			for k in [5, 6, 7, 14, 15, 16]:
+				var r: float = b.vol[1][k]
+				if r <= 0.:
+					continue
+				var delta: Vector3 = b.vol[0][k] - start
+				var along := delta.dot(path) / length_sq
+				if along < -.15 or along >= .98:
+					continue
+				var clearance := (delta - path * maxf(0., along)).length() - r
+				free = minf(free, smoothstep(-.022, .226, clearance))
+			exposure[j] = free
+		lanes[z] = exposure
+		opening[z] = maxf(exposure.x, exposure.y)
+
+
+func weigh(pool: Dictionary, a, b, d: float):
+	var crown := opening.x
+	var body := opening.z
+	var straight := maxf(opening.x, opening.y)
+	var wrapped := 1. - lerpf(crown, straight, .27)
+	var distance := smoothstep(1.48, 2.26, d)
+	pool["Jab"] *= .54 + .64 * straight + .53 * float(rush > .66)
+	pool["Cross"] *= .43 + .82 * maxf(straight, .84 * body)
+	pool["Hook"] *= .81 + .81 * wrapped + .45 * minf(1., absf(drift))
+	pool["Overhand"] *= .73 + 1.06 * wrapped + .34 * shell_habit
+	pool["Uppercut"] *= .71 + .42 * crown + .69 * maxf(0., b.stance.duck)
+	pool["Body hook"] *= .58 + .89 * body + .47 * wrapped
+	pool["Body kick"] *= .56 + .75 * body + .68 * wrapped
+	pool["High kick"] *= .7 + .57 * crown
+	if a.last == 0:
+		# A glove rising to cover the last high shot opens the body.
+		pool["Body hook"] *= 1. + shell_habit
+		pool["Body kick"] *= 1. + .73 * shell_habit
+	# Don't throw a blind combination into the space just vacated by a
+	# departing opponent. Save the heavy hand and re-establish distance.
+	if rush < -.37 and distance > .43:
+		pool["Hook"] *= .39
+		pool["Body hook"] *= .28
+		pool["Uppercut"] *= .32
+		pool["Jab"] *= 1.46
+
+
+func choose_hand(a, zone: int, move: String, preferred: int, chain: bool) -> int:
+	# A straight rear hand uses the loaded shoulder. Let a gaping
+	# opening override it occasionally, especially after a reset.
+	if move == "Jab" or a.broken[3] >= 0 or a.broken[4] >= 0:
+		return preferred
+	var base := 1 if !chain and move in ["Overhand", "Cross"] else preferred
+	var pair: Vector2 = lanes[zone]
+	var diff := pair.y - pair.x
+	if absf(diff) > .27 and rng.randf() < absf(diff) * (.32 if chain else .84):
+		return 1 if diff > 0. else -1
+	return base
+
+
+func aim_offset(a, b, zone: int) -> Vector3:
+	var hand := int(a.side > 0)
+	var pair: Vector2 = lanes[zone]
+	var room := maxf(0., pair[hand] - pair[1 - hand])
+	var low := .75 if zone != 0 else .44
+	var offset: float = a.side * b.vol[1][zone] * (.16 + low * room)
+	# Lead a persistent lateral exit, with an error when the defender
+	# plants and reverses. This estimate freezes when the swing begins.
+	return right * (offset - clampf(drift * .048, -.065, .065))

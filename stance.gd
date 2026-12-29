@@ -28,6 +28,10 @@ var paw := 0.
 var loaded := 0.
 var swing := 0.
 var shoulder := 0.
+var duck := 0.
+var pull := 0.
+var rib_cover := 0.
+var parry := 0.
 var recovering := false
 
 
@@ -50,6 +54,10 @@ func advance(a, b, dt: float, threatening: bool, waiting: bool):
 		weight = Vector3.ZERO
 		relax = 0.
 		loaded = 0.
+		duck = 0.
+		pull = 0.
+		rib_cover = 0.
+		parry = 0.
 		recovering = false
 	var facing := Basis(Vector3.UP, a.yaw)
 	var range_ratio: float = a.pos.distance_to(b.pos) / a.height
@@ -87,18 +95,31 @@ func advance(a, b, dt: float, threatening: bool, waiting: bool):
 	loaded = lerpf(loaded, tension, settle)
 	var inhale := sin(breath)
 	var pulse := spring * spring
+	# A roll goes under the striking arm and comes out across the
+	# opponent. A pull takes the head back over the rear heel. Residual
+	# travel decays through the next pose, even on an early counter.
+	var time: float = a.clock / maxf(.001, a.duration)
+	var beat_out := smoothstep(.0, .34, time) * (1. - smoothstep(.55, 1., time))
+	var respond := 1. - exp(-27. * dt)
+	duck = lerpf(duck, beat_out if a.state == "Roll" else 0., respond)
+	pull = lerpf(pull, beat_out if a.state == "Pull" else 0., respond)
+	var checking: bool = a.state == "Block"
+	rib_cover = lerpf(rib_cover, a.mind.protect if checking else 0., respond)
+	var catch := smoothstep(.0, .28, time) * (1. - smoothstep(.46, .83, time))
+	parry = lerpf(parry, a.mind.parry * catch if checking else 0., respond)
 	# Load the legs on entry and breathe out behind a high guard. In
 	# the pocket the head can travel farther than the center of mass.
 	aim = Vector3(
 		(.083 * off_line + .052 * across) * free,
-		(-.037 - .059 * loaded + .046 * pulse * (1. - .41 * tired)) * free,
-		(.075 * forward + .074 * shoulder - .087 * pressure) * free
+		(-.037 - .059 * loaded + .046 * pulse * (1. - .41 * tired)) * free - .253 * duck - .064 * pull,
+		(.075 * forward + .074 * shoulder - .087 * pressure) * free - .218 * pull + .091 * duck
 	)
 	weight = weight.lerp(aim, settle)
 	compression = .034 * tired + a.strain * .043 - .015 * inhale * (1. + tired)
 	roll = lerpf(roll, (-off_line * .136 - .092 * across) * free, settle)
 	turn = lerpf(turn, (.073 + .192 * shoulder - .12 * across) * free, settle)
-	pitch = lerpf(pitch, (.085 + .087 * loaded + .072 * forward) * free + .098 * tired - .103 * relax, settle)
+	var bow := (.085 + .087 * loaded + .072 * forward) * free + .098 * tired - .103 * relax
+	pitch = lerpf(pitch, bow + .41 * duck - .529 * pull, lerpf(settle, respond, maxf(duck, pull)))
 	chin = lerpf(chin, .083 * loaded - .051 * forward + .019 * inhale, settle)
 	# The lead measures range and withdraws as the pocket collapses.
 	# The other glove comes up to protect the open side.
@@ -125,6 +146,12 @@ func glove(kit, face: Vector3, socket: Vector3, side: int, guard: float) -> Vect
 	var elbow_room := socket + Vector3(-side * .128, .039 if lead else .138, arm * (.56 if lead else .415))
 	goal = goal.lerp(elbow_room, .27)
 	var shell := face + Vector3(side * (.046 + .77 * pad), -.003 if lead else -.041, .341 + .027 * float(lead))
+	if rib_cover > .001:
+		shell += Vector3(.126 * side, -.495, -.083) * rib_cover
+	if parry * side > 0.:
+		# Meet the approaching wrist before it reaches the face. The
+		# opposite glove stays home to catch a change of line.
+		shell += Vector3(-.106 * side, -.056, .304 * arm) * absf(parry)
 	if kit[1] == 3:
 		shell.z += .063
 	goal = goal.lerp(shell, guard)

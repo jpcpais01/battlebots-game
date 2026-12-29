@@ -4,6 +4,7 @@ const Integrity = preload("res://integrity.gd")
 const Knockdown = preload("res://knockdown.gd")
 const Articulation = preload("res://articulation.gd")
 const Stance = preload("res://stance.gd")
+const Ringcraft = preload("res://ringcraft.gd")
 const Rig = preload("res://rig.gd")
 const Y = Vector3.UP
 # Load, drive, recover, energy cost, desired engagement range, effective
@@ -131,6 +132,7 @@ func _init(pair, game_seed, upgrade = -1):
 			"motor": {},
 			"body": Articulation.new(),
 			"stance": Stance.new(game_seed ^ (0x4ab79d * (i + 1))),
+			"mind": Ringcraft.new(game_seed ^ (0x83a10f * (i + 1))),
 			"limp": 0.,
 			"preload_time": 0.,
 			"hop_wait": 0.,
@@ -385,8 +387,9 @@ func choose(i, d):
 	var active = seconds < (until if i % 2 == 0 else rival_until)
 	var aggression = 1.22 if active and instruction == "Attack" else 1.
 	var defense = 1.28 if active and instruction == "Defend" else 1.
-	var threat = targets[targets[i]] == i and MOVES.has(b.state) and !b.connected and b.clock < b.entry + b.exit
-	var danger = .114 + (.38 if threat else 0.) + (.115 if a.hp < 42 else 0.) + .19 * (1. - a.balance)
+	var mind: Ringcraft = a.mind
+	var threat = mind.warning
+	var danger = .091 + (.47 if threat else 0.) + (.115 if a.hp < 42 else 0.) + .19 * (1. - a.balance)
 	danger += .21 * a.strain
 	var answer = a.counter > 0
 	var follow = a.chain in [1, 2] and a.energy > 16
@@ -394,9 +397,11 @@ func choose(i, d):
 	# Late urgency comes from the actual score gap, never a hidden
 	# damage bonus. Chasing a deficit can leave an opening.
 	var urgency = smoothstep(65., 89., seconds) * smoothstep(0., 25., b.score - a.score)
-	pressure += .29 * urgency
+	pressure = clampf(pressure + .29 * urgency + .318 * mind.challenge, .62, 1.77)
 	var option = "Step"
-	var length = rand.randf_range(.19, .41)
+	var length = rand.randf_range(.188, .43)
+	mind.parry = 0
+	mind.protect = 0.
 	var range1 = arm_range(a, 1.96)
 	var advantage = range1 - arm_range(b, 1.96)
 	var gap = projected_gap(a, b, d)
@@ -411,7 +416,7 @@ func choose(i, d):
 	var finish = a.chain >= 3
 	if finish:
 		a.chain = 0
-	if rand.randf() < .27:
+	if rand.randf() < .16:
 		a.orbit *= -1
 	if a.pos.length_squared() > 2.47 * 2.47:
 		# Take the open side when backing toward the fence.
@@ -424,6 +429,14 @@ func choose(i, d):
 		length = .16
 	elif (count and !team) or b.down > .1 or b.rest > 0:
 		option = "Circle"
+	elif threat and !follow and rand.randf() < (.826 if mind.react else .52) * defense / pressure:
+		option = mind.defend(self, a, d)
+		length = mind.response
+	elif mind.pause > 0. and !answer and !threat and gap <= 2.45 and urgency < .61:
+		# Once the exchange breaks, step out at an angle and face the
+		# return. Another cue can still interrupt the reset.
+		option = "Circle" if gap > 2.05 else "Angle"
+		length = clampf(mind.pause, .203, .513)
 	elif (
 		!threat and !answer and gap < 2.48
 		and (tired or (finish and rand.randf() > .24 * pressure))
@@ -468,14 +481,13 @@ func choose(i, d):
 		if option == "Slip":
 			# Get outside a straight, or roll away from a sweeping glove.
 			# Facing axes are mirrored. Leave room for a bad read.
-			if threat and b.state not in KICKS and b.state not in GRABS:
-				var outside = b.side if MOVES[b.state][6] > .3 else -b.side
-				a.side = outside if rand.randf() < .74 else -outside
+			if threat:
+				a.side = mind.outside
 			else:
 				a.side = 1 if rand.randf() < .5 else -1
 	elif (
 		a.energy >= MOVES["Jab"][3] and d < maxf(2.15, range1 + .14)
-		and (answer or follow or rand.randf() < .83 * pressure)
+		and (answer or follow or mind.engage(a, b, pressure, advantage, gap))
 	):
 		var close = gap < 1.891
 		var fast = s[1] / 68.
@@ -549,7 +561,7 @@ func choose(i, d):
 			!answer and !follow and !threat and !tired and a.energy > 23.
 			and a.broken[5] < 0 and a.broken[3] < 0 and a.broken[4] < 0
 			and seconds > a.feint_at and gap > 1.73 and gap < 2.27
-			and steps.randf() < .119 + .22 * coverage
+			and steps.randf() < .157 + .16 * coverage + .12 * mind.shell_habit
 		):
 			transition(a, "Feint", .394)
 			a.chain = 0
@@ -557,6 +569,8 @@ func choose(i, d):
 			a.energy -= 3.
 			return
 		inside_options(pool, a, b, gap, answer)
+		mind.scan(a, b)
+		mind.weigh(pool, a, b, gap)
 		if a.last_move in pool:
 			pool[a.last_move] *= .38
 		if !can_execute(a, "Throw"):
@@ -591,7 +605,7 @@ func choose(i, d):
 				if MOVES[move][3] > a.energy:
 					pool[move] = 0.
 		option = pick(pool)
-		attack(i, option, active and instruction == "Head")
+		attack(i, option, active and instruction == "Head", true)
 		return
 	elif d < range1 and rand.randf() < .56:
 		option = "Circle" if d > 1.55 else "Retreat"
@@ -599,7 +613,7 @@ func choose(i, d):
 	transition(a, option, length)
 
 
-func attack(i, option, head_call = false):
+func attack(i, option, head_call = false, scanned = false):
 	var a = fighters[i]
 	var b = fighters[targets[i]]
 	if !can_execute(a, option):
@@ -671,6 +685,8 @@ func attack(i, option, head_call = false):
 	for j in 3:
 		if b.parts[j] < 23:
 			weights[j] *= 1.44
+		if scanned and option in PUNCHES:
+			weights[j] *= .23 + 1.33 * a.mind.opening[j]
 	a.zone = pick(weights)
 	if option in ["Low kick", "Quake Stomp", "Reap Kick"]:
 		a.zone = 5
@@ -683,6 +699,9 @@ func attack(i, option, head_call = false):
 	if option in INSIDE:
 		a.inside_at = seconds + 1.76
 		a.zone = 1 if option == "Shoulder drive" else 0
+	if scanned and option in PUNCHES:
+		a.side = a.mind.choose_hand(a, a.zone, option, a.side, a.chain > 0)
+		a.bias += a.mind.aim_offset(a, b, a.zone)
 	if open_side >= 0 and a.zone in [0, 1] and option in PUNCHES:
 		a.bias += Basis(Y, b.yaw).x * (2 * open_side - 1) * (.04 + .057 * b.guard)
 	a.last = a.zone
@@ -1029,20 +1048,14 @@ func motion(i, dt):
 			if a.kit[5] == 1 and a.broken[5] < 0 and a.step < 0 and !moving and a.air <= 0.:
 				recovery *= 1.32
 			a.balance = minf(1., a.balance + dt * recovery)
-		# Read a windup once, with a sensor delay. Committed attacks cannot
-		# be cancelled into a perfect block after the fact.
-		if targets[targets[i]] == i and a.state in ["Step", "Circle", "Angle", "Feint"] and b.strikes > a.seen and MOVES.has(b.state) and d < 2.35:
-			if b.clock >= [.136, .084, .173, .108, 0., .121, .098][a.kit[0]]:
-				a.seen = b.strikes
-				if b.clock < b.entry and rand.randf() < .62:
-					a.duration = a.clock
-		# A probing hand can draw a guard after the same head sensor
-		# delay. One read per feint, and no reaction mid-commitment.
-		if targets[targets[i]] == i and a.state in ["Step", "Circle", "Angle"] and b.state == "Feint" and b.feint_at > a.seen_feint:
-			if b.clock >= [.136, .084, .173, .108, 0., .121, .098][a.kit[0]]:
-				a.seen_feint = b.feint_at
-				if d < 2.15 and steps.randf() < .47:
-					transition(a, "Block", .33)
+		# The read happened on a completed frame. A committed strike
+		# cannot be cancelled by a cue seen during its wind-up.
+		if a.mind.react and a.state in Ringcraft.MOBILE:
+			a.duration = a.clock
+		elif a.mind.flinch and a.state in Ringcraft.MOBILE:
+			a.mind.parry = 0
+			a.mind.protect = 0.
+			transition(a, "Block", .34)
 		var ready = a.clock >= a.duration
 		var link = a.connected and a.chain in [1, 2] and a.energy > 18.
 		if link and a.clock >= a.link_at and a.balance > .43 and b.rest <= 0.:
@@ -1127,7 +1140,7 @@ func motion(i, dt):
 			walk = clampf((d - 1.46) * 4.8, 0., 1.68) * smoothstep(.09, .47, beat)
 			circle = a.orbit * 1.38 * sin(PI * beat)
 		elif a.state == "Step":
-			var pocket = arm_range(a, 1.715) + a.range_bias
+			var pocket = arm_range(a, 1.79) + a.range_bias + a.mind.range_goal
 			# Close in bursts. Start braking for the combined closing
 			# speed, then allow a pocket of space without chasing every sway.
 			var closing = (a.vel - b.vel).dot(dir)
@@ -1136,13 +1149,16 @@ func motion(i, dt):
 			var approach = maxf(0., absf(space) - .085)
 			var pace = minf(sqrt(13. * approach), approach * 5.8)
 			walk = clampf(signf(space) * pace, -1.48, 2.55 * a.advance) * stride
-			circle = a.lateral * a.orbit * (.35 + .65 * stride)
+			var pressure = smoothstep(-.31, .6, a.mind.challenge)
+			# Cut across a retreating opponent's path instead of tracing
+			# a curve directly behind them.
+			circle = lerpf(a.lateral * a.orbit, a.mind.drift * 1.34, pressure * .74) * (.35 + .65 * stride)
 		elif a.state == "Angle":
 			var room = minf(2.62, maxf(arm_range(a, 2.17) + .16, arm_range(b, 1.96) + .13))
 			walk = clampf((d - room) * 4.7, -1.76, .32)
 			circle = a.orbit * (1.22 + .62 * smoothstep(fence_radius - 2.85, fence_radius - 1.59, a.pos.length()))
 		elif a.state == "Circle":
-			walk = clampf((d - 2.21) * 2.5, -1.21, .68)
+			walk = clampf((d - 2.23 - a.mind.range_goal * .57) * 3.2, -1.21, .79)
 			circle = 1.38 * a.orbit
 			if count and !team:
 				# Yield the floor, then wait near the neutral side instead
@@ -1153,7 +1169,24 @@ func motion(i, dt):
 			walk = -1.52 if d < 2.41 else 0.
 			circle = .87 * a.orbit
 		elif a.state == "Slip":
-			circle = .91 * a.side
+			# The orbit axis is -local X. Step with the head.
+			circle = -.99 * a.side
+		elif a.state == "Roll":
+			circle = -a.side * 1.36 * smoothstep(.08, .55, a.clock / a.duration)
+			walk = .573 if d > 1.66 else 0.
+		elif a.state == "Pull":
+			walk = -1.32 * (1. - smoothstep(.42, .89, a.clock / a.duration))
+			circle = -.48 * a.side
+		elif a.state == "Block" and a.mind.warning:
+			# Set the treads to absorb a blow. Only a reaching parry
+			# actively steps into the approaching arm. A low cover can
+			# pivot away as the ribs close over the elbow.
+			if a.mind.parry != 0:
+				walk = clampf((d - 1.48) * 1.36, 0., .59)
+				circle = -.46 * a.mind.parry
+			elif a.mind.protect > 0.:
+				walk = clampf((d - 1.84) * 1.84, -.36, 0.)
+				circle = a.orbit * .62 * a.mind.protect
 		if !moving or a.clock < a.entry or a.clock > a.entry + a.exit:
 			tracking = true
 	# A torque-limited turn settles onto the line to the opponent. Keep
@@ -1213,6 +1246,8 @@ func motion(i, dt):
 	a.guard_rate += ((lift - a.guard) * 484. - 38. * a.guard_rate) * dt
 	a.guard = clampf(a.guard + a.guard_rate * dt, 0., 1.)
 	var dodge = a.side if !busy and a.state == "Slip" else 0.
+	if !busy and a.state == "Roll":
+		dodge = a.side * lerpf(-.45, .74, smoothstep(.16, .63, a.clock / a.duration))
 	var speed = 18. if a.kit[1] == 1 else 15.
 	if a.kit[1] == Spec.RELAY and dodge == 0.:
 		speed = 20.
@@ -1434,6 +1469,12 @@ func stop_strike(a, b, hit, dt, clash = false, block = false):
 	a.follow = {"source": k, "normal": hit[2], "span": span,
 		"carry": minf(1. - a.strike_stop, span / a.exit * (.34 + .16 * shear))}
 	if a.state in INSIDE:
+		# The belt and spine have integrated the *whole* tick. Rewind
+		# their angular travel to time of impact too, or a fast shoulder
+		# can rotate through the block even after the hips have stopped.
+		var remaining = dt * (1. - hit[6])
+		a.body.belt.value -= a.body.belt.velocity * remaining
+		a.body.spine.value -= a.body.spine.velocity * remaining
 		a.pose = sample(a)
 		a.vol = Rig.shapes(a)
 		# The shoulder, helmet and elbow have no independent endpoint
@@ -1499,12 +1540,12 @@ func move_guard(b, index: int, n: Vector3, depth: float) -> float:
 	return maxf(0., n.dot(b.vol[0][index] - old))
 
 
-func separate_links(a, b, dt):
-	if a.follow.is_empty() or !a.connected or a.state in INSIDE:
+func separate_links(a, b, dt, before_sweep = false):
+	if !before_sweep and (a.follow.is_empty() or !a.connected or a.state in INSIDE):
 		return
 	var age = a.clock - a.stop_time
 	var leg = a.state in KICKS
-	if age > (.345 if leg else .244) or a.clock >= Rig.reset_time(a):
+	if !before_sweep and (age > (.345 if leg else .244) or a.clock >= Rig.reset_time(a)):
 		return
 	var side = int(a.side > 0)
 	var base = 9 * side
@@ -1528,7 +1569,7 @@ func separate_links(a, b, dt):
 		var joint = -1
 		var plate = -1
 		var surface_speed = 0.
-		for k in range(first, tip + 1):
+		for k in range(first, first + 1 if before_sweep else tip + 1):
 			var radius = a.vol[1][k]
 			if radius <= 0.:
 				continue
@@ -1555,7 +1596,7 @@ func separate_links(a, b, dt):
 					elif old.dot(delta) <= 0.:
 						n = old.normalized()
 				if n == Vector3.ZERO:
-					n = a.follow.normal
+					n = (b.pos - a.pos).normalized() if before_sweep else a.follow.normal
 				depth = extent + radius - delta.dot(n)
 				axis = inv * n
 				joint = k
@@ -1565,7 +1606,15 @@ func separate_links(a, b, dt):
 		if joint < 0:
 			break
 		if room > .003 and depth > .009 and plate in [5, 6, 7, 14, 15, 16]:
-			var amount = minf(room, depth * lerpf(.66, .22, b.guard))
+			var share = lerpf(.66, .22, b.guard)
+			if before_sweep:
+				# A fast, loaded forearm can clear a loose hand on the
+				# way in. Let the effective mass and closing speed decide
+				# how much of the correction the defender must absorb.
+				var speed = maxf(0., ((a.vol[0][joint] - a.prev[0][joint]) / dt - a.vel).dot(Basis(Y, a.yaw) * axis) / a.height - surface_speed)
+				var weight = strike_mass(a, joint) / b.mass
+				share += (.308 - .063 * b.guard) * smoothstep(.067, .66, speed * weight)
+			var amount = minf(room, depth * share)
 			var give = move_guard(b, plate, Basis(Y, a.yaw) * axis, amount)
 			room -= amount
 			if give > .001:
@@ -1573,7 +1622,7 @@ func separate_links(a, b, dt):
 				best_depth = INF
 		# A folded knee cannot shorten its thigh. Let the suspension
 		# give under a square check before turning the thigh away.
-		if pass_index == 0 and joint == tip - 2 and depth > .018:
+		if !before_sweep and pass_index == 0 and joint == tip - 2 and depth > .018:
 			var upper = (p[link + 1] - p[link]).normalized()
 			var load = smoothstep(.47, .93, axis.dot(upper))
 			if load > 0.:
@@ -1599,6 +1648,18 @@ func separate_links(a, b, dt):
 			axis = (axis + toward * .68).normalized()
 		changed = true
 		var correction = minf(.143, (depth - .002) / a.height)
+		if !leg and joint == tip - 1 and pass_index < 2:
+			# A bent elbow can roll around the line to the glove before
+			# the collision has to divert the whole punch.
+			var chord = (p[link + 2] - p[link]).normalized()
+			var radial = p[link + 1] - (p[link] + p[link + 2]) * .5
+			var leverage = chord.cross(radial).dot(axis) * .47
+			if absf(leverage) > .041:
+				var turn = clampf(-correction / leverage, -.134, .134)
+				var adjust = radial.rotated(chord, turn) - radial
+				p[link + 1] += adjust
+				p[link + 3] = Rig.seat_wrist(p[link + 1], p[link + 2], p[link + 3], .37)
+				correction = maxf(0., correction + adjust.dot(axis) * .47)
 		Rig.project_chain(p, link, leg, length, tip - joint, axis, correction)
 		if a.motor.has("velocity"):
 			# Remove closing speed only. Never drag a hand after an
@@ -1983,6 +2044,10 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 		b.counter *= 1. - .8 * pry
 		b.guard_vel += Basis(Y,b.yaw).x * (2*b.guard_side-1) * 4.1 * pry
 	var force = Integrity.power(damage, recoil)
+	if !finishing and !remote:
+		a.mind.land(block or clash, force)
+		if targets[victim] == i:
+			b.mind.receive(zone, block or clash, force, grab)
 	var ko = Integrity.knockout(zone, b.hp, wear, force, b.strain) if clean else 0.
 	var drop = Integrity.topple(zone, b.balance, force, b.strain, b.hp) if clean else 0.
 	if clean and b.broken[5] >= 0:
@@ -2207,6 +2272,8 @@ func advance(dt):
 	if sky:
 		sky.advance(self, dt)
 	for i in fighters.size():
+		fighters[i].mind.observe(self, i, dt)
+	for i in fighters.size():
 		motion(i, dt)
 	if grip >= 0:
 		grip_time += dt
@@ -2214,13 +2281,24 @@ func advance(dt):
 	for i in fighters.size():
 		var a = fighters[i]
 		var b = fighters[targets[i]]
-		var pressure = targets[targets[i]] == i and MOVES.has(b.state) and b.clock > .1 and b.clock < b.entry + b.exit
-		a.stance.advance(a, b, dt, pressure, (count != null and !count.rising) or result >= 0)
+		a.stance.advance(a, b, dt, a.mind.warning, (count != null and !count.rising) or result >= 0)
 	for a in fighters:
 		Rig.plant(a, dt, a.state in KICKS)
 		a.prev = a.vol
 		a.pose = sample(a, dt)
 		a.vol = Rig.shapes(a)
+	# A raised glove can intercept the forearm of a hook before the
+	# knuckles touch the helmet. Resolve the non-scoring link first, or
+	# the hand can jump back outside the guard on the scoring tick.
+	# The same goes for the knee ahead of a swinging shin or boot.
+	for i in fighters.size():
+		var a = fighters[i]
+		if a.connected or a.state not in MOVES or a.state in GRABS or a.state in INSIDE:
+			continue
+		if a.effect == Spec.FLARE_FX or a.state == "Rocket Knee" or a.held:
+			continue
+		if a.clock >= a.entry - .09 and a.clock <= a.entry + a.exit + dt:
+			separate_links(a, fighters[targets[i]], dt, true)
 	if result != -1:
 		return
 	if team:
@@ -2312,6 +2390,8 @@ func whiffs(dt):
 			b.counter = maxf(b.counter, .36)
 			if b.state == "Slip" and absf(b.slip) > .55:
 				b.duration = minf(b.duration, b.clock + .06)
+			elif b.state in ["Roll", "Pull"] and b.clock > b.duration * .38:
+				b.duration = minf(b.duration, b.clock + .107)
 
 
 func frame():
