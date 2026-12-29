@@ -2516,7 +2516,7 @@ func advance(dt):
 		var tie = fighters[grip].wrestle if a.held or a.grabbed else null
 		if !a.held and a.hoist != Vector2.ZERO:
 			a.hoist = a.hoist.move_toward(Vector2.ZERO, 1.54 * dt)
-		Rig.plant(a, dt, a.state in KICKS or a.state == "Check", tie)
+		Rig.plant(a, dt, a.state in KICKS or a.state == "Check", tie, fighters)
 		a.prev = a.vol
 		a.pose = sample(a, dt)
 		a.vol = Rig.shapes(a)

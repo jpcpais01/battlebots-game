@@ -3,6 +3,7 @@ extends RefCounted
 # by the visible assemblies, collision shapes and replay recorder.
 const Integrity = preload("res://integrity.gd")
 const MatContact = preload("res://mat_contact.gd")
+const FootSpace = preload("res://foot_space.gd")
 const Spec = preload("res://spec.gd")
 const V = Vector3.ZERO
 const Y = Vector3.UP
@@ -271,7 +272,7 @@ static func rebalance(a, dt: float, kicking: bool):
 
 # Limit the landing relative to the loaded ankle. Use the predicted
 # heading so the trailing leg opens the stance before a tight pivot.
-static func place_step(a, goal: Vector3, j: int, yaw: float) -> Vector3:
+static func place_step(a, goal: Vector3, j: int, yaw: float, fighters: Array = [], facing := 0.) -> Vector3:
 	var support: Vector3 = a.feet[1 - j]
 	var right := Basis(Y, yaw).x
 	var side := 2 * j - 1
@@ -279,6 +280,10 @@ static func place_step(a, goal: Vector3, j: int, yaw: float) -> Vector3:
 	var width := span.dot(right) * side
 	var minimum: float = [.349, .304, .435, .298, 0., .38, .334][a.kit[5]] * a.height
 	span += right * side * maxf(0., minimum - width)
+	if !fighters.is_empty():
+		goal = FootSpace.reserve(a, fighters, support + span, j, facing, right, minimum)
+		span = goal - support
+		span += right * side * maxf(0., minimum - span.dot(right) * side)
 	return support + span.limit_length(1.147 * a.height)
 
 
@@ -377,7 +382,7 @@ static func buckle(a, j: int, point: Vector3, impulse: Vector3, committed: bool)
 # One tread has no partner to accept the load. Compress on the planted
 # sole, launch, coast without steering, then absorb the vertical impulse.
 # Flight lives in the solved pose so throw height stays independent.
-static func single_support(a, dt, rot, center):
+static func single_support(a, dt, rot, center, fighters: Array):
 	var j = 1 - a.broken[5]
 	var side = 2 * j - 1
 	var scale1 = a.height
@@ -418,6 +423,8 @@ static func single_support(a, dt, rot, center):
 				a.landing_yaw = yaw + clampf(a.turn_rate * a.step_time, -.42, .42)
 				var follow = (a.vel * .076 + a.catch_step * .52).limit_length(.23 * scale1)
 				a.landing = seat + a.vel * a.step_time + follow
+				var clear = FootSpace.reserve(a, fighters, a.landing, j, a.landing_yaw, rot.x, 0.)
+				a.landing += (clear - a.landing).limit_length(.22 * scale1)
 				a.drive = V
 				a.pressure = V
 	else:
@@ -446,7 +453,7 @@ static func single_support(a, dt, rot, center):
 	return load
 
 
-static func plant(a, dt, kicking = false, tie = null):
+static func plant(a, dt, kicking = false, tie = null, fighters: Array = []):
 	var rot = Basis(Y, a.yaw)
 	balance(a, dt)
 	# Jets unload the contacts. Stale world anchors during a burst or
@@ -508,7 +515,7 @@ static func plant(a, dt, kicking = false, tie = null):
 			return
 		if a.step == absent:
 			a.step = -1
-		var lone = single_support(a, dt, rot, center)
+		var lone = single_support(a, dt, rot, center, fighters)
 		suspend(a, rot, dt, lone, 0.)
 		# Vertical displacement follows the ballistic arc, not the lateral spring.
 		a.transfer.y = lone.y
@@ -568,7 +575,7 @@ static func plant(a, dt, kicking = false, tie = null):
 		var j = int(a.side > 0)
 		var target = center + spread * a.side + rot.z * .29 * a.height
 		var rate = 1. - smoothstep(0., a.blend_time * .8, a.clock)
-		var goal = place_step(a, target, j, a.yaw)
+		var goal = place_step(a, target, j, a.yaw, fighters, a.foot_yaw[j])
 		a.feet[j] = a.feet[j].move_toward(goal, rate * dt * 7. * a.height)
 	if a.step < 0 and !locked and !recovering:
 		# Shift weight before a hard launch. A skidding fighter reaches
@@ -634,12 +641,12 @@ static func plant(a, dt, kicking = false, tie = null):
 				var lead = set_depth if stamping else .124 + .135 * smoothstep(.18, 1.82, a.vel.dot(rot.z))
 				var depth = rot.z.dot(goal - center) / a.height
 				goal += rot.z * maxf(0., lead - depth) * a.height
-			goal = place_step(a, goal, j, a.yaw + turn)
+			var yaw = a.yaw + turn + side * (.154 if j == a.stance.plan else .391)
+			goal = place_step(a, goal, j, a.yaw + turn, fighters, yaw)
 			var reach = minf(.92 * a.height, a.step_time * 4.12)
 			if switch_knee or stamping:
 				reach = minf(reach, a.step_time * 3.9)
 			goal = a.start_foot + (goal - a.start_foot).limit_length(reach)
-			var yaw = a.yaw + turn + side * (.154 if j == a.stance.plan else .391)
 			if x == 0.:
 				a.landing = goal
 				a.landing_yaw = yaw
@@ -717,7 +724,8 @@ static func plant(a, dt, kicking = false, tie = null):
 		# Let only the airborne boot find a new landing under the body.
 		if reach > .2 and release < .58:
 			var j = 1 if a.side > 0 else 0
-			var goal = place_step(a, center + spread * a.side + a.catch_step, j, a.yaw)
+			var goal = place_step(a, center + spread * a.side + a.catch_step, j, a.yaw,
+				fighters, a.yaw + a.side * .255)
 			a.feet[j] = a.feet[j].move_toward(goal, dt * 2.8)
 			a.foot_yaw[j] = rotate_toward(a.foot_yaw[j], a.yaw + a.side * .255, dt * 4.)
 
