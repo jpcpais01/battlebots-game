@@ -57,11 +57,16 @@ func tracking():
 	return true
 
 
-func contact(move, guard):
+func contact(move, guard, body_jab := false):
 	var sim = setup(93, 1.77, guard)
 	var a = sim.fighters[0]
 	var b = sim.fighters[1]
 	sim.attack(0, move)
+	if move == "Jab":
+		# Compare the same shot to a raised guard. A body jab can
+		# still pass underneath it and land directly on the ribs.
+		a.zone = 1 if body_jab else 0
+		a.aim = sim.aim_at(a, b)
 	var hit = 0
 	var slot = -1
 	var target = -1
@@ -84,7 +89,9 @@ func contact(move, guard):
 				direction = -e[11]
 				origin = a.vol[0][slot]
 				assert(a.connected and e[9] == move)
-				if guard:
+				if body_jab:
+					assert(b.guard > .91 and e[2] == "JAB" and target == 1)
+				elif guard:
 					assert(e[2] == "BLOCK")
 		if hit and tick - hit <= 5:
 			var point = a.vol[0][slot]
@@ -118,6 +125,8 @@ func miss():
 
 
 func exchanges():
+	if !contact("Jab", true, true):
+		return false
 	for move in ["Jab", "Cross", "Hook", "Low kick", "High kick"]:
 		var clean = contact(move, false)
 		if !clean:

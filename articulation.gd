@@ -49,6 +49,10 @@ var angular := Vector3.ZERO
 var center := Drive.new()
 var belt := Drive.new()
 var spine := Drive.new()
+# The shoulder yoke can twist against the commanded turn. The controller
+# still has its own velocity when this compliance winds back out.
+var deflection := Vector3.ZERO
+var torsion := Vector3.ZERO
 var guard := [Drive.new(), Drive.new()]
 var compression := {}
 var bends := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
@@ -81,7 +85,23 @@ func absorb(a, slot: int, point: Vector3, impulse: Vector3, support: float, guar
 	# folds it the other way and drives the pelvis back under it.
 	var shock: Vector3 = lever * TORSION[zone] * yield_ratio
 	shock.y *= .51
-	spine.velocity += shock.limit_length(5.2)
+	var arm := zone == 3 or zone == 4
+	spine.velocity += shock.limit_length(5.2) * (.44 if arm else 1.)
+	if zone != 5:
+		var moment := lever
+		var give: float = [1.71, 2.13, 3.08, 5.85, 6.46][zone]
+		if arm:
+			# A bent elbow absorbs shear locally. Load down the
+			# forearm reaches the shoulder as the glove folds into it.
+			var j: int = a.vol[3][slot]
+			var root: Vector3 = a.pose[j * 8]
+			var axis := (root - hit).normalized()
+			var bearing := maxf(0., axis.dot(dv.normalized()))
+			moment = (root - torso.origin).cross(dv).lerp(lever, .46 + .45 * bearing)
+			give *= (.74 + .26 * bearing) * (1.13 if guarded else 1.)
+		moment.y *= .73 if arm else .32
+		var load := moment * give * yield_ratio
+		torsion += load.limit_length(5.26 if arm else 3.56)
 	var base: Vector3 = dv * TRANSLATION[zone] * yield_ratio
 	if zone == 2:
 		base.y -= .32 * dv.length()
@@ -108,6 +128,21 @@ func absorb(a, slot: int, point: Vector3, impulse: Vector3, support: float, guar
 
 
 func release(dt_seconds: float):
+	if deflection != Vector3.ZERO or torsion != Vector3.ZERO:
+		# A slower, heavily damped flex under the short local impact.
+		# Integrate the angular impulse independently of render cadence.
+		const LOSS := 8.6
+		const RATE := 9.3
+		const K := LOSS * LOSS + RATE * RATE
+		var decay := exp(-LOSS * dt_seconds)
+		var cos_t := decay * cos(RATE * dt_seconds)
+		var sin_t := decay * sin(RATE * dt_seconds) / RATE
+		var last := deflection
+		deflection = ((cos_t + LOSS * sin_t) * last + sin_t * torsion).limit_length(.237)
+		torsion = (cos_t - LOSS * sin_t) * torsion - K * sin_t * last
+		if torsion.length_squared() + K * deflection.length_squared() < .00004:
+			deflection = Vector3.ZERO
+			torsion = Vector3.ZERO
 	if !loaded:
 		return
 	# Exact damped spring, peaking at about four simulation steps.
@@ -157,6 +192,8 @@ func reset():
 	look.last = Vector3.ZERO
 	shock = Vector3.ZERO
 	angular = Vector3.ZERO
+	deflection = Vector3.ZERO
+	torsion = Vector3.ZERO
 	center.primed = false
 	belt.primed = false
 	spine.primed = false

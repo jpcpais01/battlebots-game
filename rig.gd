@@ -1819,6 +1819,12 @@ static func solve(kit, p, time):
 		var rotation = drive.spine.advance(chest.basis.get_euler(), drive.dt, 24. * drive.response, 11., 160. * drive.response)
 		chest.basis = Basis.from_euler(rotation)
 		turn = hip_turn + rotation.y
+		if drive.deflection != V:
+			# Impact torque is resolved in chassis space. Turning the
+			# hips into a counter can't reverse the deflection.
+			var flexion = hips.basis.transposed() * Basis.from_euler(drive.deflection) * hips.basis
+			chest.basis = flexion * chest.basis
+			turn += drive.deflection.y
 	if p.has("ground_chest"):
 		# Carry the chest over the newly planted tread on a single arc.
 		# The shoulder sockets and both arms solve from that same frame.

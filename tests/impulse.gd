@@ -57,7 +57,46 @@ func recoil(slot: int, state: String, speed: float, impact: Vector3, releases :=
 	return response
 
 
+func test_yoke():
+	var sim = Bout.new([KITS[0], KITS[1]], 19)
+	var a = sim.fighters[0]
+	var arm = a.body
+	var frame = Basis(Vector3.UP, a.yaw)
+	for j in 2:
+		var slot = 7 + 9 * j
+		var mark = a.vol[0][slot]
+		var push = -frame.z * a.mass * .94
+		var reference = Vector3.ZERO
+		for hz in [60, 30, 120]:
+			arm.reset()
+			arm.absorb(a, slot, mark, push, .35, false, false)
+			assert(arm.deflection == Vector3.ZERO)
+			for tick in int(hz / 10.):
+				arm.release(1. / hz)
+			var turn = arm.deflection
+			# Whichever shoulder is driven back, lean away from
+			# the shot. Twist changes sign when the glove changes.
+			assert(turn.x < -.052 and turn.y * (2 * j - 1) > .022)
+			if hz == 60:
+				reference = turn
+			else:
+				assert(turn.distance_to(reference) < .00001)
+			for tick in 2 * hz:
+				arm.release(1. / hz)
+			assert(arm.deflection == Vector3.ZERO and arm.torsion == Vector3.ZERO)
+		arm.absorb(a, slot, mark, push, 1., false, false)
+		for tick in 6:
+			arm.release(DT)
+		assert(arm.deflection.length() < reference.length())
+		arm.reset()
+		assert(arm.deflection == Vector3.ZERO and arm.torsion == Vector3.ZERO)
+	return true
+
+
 func _init():
+	if !test_yoke():
+		quit(1)
+		return
 	var axis = Vector3(1., .04, 1.63)
 	var knee = recoil(9, "Hold", 7., axis, true)
 	var check = recoil(9, "Check", 7., axis)
