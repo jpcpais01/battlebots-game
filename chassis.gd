@@ -110,14 +110,39 @@ func replace_finish(material):
 	finish_material = material
 
 
-func link(obj, begin, end, axis = Vector3.RIGHT):
+static func link_frame(begin: Vector3, end: Vector3, axis: Vector3) -> Transform3D:
 	var y = (begin - end).normalized()
 	var x = axis.slide(y).normalized()
 	if x.length_squared() < .2:
 		x = Vector3.UP.slide(y).normalized()
-	obj.transform = Transform3D(
+	return Transform3D(
 		Basis(x, y, x.cross(y)).scaled_local(Vector3(1, begin.distance_to(end) / .5, 1)), begin
 	)
+
+
+func link(obj, begin, end, axis = Vector3.RIGHT):
+	obj.transform = link_frame(begin, end, axis)
+
+
+# Sample a single rigid mount directly from a simulation pose. Vents
+# and swinging leads can integrate on the combat clock even when the
+# displayed skeleton is paused, interpolated or showing a replay.
+func mount_frame(parent: Node3D, a: Dictionary, side: int) -> Transform3D:
+	if parent == hips:
+		return a.hip
+	if parent == core:
+		return a.hip * Transform3D(Basis.from_euler(Vector3(0, a.twist, a.lean)), Vector3.ZERO)
+	if parent == chest:
+		return a.hip * a.chest
+	if parent == head:
+		return a.hip * a.chest * a.head
+	var index: int = limbs[side].find(parent)
+	assert(index != -1)
+	var k := 8 * side + index + int(index >= 3)
+	if index == 2 or index == 5:
+		return Transform3D(Basis.from_euler(a[k + 1]), a[k])
+	var roll := 16 + 4 * side + index - int(index >= 3)
+	return link_frame(a[k], a[k + 1], a.get(roll, Vector3.RIGHT))
 
 
 func pose(state, time):

@@ -2,6 +2,84 @@ extends RefCounted
 # Frayed cable and exposed spindle left on the fighter after a complete break.
 const Forge = preload("res://forge.gd")
 const Z := Vector3.BACK
+const STEP := 1. / 60.
+# Longer than a full count, its preceding impact and its saved replay.
+const TICKS := 1200
+const IDENTITY := Vector4(0., 0., 0., 1.)
+var piece: MeshInstance3D
+var anchors: PackedVector3Array
+var rest: PackedVector3Array
+var bobs: PackedVector3Array
+var prev: PackedVector3Array
+var tape: PackedVector4Array
+var tick := 0
+var when: float
+var displayed := -1.
+
+
+func _init(socket: MeshInstance3D, time: float, velocity: Vector3):
+	piece = socket
+	when = time
+	anchors = piece.get_meta("base")
+	var initial = piece.get_meta("ends")
+	tape.resize(TICKS * 4)
+	for i in 4:
+		var offset: Vector3 = initial[i] - anchors[i]
+		rest.append(offset)
+		var p := piece.to_global(initial[i])
+		bobs.append(p)
+		# The leads release at slightly different angles as their
+		# insulation stretches, with the original joint's momentum.
+		var snap := piece.global_basis * Vector3((i - 1.5) * 4., sin(i * 5.) * 6., 6.4)
+		prev.append(p - (velocity + snap) * STEP)
+		tape[i] = IDENTITY
+	display(when)
+
+
+func advance(mount: Transform3D):
+	tick += 1
+	var inverse := mount.basis.inverse()
+	for i in 4:
+		# Inertial pendulum in world space with a spring at the ferrule.
+		# Integrate once per combat step, including through a throw.
+		var root := mount * anchors[i]
+		var neutral := mount.basis * rest[i]
+		var p := bobs[i]
+		var pull := (root + neutral - p) * (37. + i * 19.)
+		var next := p + (p - prev[i]) * (.913 - i * .006) + (pull + Vector3.DOWN * 9.81) * (STEP * STEP)
+		next.y = maxf(next.y, .025)
+		var axis := inverse * (next - root)
+		# Clamp travel to the outside of the joint. The flexible part
+		# can't thread itself through the broken pin on a reversal.
+		axis.z = maxf(.129, axis.z)
+		var q := Quaternion(rest[i].normalized(), axis.normalized())
+		var swing := q.get_angle()
+		if swing > 1.29:
+			q = Quaternion.IDENTITY.slerp(q, 1.29 / swing)
+		prev[i] = p
+		bobs[i] = root + mount.basis * (q * rest[i])
+		tape[(tick % TICKS) * 4 + i] = Vector4(q.x, q.y, q.z, q.w)
+
+
+func display(time: float):
+	if time < when:
+		return
+	var sample_time := clampf((time - when) / STEP, maxi(0, tick + 1 - TICKS), tick)
+	if displayed == sample_time:
+		return
+	displayed = sample_time
+	var at := floori(sample_time)
+	var a := (at % TICKS) * 4
+	var b := (mini(tick, at + 1) % TICKS) * 4
+	var rotations := Projection()
+	var ends := PackedVector3Array()
+	for i in 4:
+		var v := tape[a + i].lerp(tape[b + i], sample_time - at).normalized()
+		rotations[i] = v
+		# The plasma arc must touch the same moving copper as the shader.
+		ends.append(anchors[i] + Quaternion(v.x, v.y, v.z, v.w) * rest[i])
+	piece.set_meta("ends", ends)
+	piece.material_override.set_shader_parameter(&"leads", rotations)
 
 
 # Use the fracture's own coordinates. The cylinder of a severed pivot is
@@ -24,6 +102,7 @@ static func sheared_joint(f, fine):
 
 static func build(parent, p, axis: Vector3, zone, paint, u: Vector3, fine, random):
 	var f = Forge.new(-1, fine)
+	f.st.set_uv(Vector2.ZERO)
 	var span = [.097, .149, .111, .126, .099, .134][zone]
 	var width = .81
 	var gaps = []
@@ -69,9 +148,12 @@ static func build(parent, p, axis: Vector3, zone, paint, u: Vector3, fine, rando
 			last = [root, rim, bend, edge, well]
 	# The lip and liner above use normalized dimensions. Forge rods below
 	# share their local frame and the complete fracture costs one draw.
-	var ends = []
+	var ends := PackedVector3Array()
+	var base := PackedVector3Array()
 	for i in 4:
 		var x = random.randf_range(-.56, -.38) + .3 * i
+		f.st.set_uv(Vector2(-1. - i, x))
+		base.append(Vector3(x, -.03, .44))
 		var color = ["782619", "b67c22", "101927", "c47740"][i]
 		var a = Vector3(x, -.12, .17)
 		var b = Vector3(x * 1.3, .11 * i, .72)
@@ -94,9 +176,13 @@ static func build(parent, p, axis: Vector3, zone, paint, u: Vector3, fine, rando
 		for j in [-1, 1]:
 			f.rod(d, d + Vector3(j * .109, -.19, .092), .023, "d88b51", 4)
 		ends.append(d)
-	var piece = f.finish(parent)
+	var metal = Forge.alloy.duplicate()
+	metal.set_meta("harness", true)
+	var piece = f.finish(parent, metal)
+	piece.extra_cull_margin = .28
 	piece.set_meta("tear", true)
 	piece.set_meta("ends", ends)
+	piece.set_meta("base", base)
 	piece.transform = Transform3D(basis.scaled_local(Vector3.ONE * span), p)
 	piece.visible = false
 	return piece

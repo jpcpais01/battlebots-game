@@ -14,6 +14,22 @@ uniform float residual_heat;
 // 0 compression, 1 arc pitting, 2 thermal blistering, 3 cutting edge.
 // Each mark keeps its process when a newer contact crosses it.
 uniform vec3 scar_modes;
+uniform mat4 leads;
+
+// Negative panel codes belong to the four cut leads of a severed
+// socket. Bend from the clamp and rotate the ferrule as a rigid piece.
+vec3 swivel(vec4 q, vec3 r) {
+	return r + 2. * cross(q.xyz, cross(q.xyz, r) + q.w * r);
+}
+
+void flex_lead(inout vec3 p, inout vec3 n, vec2 tag) {
+	if(tag.x >= -.5) return;
+	vec3 anchor=vec3(tag.y,-.03,.44);
+	float load=smoothstep(.35,1.19,p.z);
+	vec4 q=normalize(mix(vec4(0.,0.,0.,1.),leads[int(-tag.x-.5)],load));
+	p=anchor+swivel(q,p-anchor);
+	n=swivel(q,n);
+}
 
 // A pressed sheet pulls inward, then turns back out into a rolled rim.
 // Measure the radius across the drag direction more narrowly than along

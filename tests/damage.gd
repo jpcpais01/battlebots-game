@@ -175,6 +175,48 @@ func check_scars():
 	assert(arc.older == heat and arc.tear.visible)
 
 
+func check_broken_lines():
+	var wear = b.wear
+	var frame = fighter.pose
+	for parent in [bot.head, bot.core, bot.chest, bot.hips] + bot.limbs[0] + bot.limbs[1]:
+		var side := int(parent in bot.limbs[1])
+		var sampled = bot.global_transform * bot.mount_frame(parent, frame, side)
+		assert(sampled.is_equal_approx(parent.global_transform))
+	var snap = hit(13, 0., 2.2)
+	var wire = snap.cables
+	var first = snap.tear.get_meta("ends")
+	var initial: Vector3 = first[0]
+	var base = fighter.pos
+	var launch: Transform3D = snap.nozzles[0]
+	var saved
+	for j in range(1, 154):
+		var dt = j / 60.
+		fighter.pos = base + Vector3.RIGHT * dt * .64
+		fighter.yaw = PI * .5 + smoothstep(.44, .74, dt) * .67
+		# The display may still be half a tick before the break.
+		if j == 1:
+			wear.seek(snap.when - .008)
+		wear.advance_wounds(snap.when + dt, b.sim.fighters)
+		wear.seek(snap.when + dt)
+		for i in 4:
+			var tip = snap.tear.get_meta("ends")[i]
+			assert(is_equal_approx(tip.distance_to(wire.anchors[i]), wire.rest[i].length()))
+			assert(tip.z > wire.anchors[i].z)
+		if j == 14:
+			saved = snap.tear.get_meta("ends")
+			assert(saved[0].distance_to(initial) > .21)
+	assert(snap.nozzles.has(34))
+	assert(snap.nozzles[3].origin.is_equal_approx(launch.origin + Vector3.RIGHT * 3. * .052 * .64))
+	wear.seek(snap.when)
+	for i in 4:
+		assert(snap.tear.get_meta("ends")[i].is_equal_approx(first[i]))
+	wear.seek(snap.when + 14. / 60.)
+	for i in 4:
+		assert(snap.tear.get_meta("ends")[i].is_equal_approx(saved[i]))
+	assert(snap.tear.mesh.get_surface_count() == 1)
+	print("PASS moving sockets, four independent wire lengths, fixed pressure releases and rewound tips")
+
+
 func check_panels():
 	var wear = preload("res://damage.gd").new()
 	var fixture = Node3D.new()
@@ -322,6 +364,7 @@ func run():
 	fighter = b.sim.fighters[0]
 	bot = b.bots[0]
 	check_scars()
+	check_broken_lines()
 	print("PASS fitted fracture openings, independent burning, scored and arced panels, retained skins and replay")
 	print("PASS grounded arm contacts, damage tracking, all six slots on six kits, replay rewind, bounded sparks, moving jets, Eco, oil and debris")
 	quit()

@@ -7,6 +7,7 @@ render_mode unshaded, cull_disabled, fog_disabled;
 varying float height;
 void vertex() {
 	VERTEX = crushed(VERTEX);
+	flex_lead(VERTEX,NORMAL,UV);
 	height = clamp(-(MODEL_MATRIX * vec4(VERTEX, 1.)).z * .2, 0., 1.);
 }
 void fragment() {

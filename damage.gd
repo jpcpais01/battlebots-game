@@ -8,6 +8,8 @@ const Y = Vector3.UP
 const Z = Vector3.BACK
 const COOL_TIME := 1.08
 const FLAME_TIME := 3.34
+const PUFF_STEP := .052
+const VENT_TIME := 9.
 enum { PRESS, ARC, BURN, CUT }
 var fence_radius := preload("res://spec.gd").FENCE
 var events = []
@@ -18,6 +20,8 @@ var random = RandomNumberGenerator.new()
 var debris = []
 var last_boots := PackedVector4Array()
 var floor_time := 0.
+var vents := []
+var leads := []
 
 
 func _init():
@@ -265,7 +269,56 @@ func coast(t: float):
 				item.body.advance(floor_time, PackedVector4Array(), PackedVector4Array())
 
 
-func record(bot, hit, remaining, broken, when, world):
+func begin_vent(e: Dictionary, mount: Node3D, index: int, velocity: Vector3):
+	var frame: Transform3D = e.tear.global_transform
+	e.mount = mount
+	e.offset = mount.global_transform.affine_inverse() * frame
+	e.fighter = index
+	e.vent_period = 1.81 if e.broken else 2.51
+	e.vent_open = .74 if e.broken else .48
+	e.slot = 1
+	e.vent_time = e.when
+	e.last_frame = frame
+	e.nozzles = {0: frame}
+	e.cables = Harness.new(e.tear, e.when, velocity) if e.broken else null
+	if e.cables:
+		leads.append(e.cables)
+	vents.append(e)
+
+
+func advance_wounds(t: float, fighters: Array):
+	# Save the pose at each release time, even if an entire burst is
+	# crossed between frames. A replay only reads these launch poses.
+	for j in range(vents.size() - 1, -1, -1):
+		var e = vents[j]
+		if !e.cables and (t - e.when >= VENT_TIME or e.tear.has_meta(&"sealed")):
+			vents.remove_at(j)
+			continue
+		if t <= e.vent_time:
+			continue
+		var a = fighters[e.fighter]
+		if e.zone == 4 and a.broken[3] == e.side:
+			# A lost forearm can carry an already-broken wrist away.
+			vents.remove_at(j)
+			continue
+		var root := Transform3D(Basis(Y, a.yaw).scaled(Vector3.ONE * a.height), a.pos + Y * a.air)
+		var frame: Transform3D = root * e.source.mount_frame(e.mount, a.pose, e.side) * e.offset
+		if e.cables:
+			e.cables.advance(frame)
+		while t - e.when < VENT_TIME:
+			var fire_time: float = e.when + floori(e.slot / 32.) * e.vent_period + (e.slot % 32) * PUFF_STEP
+			if fire_time > t:
+				break
+			var u: float = (fire_time - e.vent_time) / (t - e.vent_time)
+			e.nozzles[e.slot] = e.last_frame.interpolate_with(frame, clampf(u, 0., 1.))
+			e.slot += 1
+			if (e.slot % 32) * PUFF_STEP > e.vent_open:
+				e.slot += 32 - e.slot % 32
+		e.vent_time = t
+		e.last_frame = frame
+
+
+func record(bot, hit, remaining, broken, when, world, index: int):
 	# Interpolation can still be displaying the preceding tick when the
 	# next hit arrives. Always extend the latest simulation snapshot.
 	if cursor < events.size():
@@ -333,9 +386,11 @@ func record(bot, hit, remaining, broken, when, world):
 			deepest_event.process if deepest_event else PRESS))
 	var electric = zone in [0, 2, 4] or hit[7] == 1
 	var tip = null
+	var mount = part
 	var contact = mesh.to_global(point)
 	if broken:
 		var joint = socket(bot, zone, side)
+		mount = joint[0]
 		var along = joint[0].global_basis.inverse() * motion
 		var axle = joint[2].normalized()
 		tip = Harness.build(joint[0], joint[1], axle, zone, bot.paint, grain(axle, along), bot.fine, random)
@@ -362,6 +417,10 @@ func record(bot, hit, remaining, broken, when, world):
 		splits.append(tip)
 	if !splits.is_empty():
 		Fracture.open_shell(mat, splits)
+	for expired in retired:
+		# Only the simulation timeline owns emission. Display visibility
+		# can still lag a tick behind or be rewound for a replay.
+		expired.set_meta(&"sealed", true)
 	var entry = {
 		"splits": splits, "retired": retired, "deepest": deepest_event,
 		"node": mesh, "material": mat, "point": point, "axis": axis, "grade": grade,
@@ -373,6 +432,8 @@ func record(bot, hit, remaining, broken, when, world):
 		"start_heat": minf(1., .69 + force) if process == BURN else force
 	}
 	events.append(entry)
+	if tip:
+		begin_vent(entry, mount, index, carried.limit_length(3.) + motion.limit_length(6.) * .16)
 	seek(when)
 
 
@@ -381,6 +442,8 @@ func temperature(entry: Dictionary, t: float) -> float:
 
 
 func seek(t):
+	for cable in leads:
+		cable.display(t)
 	while cursor > 0 and events[cursor - 1].when > t:
 		cursor -= 1
 		var e = events[cursor]

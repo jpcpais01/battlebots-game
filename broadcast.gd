@@ -251,7 +251,7 @@ func react(event):
 	bot.position = a.pos + Vector3.UP * a.air
 	bot.rotation.y = a.yaw
 	bot.pose(a.pose, WALKOUT + sim.clock)
-	wear.record(bot, event, remaining, broken, sim.clock, self)
+	wear.record(bot, event, remaining, broken, sim.clock, self, i)
 	if finale or event[7] >= 0 or event[9] == "Comet":
 		# Save the material point here, before interpolation or a
 		# second strike can move the assembly to another pose.
@@ -841,6 +841,7 @@ func update(dt):
 				react(event)
 			if sim.count:
 				cheer = maxf(cheer, .53 * sim.count.tension())
+			wear.advance_wounds(sim.clock, sim.fighters)
 			wear.advance_floor(sim.clock, sim.fighters, foley)
 			foley.motion(sim)
 			var key = sim.frame()

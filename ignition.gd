@@ -37,6 +37,8 @@ func batch(shader: Shader, capacity: int, priority: int) -> MultiMesh:
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
 	mat.set_shader_parameter("detail" if priority == 3 else "turbulence", preload("res://wear.png"))
+	if priority == 1:
+		mat.set_shader_parameter("plume_atlas", preload("res://vapor.png"))
 	mat.render_priority = priority
 	node.material_override = mat
 	add_child(node)

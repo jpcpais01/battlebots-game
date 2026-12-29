@@ -42,6 +42,8 @@ func _init():
 # immutable within each one, so ordinary frames need no uniform copies.
 func caster_material(source: Material) -> ShaderMaterial:
 	if source is ShaderMaterial:
+		if source.has_meta(&"harness"):
+			return plain.duplicate()
 		var dent = source.get_shader_parameter(&"dent")
 		if dent != null and dent.w > 0.:
 			var worn = ShaderMaterial.new()
@@ -72,6 +74,11 @@ func include_mesh(part: MeshInstance3D):
 		finishes[used] = part.material_override
 		copy.material_override = caster_material(part.material_override)
 		dirty = true
+	if part.has_meta(&"base") and part.material_override.has_meta(&"harness"):
+		var flex = part.material_override.get_shader_parameter(&"leads")
+		if copy.material_override.get_shader_parameter(&"leads") != flex:
+			copy.material_override.set_shader_parameter(&"leads", flex)
+			dirty = true
 	copy.visible = true
 	var pose = part.global_transform
 	if copy.transform != pose:

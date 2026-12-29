@@ -2,6 +2,7 @@ extends Node3D
 # All impacts share two fixed-size batches, even during overlapping bursts.
 const Y = Vector3.UP
 const Z = Vector3.BACK
+const Damage = preload("res://damage.gd")
 enum { MIST, CHIP, OIL, EMBER }
 var sparks
 var vapor
@@ -31,6 +32,7 @@ func batch(shader, capacity, priority):
 	node.material_override.shader = shader
 	if priority == 1:
 		node.material_override.set_shader_parameter("turbulence", preload("res://wear.png"))
+		node.material_override.set_shader_parameter("plume_atlas", preload("res://vapor.png"))
 	node.material_override.render_priority = priority
 	add_child(node)
 	return mm
@@ -74,7 +76,8 @@ func prepare(e, index):
 	e.spray = []
 	e.airborne = 0.
 	e.oil = []
-	var force = e.force
+	var burning: bool = e.process == Damage.BURN and !e.broken
+	var force = e.force * .29 if burning else e.force
 	var up = Y if absf(e.normal.y) < .94 else Z
 	var u = up.cross(e.normal).normalized()
 	var v = e.normal.cross(u)
@@ -86,9 +89,13 @@ func prepare(e, index):
 		var dir = (radial + e.normal * lift).normalized()
 		var velocity = dir * rand.randf_range(1.63, 5.85) * (.54 + force * .89)
 		velocity += e.skid * carry + Y * .39
+		if burning:
+			velocity = velocity * .38 + Y * 1.64
 		var kind = EMBER
 		var width = rand.randf_range(.011, .026)
-		if j % 9 == 1 and e.grade > .51 and e.zone in [1, 2, 3, 5]:
+		if burning:
+			width *= .66
+		elif j % 9 == 1 and e.grade > .51 and e.zone in [1, 2, 3, 5]:
 			kind = OIL
 			velocity *= .37
 			width *= 1.38
@@ -110,12 +117,25 @@ func prepare(e, index):
 
 
 func impact(e, age):
+	if e.process == Damage.BURN and age < 1.46:
+		# A thermal hit sheds incandescent scale and smolders after the
+		# jet clears. Keep the heated plate visible between wisps.
+		for i in range(0, 7, 2 if eco else 1):
+			var drift: float = age - i * .083
+			if drift < 0. or drift > .96:
+				continue
+			var salt: float = e.when + i * .299
+			var smoke: Vector3 = e.contact + e.normal * (.048 + .11 * drift)
+			smoke += Vector3(.127 * cos(13. * salt), drift * (.81 + .14 * sin(i)), .13 * sin(18. * salt))
+			var radius: float = e.radius * .55 + drift * .52
+			var tint := Color(.127, .117, .105, (.52 - i * .044) * (1. - drift))
+			draw_soft(smoke, view.scaled_local(Vector3(radius, radius * 1.36, 1.)), tint, MIST, salt, drift)
 	var flash = 1. - smoothstep(.0, .108, age)
 	if flash > .01:
 		var s = (.24 + .52 * e.force) * flash
 		var tint = Color(.24, .69, 1., flash) if e.charged else Color(1., .51, .127, flash)
 		draw_flare(e.contact, view.scaled_local(Vector3(s, s, 1)), tint, true)
-	if e.force > .39 and age < .48:
+	if e.force > .39 and age < .48 and e.process != Damage.BURN:
 		# A short puff of powdered coating, distinct from a steam leak.
 		var cloud = e.contact + (e.normal + e.skid * .19) * age * .62 + Y * age * .45
 		var size = e.radius + age * .89
@@ -213,7 +233,7 @@ func arc(tip, ends, age, pressure):
 # pose while the damaged arm moves away. Store only those poses, so rewinding
 # also restores a plume in mid-flight with no live particle simulation.
 func plume(e, tip, cycle, burst, active, strength):
-	var step = .052
+	var step = Damage.PUFF_STEP
 	var lifetime = .97
 	var limit = 14 if eco else 32
 	if cycle > active + lifetime or mist_count >= limit:
@@ -238,17 +258,19 @@ func plume(e, tip, cycle, burst, active, strength):
 		var phase = fposmod(e.when * 23. + slot * 2.4, TAU)
 		var pressure = strength * (1. - smoothstep(.0, active, step * j))
 		if !e.jets.has(slot):
-			var spread = tip.basis.x.normalized() * sin(phase) + tip.basis.y.normalized() * cos(phase)
-			e.jets[slot] = [p, axis * (1.53 + pressure * 3.42) + spread * .63]
+			var nozzle: Transform3D = e.nozzles.get(slot, tip)
+			var spread = nozzle.basis.x.normalized() * sin(phase) + nozzle.basis.y.normalized() * cos(phase)
+			e.jets[slot] = [nozzle * Vector3(.36, -.05, .39),
+				nozzle.basis.z.normalized() * (1.53 + pressure * 3.42) + spread * .63]
 		var launch = e.jets[slot]
 		var drift = Vector3(sin(phase) * .17, .39 + age * .54, cos(phase) * .17)
 		var center = launch[0] + launch[1] * (1. - exp(-5.4 * age)) * .185 + drift * age
-		var width = .104 + age * (.89 + .12 * sin(phase))
+		var width = .093 + age * (.628 + .169 * sin(phase))
 		# A pipe can point at the floor during a fall. The gas rolls along
 		# the mat, then rises as the jet slows.
 		center.y = maxf(center.y, width * .28)
-		var alpha = pressure * (1. - smoothstep(.03, lifetime, age))
-		var basis = view * Basis(Z, phase + age * (1.43 if j % 2 else -1.13))
+		var alpha = pressure * (.66 if eco else .457) * (1. - smoothstep(.0, lifetime, age))
+		var basis = view * Basis(Z, sin(phase) * .56 + age * (.92 if j % 2 else -.71))
 		draw_soft(center, basis.scaled_local(Vector3(width, width * 1.21, 1.)),
 			Color(.79, .891, .97, alpha), MIST, phase, age)
 		mist_count += 1
@@ -258,11 +280,11 @@ func vent(e, t, dt, sound, cam):
 	if !e.tear.is_visible_in_tree():
 		return
 	var age = t - e.when
-	var length1 = 1.81 if e.broken else 2.51
+	var length1 = e.vent_period
 	var burst = floori(age / length1)
 	var cycle = fmod(age, length1)
-	var active = .74 if e.broken else .48
-	var strength = (.63 + .37 * e.grade) * (1. - smoothstep(0., 9., burst * length1))
+	var active = e.vent_open
+	var strength = (.63 + .37 * e.grade) * (1. - smoothstep(0., Damage.VENT_TIME, burst * length1))
 	var tip = e.tear.global_transform
 	if cycle <= dt + .001 and t > hiss_at:
 		var pan = view.x.dot(tip.origin - cam.global_position)
@@ -290,7 +312,7 @@ func render(journal, t, cam, sound):
 	for j in range(journal.cursor - 1, -1, -1):
 		var e = journal.events[j]
 		var age = t - e.when
-		if age >= 9.:
+		if age >= Damage.VENT_TIME:
 			break
 		# A later scuff can share the same mesh with a still-open leak.
 		if e.tear:

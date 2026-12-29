@@ -85,6 +85,7 @@ float shade(vec3 p,mat4 body,vec3 source){
 void vertex(){
 	lp=VERTEX;
 	VERTEX=crushed(lp);
+	flex_lead(VERTEX,NORMAL,UV);
 #ifdef OPEN_SEAMS
 	folded=VERTEX;
 #endif
