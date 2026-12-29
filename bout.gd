@@ -1001,6 +1001,9 @@ func sample(a, dt = 0.):
 					Rig.gather(a, pose, dt, p[free_leg], true)
 	if dt > 0. and a.down == 0. and !a.held and (a.state in KICKS or a.state not in MOVES):
 		Rig.guide_guard(a, pose)
+	if (dt > 0. or a.stop_time > 0. and a.state in INSIDE) and a.down == 0. and !a.held and !a.grabbed:
+		var striking = a.state in MOVES and a.state not in KICKS and a.state not in ["Shoulder drive", "Head ram"]
+		Rig.guard_clearance(a, pose, striking)
 	if a.down == 0. and a.air <= 0. and (a.state in KICKS or a.state == "Check" or a.blend_kick):
 		var j = int(a.side > 0)
 		var step_up = Rig.seat_boot(pose, j, a.kit[5])
@@ -1705,6 +1708,7 @@ func move_guard(b, index: int, n: Vector3, depth: float) -> float:
 	var local = Basis(Y, -b.yaw) * -n
 	var link = side * 8
 	Rig.project_chain(b.pose, link, false, .499 * Spec.arm_scale[b.kit[3]], slot - index, local, depth / b.height)
+	Rig.brace_arm(b, b.pose, side)
 	Rig.accept_bend(b, b.pose, link, side, false)
 	b.body.guard[side].constrain(b.pose[link + 2])
 	b.vol = Rig.shapes(b)
@@ -1721,7 +1725,10 @@ func separate_links(a, b, dt, before_sweep = false):
 	var side = int(a.side > 0)
 	var base = 9 * side
 	var tip = base + (11 if leg else 7)
-	var first = tip - (2 if leg else 1)
+	# After contact the elbow can get wedged behind a raised glove.
+	# Resolve it with the forearm, so clearing it later cannot push
+	# a braced hand back through a strike that has already stopped.
+	var first = tip - (2 if leg or !before_sweep else 1)
 	var link = 8 * side + (4 if leg else 0)
 	var inv = Basis(Y, -a.yaw)
 	var p = a.pose
@@ -1793,8 +1800,8 @@ func separate_links(a, b, dt, before_sweep = false):
 			if give > .001:
 				depth = maxf(.003, depth - give)
 				best_depth = INF
-		# A folded knee cannot shorten its thigh. Let the suspension
-		# give under a square check before turning the thigh away.
+		# A folded knee or elbow cannot shorten its upper link. Let
+		# the suspension give before turning the limb away.
 		if !before_sweep and pass_index == 0 and joint == tip - 2 and depth > .018:
 			var upper = (p[link + 1] - p[link]).normalized()
 			var load = smoothstep(.47, .93, axis.dot(upper))

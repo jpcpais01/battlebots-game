@@ -49,6 +49,7 @@ static func glance(sim, a, b, hit, travel: Vector3, dt: float) -> bool:
 	b.pose = old.duplicate()
 	Rig.project_chain(b.pose, link, false, .499 * Spec.arm_scale[b.kit[3]],
 		cuff - j, Basis(Y, -b.yaw) * -normal, move / b.height)
+	Rig.brace_arm(b, b.pose, side)
 	b.vol = Rig.shapes(b)
 	var shift: Vector3 = b.vol[0][cuff] - previous[0][cuff]
 	if shift.length_squared() > .0196 or !clear(a, b, k, j, cuff, normal):

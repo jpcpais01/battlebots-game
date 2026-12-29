@@ -146,6 +146,13 @@ static func post(a, b, side: int):
 		if shift == Vector3.ZERO:
 			break
 		point += shift
+		# A frame across the two collars must still fit outside
+		# the defender's own clavicle and visor as the grip turns.
+		for slot in 3:
+			var diff: Vector3 = point - a.vol[0][slot]
+			var room: float = radius + a.vol[1][slot]
+			if diff.length_squared() < room * room:
+				point = a.vol[0][slot] + diff.normalized() * room
 	if start.distance_squared_to(point) > .000009:
 		point = start + (point - start).limit_length(.107 * a.height)
 		Rig.seat_contact(a, side, Basis(Y, -a.yaw) * (point - a.pos) / a.height)
@@ -222,12 +229,11 @@ static func arm(sim, a, b, side: int):
 		if own and a.state == "Elbow" and a.connected and a.clock == a.stop_time:
 			if index == tip - 2:
 				break
-			var lower: Vector3 = p[k + 2] - p[k + 1]
-			var room := lower - normal * depth * (1. if index == tip else 1.86)
-			p[k + 2] = p[k + 1] + room.normalized() * length
-			p[k + 3] = Rig.seat_wrist(p[k + 1], p[k + 2], p[k + 3], .37)
+			Rig.turn_cuff(a, p, side, normal * depth * (1. if index == tip else 1.86))
 		else:
 			Rig.project_chain(p, k, false, length, tip - index, normal, depth)
+			if !a.grabbed:
+				Rig.brace_arm(a, p, side)
 		if powered:
 			a.motor.velocity -= normal * maxf(0., a.motor.velocity.dot(normal))
 		a.vol = Rig.shapes(a)

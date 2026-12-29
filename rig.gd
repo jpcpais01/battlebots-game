@@ -9,6 +9,9 @@ const Y = Vector3.UP
 const Z = Vector3.BACK
 const X = Vector3.RIGHT
 const DOME := [.19, .175, .217, .18, 0., .192, .181]
+const CHEST := [.276, .24, .307, .223, 0., .286, .258]
+const STERNUM := Vector3(0., .375, .047)
+const HUB := Vector3(0., .205, .05)
 const VISOR := Vector3(0., .047, .046)
 const BOXING := ["Jab", "Cross", "Hook", "Uppercut", "Overhand", "Body hook"]
 const ARM_DRIVES := BOXING + ["Piston Punch", "Lance Strike", "Arc Flash", "Pile Driver", "Elbow", "Crosscut", "Lift Hook"]
@@ -1958,7 +1961,10 @@ static func solve(kit, p, time):
 				# Keep the guide for the resting elbow forward of the socket.
 				# The fast chest rotation can pass through a fixed guard target
 				# and flip the bend plane as the shoulder comes over it.
-				hand = hand.lerp(shoulder + Vector3(-s * .163, .19, .39), inside)
+				var cradle = Vector3(-s * .163, .19, .39)
+				if s != side:
+					cradle = torso.basis * cradle
+				hand = hand.lerp(shoulder + cradle, inside)
 			if j == p.get("guard_side", -1):
 				hand += p.guard_flex
 			hand = hand.lerp(Vector3(.543 * s, 1.723 + absf(haul) * .445, .967), grab)
@@ -2201,11 +2207,16 @@ static func solve(kit, p, time):
 					# Hide the forearm below the leading shoulder, with
 					# the cuff riding the ribs. Folding the links flat
 					# puts the wrist inside the shoulder bearing.
-					aim = Vector3(.34 * s, -.74, -.60)
+					aim = Vector3(.456 * s, -.74, -.60)
 					tuck = Vector3(-.11 * s, .23, .89)
 				elif action == "Head ram":
 					aim = Vector3(.41 * s, -.84, -.27 * thrust)
 					tuck = Vector3(-.16 * s, .56, .86 - .11 * thrust)
+				elif s != side:
+					# Carry the far glove with the rib cage when the lead
+					# shoulder turns past it, even in a very deep drive.
+					aim = torso.basis * Vector3(s * .21, -.76, .436)
+					tuck = torso.basis * Vector3(-s * .39, .971, .41)
 				var upper = (elbow - shoulder).normalized().slerp(aim.normalized(), inside)
 				var lower = (hand - elbow).normalized().slerp(tuck.normalized(), inside)
 				elbow = shoulder + upper * length1
@@ -2507,6 +2518,126 @@ static func guide_guard(a, p: Dictionary):
 		a.body.guard[j].constrain(hand)
 
 
+# Guard targets are only a guide. Check all three rigid centers after
+# the elbow and cuff have turned, including when another bot presses a
+# glove back. The two bearing tangents carry the correction.
+static func clear_plate(p: Dictionary, k: int, length: float, pad: float,
+		tip: float, center: Vector3, radius: float) -> bool:
+	var changed := false
+	var line: Vector3 = p[k + 1] - center
+	var span := radius + .095
+	if line.length_squared() < span * span:
+		project_chain(p, k, false, length, 2, -line.normalized(), span - line.length())
+		changed = true
+	line = p[k + 1].lerp(p[k + 2], .53) - center
+	span = radius + .116
+	if line.length_squared() < span * span:
+		project_chain(p, k, false, length, 1, -line.normalized(), span - line.length())
+		changed = true
+	line = p[k + 2] - center
+	span = radius + pad
+	if line.length_squared() < (span + tip) * (span + tip):
+		line += Basis.from_euler(p[k + 3]).z * tip
+		if line.length_squared() < span * span:
+			project_chain(p, k, false, length, 0, -line.normalized(), span - line.length())
+			changed = true
+	return changed
+
+
+static func seat_guard(a, p: Dictionary, j: int, dome: Vector3, chest: Vector3, hub: Vector3) -> bool:
+	var k := 8 * j
+	var length: float = .499 * Spec.arm_scale[a.kit[3]]
+	var changed := false
+	var bare: bool = a.broken[4] == j
+	var tip: float = 0. if bare else .063 + (p.ram if p.side == 2 * j - 1 else 0.)
+	var pad: float = .052 if bare else Spec.glove_size[a.kit[4]]
+	var other := 1 - j
+	var twin: bool = !bare and a.broken[3] != other and a.broken[4] != other
+	var near: Vector3 = p[other * 8 + 2]
+	var separation := 2. * pad
+	var limit: float = separation + .126 + p.ram
+	twin = twin and near.distance_squared_to(p[k + 2]) < limit * limit
+	if twin:
+		var extension: float = .063 + (p.ram if p.side == 2 * other - 1 else 0.)
+		near += Basis.from_euler(p[other * 8 + 3]).z * extension
+	for pass_id in 5:
+		# Don't let a trailing balance arm fold its wrist back into
+		# its own shoulder when the fighter throws the hips across.
+		var shift := false
+		var line: Vector3 = p[k + 2] - p[k]
+		var room := .488 * length
+		if line.length_squared() < room * room:
+			project_chain(p, k, false, length, 0, -line.normalized(), room - line.length())
+			shift = true
+		if twin:
+			line = p[k + 2] + Basis.from_euler(p[k + 3]).z * tip - near
+			if line.length_squared() < separation * separation:
+				project_chain(p, k, false, length, 0, -line.normalized(), (separation - line.length()) * .62)
+				shift = true
+		if clear_plate(p, k, length, pad, tip, hub, .192):
+			shift = true
+		if clear_plate(p, k, length, pad, tip, chest, CHEST[a.kit[1]]):
+			shift = true
+		if clear_plate(p, k, length, pad, tip, dome, DOME[a.kit[0]]):
+			shift = true
+		if !shift:
+			break
+		changed = true
+	return changed
+
+
+static func brace_arm(a, p: Dictionary, j: int):
+	var torso: Transform3D = p.hip * p.chest
+	seat_guard(a, p, j, torso * p.head * VISOR, torso * STERNUM, p.hip * HUB)
+
+
+static func turn_cuff(a, p: Dictionary, j: int, pressure: Vector3):
+	# Rotate the entire lower link around a planted elbow. The wrist
+	# travels on a sphere, with a cap excluded by the fighter's helmet.
+	var k := 8 * j
+	var hinge: Vector3 = p[k + 1]
+	var link: Vector3 = p[k + 2] - hinge
+	var mount := Basis.from_euler(p[k + 3])
+	var bare: bool = a.broken[4] == j
+	var end := link if bare else link + mount.z * .063
+	var axis: Vector3 = p.hip * p.chest * p.head * VISOR - hinge
+	var room: float = DOME[a.kit[0]] + (.052 if bare else Spec.glove_size[a.kit[4]])
+	var aim := (end - pressure.limit_length(.152)).normalized()
+	var far := axis.length()
+	var reach := end.length()
+	if far > .001 and (aim * reach - axis).length_squared() < room * room:
+		axis /= far
+		var along := clampf((far * far + reach * reach - room * room) / (2. * far * reach), -1., 1.)
+		var tangent := aim.slide(axis)
+		if tangent.length_squared() < .00001:
+			tangent = end.slide(axis)
+			if tangent.length_squared() < .00001:
+				tangent = axis.cross(Y if absf(axis.y) < .9 else X)
+		aim = axis * along + tangent.normalized() * sqrt(1. - along * along)
+	var turn := Basis(Quaternion(end.normalized(), aim.normalized()))
+	p[k + 2] = hinge + turn * link
+	p[k + 3] = (turn * mount).get_euler()
+
+
+static func guard_clearance(a, p: Dictionary, driving: bool):
+	var torso: Transform3D = p.hip * p.chest
+	var dome: Vector3 = torso * p.head * VISOR
+	var chest := torso * STERNUM
+	var hub: Vector3 = p.hip * HUB
+	for j in 2:
+		if a.broken[3] == j:
+			continue
+		var active: bool = driving and int(a.side > 0) == j
+		if active and (a.motor.has("contact") or a.connected and a.clock - a.stop_time < .092):
+			continue
+		if seat_guard(a, p, j, dome, chest, hub):
+			var k := 8 * j
+			accept_bend(a, p, k, j, false)
+			a.body.guard[j].constrain(p[k + 2])
+			if active and a.motor.has("pos"):
+				a.motor.pos = p[k + 2]
+
+
 # Remaining area under a trapezoidal speed profile. An interrupted
 # swing has less time to land, so spend more of it at cruising speed.
 static func return_weight(u: float, ramp: float) -> float:
@@ -2616,9 +2747,35 @@ static func socket(a, j):
 	return j * 9 + (3 if a.broken[3] == j else 4)
 
 
+# A locked hand removes all but one degree of freedom. The elbow
+# still has a circle of travel about the shoulder-to-hand axis. Keep
+# the hinge on the outside of the rib cage while the opponent turns.
+static func elbow_clear(shoulder: Vector3, elbow: Vector3, hand: Vector3,
+		center: Vector3, radius: float) -> Vector3:
+	if elbow.distance_squared_to(center) >= radius * radius or hand.distance_squared_to(shoulder) < .000001:
+		return elbow
+	var axis := (hand - shoulder).normalized()
+	var arm := (elbow - shoulder).slide(axis)
+	var origin := elbow - arm
+	var delta := center - origin
+	var toward := delta.slide(axis)
+	var scale := arm.length() * toward.length()
+	if scale < .00001:
+		return elbow
+	# Intersect the swivel circle with the armor sphere. The nearer
+	# boundary preserves which way the elbow was already passing.
+	var cut := (delta.length_squared() + arm.length_squared() - radius * radius) / (2. * scale)
+	var limit := acos(clampf(cut, -1., 1.))
+	var current := toward.signed_angle_to(arm, axis)
+	var target := limit if current >= 0. else -limit
+	return origin + arm.rotated(axis, target - current)
+
+
 static func bind_arms(a, b, weight, pulling):
 	var inv = Basis(Y, -a.yaw)
 	var length = Spec.arm_scale[a.kit[3]] * .499
+	var chest = a.pose.hip * a.pose.chest * STERNUM
+	var room = CHEST[a.kit[1]] + .115
 	for j in 2:
 		if a.broken[3] == j:
 			continue
@@ -2658,8 +2815,23 @@ static func bind_arms(a, b, weight, pulling):
 			# underneath. Give the incoming guards room to pass.
 			var lane = Vector3(s * .142, .095, -.051) if pulling else Vector3(-s * .063, -.118, -.084)
 			hand += lane * (4. * weight * (1. - weight))
+			if !pulling:
+				# When the opponent turns beyond the back shoulder
+				# the far collar disappears behind the defender's
+				# own ribs. Slide that post down and out along the
+				# breastplate instead of reaching through the body.
+				var outside = (shoulder - chest).normalized()
+				var depth = (hand - chest).dot(outside)
+				if depth < .14:
+					var lost = smoothstep(0., .48, .14 - depth)
+					hand += outside * (.14 - depth) - Y * (.135 * lost)
+					var offset = hand - chest
+					var minimum = room + .115
+					if offset.length_squared() < minimum * minimum:
+						hand = chest + offset.normalized() * minimum
 			hand = shoulder + (hand - shoulder).limit_length(length * 1.994)
 			elbow = joint(shoulder, hand, pole, length)
+			elbow = elbow_clear(shoulder, elbow, hand, chest, room)
 			wrist = seat_wrist(elbow, hand, wrist, .42)
 		var lower: Vector3 = hand - elbow
 		elbow = shoulder + a.body.guide(j * 4, elbow - shoulder, 11., 404.)
@@ -2668,8 +2840,12 @@ static func bind_arms(a, b, weight, pulling):
 		a.pose[k + 1] = elbow
 		a.pose[k + 2] = hand
 		a.pose[k + 3] = wrist
+		if !pulling:
+			# The torso can arrive before the posting arm finishes
+			# turning. Let the loose glove slide over the armor.
+			brace_arm(a, a.pose, j)
 		accept_bend(a, a.pose, k, j, false)
-		a.body.guard[j].constrain(hand)
+		a.body.guard[j].constrain(a.pose[k + 2])
 
 
 # Interpolate the point on the tread through a planted turn. The chord
@@ -2734,7 +2910,7 @@ static func mix_pose(pose, other, fraction, anchored = false, free_leg = -1):
 static func layout(a, mask):
 	var radii = PackedFloat32Array([
 		DOME[a.kit[0]],
-		[.276, .24, .307, .223, 0., .286, .258][a.kit[1]], .192])
+		CHEST[a.kit[1]], .192])
 	var zones = PackedInt32Array([0,1,2])
 	var sides = PackedInt32Array([-1,-1,-1])
 	for j in 2:
@@ -2769,8 +2945,8 @@ static func shapes(a):
 	var points = PackedVector3Array()
 	points.resize(21)
 	points[0] = skull * VISOR
-	points[1] = chest * Vector3(0, .375, .047)
-	points[2] = hips * Vector3(0, .205, .05)
+	points[1] = chest * STERNUM
+	points[2] = hips * HUB
 	for j in 2:
 		var k = j * 8
 		var idx = 3 + j * 9
