@@ -197,8 +197,15 @@ func defend(sim, a, d: float) -> String:
 	var line := label in ["Cross", "Jab", "Piston Punch", "Lance Strike", "Head ram", "Shoulder drive"]
 	var tall := 1. if high else .24
 	var speed := float(a.stats[1]) / 75.
+	var landing: float = 0. if a.step < 0 else a.step_time * (1. - a.phase)
+	var ready: bool = free and a.energy > 8. and landing < .107 and a.air <= 0. and incoming > .079 + landing
+	var sweep := label in ["Low kick", "Reap Kick", "Quake Stomp"]
+	var leg_guard := 0.
+	if !high and ready and (sweep or label in ["Body kick", "Push kick"]):
+		leg_guard = (203. if sweep else 72.) * mobile * (1. - .53 * a.strain)
 	var option = sim.pick({
 		"Block": (12. if tie else 33.) * (.48 + .52 * a.stats[2] / 71.),
+		"Check": leg_guard,
 		"Pull": (21. if line or high else 6.) * pull,
 		"Roll": (23. if !line else 8.) * mobile * tall if !tie and label != "Uppercut" else 0.,
 		"Slip": (31. if line else 9.) * mobile * tall * speed if !tie and !kick else 0.,
@@ -212,6 +219,11 @@ func defend(sim, a, d: float) -> String:
 		a.side = outside
 		if option == "Roll":
 			response = maxf(.388, response)
+	elif option == "Check":
+		# Present the shin on the incoming side. Against a sweeping
+		# leg the advanced boot often has to clear the mat first.
+		a.side = -1 if sweep and rng.randf() < .31 else -outside
+		response = clampf(incoming + .251, .461 + .67 * landing, .658)
 	elif option == "Block":
 		# Protect the ribs or extend a single hand to deflect. A missing
 		# forearm can never form a shield on the lost side.

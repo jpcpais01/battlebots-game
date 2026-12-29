@@ -172,7 +172,7 @@ func impact(hit, defender, broken):
 	var point = hit[6]
 	var zone = hit[3]
 	var move = hit[9]
-	var blocked = hit[2] == "BLOCK"
+	var blocked = hit[2] in ["BLOCK", "CHECK"]
 	var clash = hit[2] == "CLASH"
 	var force = clampf(hit[8] / 260., 0., 1.)
 	# Shear can be high on a long brush with little normal impulse.

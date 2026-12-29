@@ -268,7 +268,7 @@ func react(event):
 	var highlight_hit = event[5] or broken or (damage > 17. and zone < 3)
 	if director and event.size() > 16:
 		highlight_hit = highlight_hit or event[16] == "SAVE" or damage >= 7.
-	if suit and event[2] != "BLOCK" and damage > 8.:
+	if suit and event[2] not in ["BLOCK", "CHECK"] and damage > 8.:
 		var pilot = sim.fighters[event[1]]
 		highlight_hit = highlight_hit or event[9] == "Comet" or pilot.sky.fly
 	if sim.result != -1 or (highlight_hit and replay_cooldown <= 0 and replay_delay < 0):

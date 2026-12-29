@@ -285,10 +285,10 @@ func transition(a, name1, length):
 	if a.state == "Feint" and a.clock < .36:
 		a.blend_from = a.pose
 		a.blend_time = .108
-	elif (MOVES.has(a.state) or falling_boot) and a.clock < a.duration and name1 == "Stagger":
+	elif (MOVES.has(a.state) or a.state == "Check" or falling_boot) and a.clock < a.duration and name1 == "Stagger":
 		a.blend_from = a.pose
 		a.blend_time = Rig.STAGGER_BLEND
-		a.blend_kick = falling_boot or (a.state in KICKS and a.clock > a.entry * Rig.LIFT_START and a.clock < Rig.reset_time(a))
+		a.blend_kick = falling_boot or ((a.state in KICKS or a.state == "Check") and a.clock > a.entry * Rig.LIFT_START and a.clock < Rig.reset_time(a))
 		if a.blend_kick:
 			var j = 0 if a.side > 0 else 1
 			a.blend_pivot = angle_difference(a.foot_yaw[j], a.yaw + a.pose[j * 8 + 7].y)
@@ -304,6 +304,13 @@ func transition(a, name1, length):
 	a.clock = 0.
 	a.state = name1
 	a.duration = length
+	if name1 == "Check":
+		# Shift load to one tread, raise the shield, then reserve
+		# time for a controlled landing even on a missed read.
+		var landing = 0. if a.step < 0 else a.step_time * (1. - a.phase)
+		a.entry = maxf(.115, landing / Rig.LIFT_START)
+		a.exit = maxf(.086, length - .226 - a.entry)
+		a.energy = maxf(0., a.energy - 3.)
 	a.connected = false
 	a.strike_stop = 1.
 	a.stop_time = 0.
@@ -793,6 +800,13 @@ func sample(a, dt = 0.):
 		p.feint = smoothstep(0., .39, beat) * (1. - smoothstep(.39, .87, beat))
 		p.chest_turn = .31 * p.feint
 		p.load = .058 * p.feint
+	if a.state == "Check":
+		var start = a.entry * Rig.LIFT_START
+		var raised = smoothstep(start, start + .17, a.clock)
+		p.shield = raised * (1. - smoothstep(Rig.swing_end(a), Rig.reset_time(a), a.clock))
+		p.hip_turn = a.side * -.17 * p.shield
+		p.chest_turn = a.side * .11 * p.shield
+		p.load = .063 * p.shield
 	if MOVES.has(a.state):
 		var m = MOVES[a.state]
 		var t = a.clock
@@ -929,7 +943,7 @@ func traction(a, desired: Vector3, busy: bool, dt: float):
 	if a.step >= 0 and a.broken[5] < 0:
 		free_leg = a.step
 		load = 1. - .32 * sin(PI * a.phase)
-	elif a.state in KICKS and a.broken[5] < 0 and a.clock >= a.entry * Rig.LIFT_START and a.clock < Rig.reset_time(a):
+	elif (a.state in KICKS or a.state == "Check") and a.broken[5] < 0 and a.clock >= a.entry * Rig.LIFT_START and a.clock < Rig.reset_time(a):
 		free_leg = int(a.side > 0)
 		load = .78
 	elif a.blend_kick and a.clock < a.blend_time and a.broken[5] < 0:
@@ -1237,7 +1251,7 @@ func motion(i, dt):
 			a.drive = Vector3.ZERO
 		a.pos += a.vel * dt
 	a.prev_guard = a.guard
-	var cover = 1. if a.state == "Block" else .46 if a.state == "Angle" else 0.
+	var cover = 1. if a.state in ["Block", "Check"] else .46 if a.state == "Angle" else 0.
 	if a.state in ["Step", "Angle"] and d < 2.67:
 		# Cover the exposed approach when the opponent has a long reach.
 		var deficit = arm_range(b, 1.96) - arm_range(a, 1.96)
@@ -1687,7 +1701,7 @@ func brace_at(a, center: Vector3, direction: Vector3) -> float:
 	for j in 2:
 		if j == a.broken[5] or j == a.step:
 			continue
-		if (a.state in KICKS or a.blend_kick) and j == int(a.side > 0) and a.pose[6 + 8 * j].y > .15:
+		if (a.state in KICKS or a.state == "Check" or a.blend_kick) and j == int(a.side > 0) and a.pose[6 + 8 * j].y > .15:
 			continue
 		var foot = Rig.foot_pressure(a, j)
 		if contacts == 0:
@@ -1871,6 +1885,14 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 	var in_front = (p - b.pos).dot(Basis(Y, b.yaw).z) > .105 * b.height
 	var brace = lerpf(b.prev_guard, b.guard, hit[6])
 	var block = !clash and !grab and guard_link and in_front and brace > .37
+	# Only credit a real interception by the shield, never a state flag.
+	# Catching the support leg or the torso scores normally.
+	var check = false
+	if b.state == "Check" and move in KICKS and !clash and in_front and b.broken[5] < 0:
+		var foot = int(b.side > 0)
+		check = hit[4] in [9 + foot * 9, 10 + foot * 9]
+		check = check and b.pose[6 + foot * 8].y > .31 and b.pose[14 - foot * 8].y <= .145
+		block = block or check
 	if !remote:
 		a.connected = true
 	if !remote and !grab and !burning:
@@ -1896,7 +1918,9 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 	var impulse = (1. + .13) * speed / (1. / drive + 1. / target_mass)
 	var push = (n + (b.pos - a.pos).normalized() * .51).slide(Y).normalized()
 	var absorb = .25 if block else 1.
-	if block and b.kit[3] == 2:
+	if check:
+		absorb = .30
+	elif block and b.kit[3] == 2:
 		absorb = .19
 	if block and move == "Pile Driver":
 		absorb = .91
@@ -1927,7 +1951,11 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 			# the pivot. A planted, fresh chassis can do more work.
 			speed_out = 3.32 + .55 * a.balance + .48 * a.energy / 100.
 		impulse = speed_out / (1. / a.mass + 1. / b.mass)
-	if block:
+	if check:
+		b.energy = maxf(0., b.energy - 2.)
+		b.counter = .636
+		a.unsteady = maxf(a.unsteady, .56 * smoothstep(25., 142., impulse))
+	elif block:
 		b.energy = maxf(0., b.energy - 6.)
 		b.counter = .51
 		if b.state == "Block":
@@ -2218,7 +2246,7 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 		transition(b, "Stagger", stagger)
 	var label = move.to_upper()
 	if block:
-		label = "BLOCK"
+		label = "CHECK" if check else "BLOCK"
 	elif finale:
 		label = finish_move
 	elif knocked and move != "Throw":
@@ -2283,7 +2311,7 @@ func advance(dt):
 		var b = fighters[targets[i]]
 		a.stance.advance(a, b, dt, a.mind.warning, (count != null and !count.rising) or result >= 0)
 	for a in fighters:
-		Rig.plant(a, dt, a.state in KICKS)
+		Rig.plant(a, dt, a.state in KICKS or a.state == "Check")
 		a.prev = a.vol
 		a.pose = sample(a, dt)
 		a.vol = Rig.shapes(a)

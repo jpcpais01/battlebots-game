@@ -1853,6 +1853,19 @@ static func solve(kit, p, time):
 			# Carry the hinge around the extended leg, never through it
 			# as the folded boot swings back under the thigh.
 			bend = bend.normalized().slerp(plane, smoothstep(0., .56, chamber))
+		if s == side and p.has("shield"):
+			# Clear the deck before pointing the toe down. Guide the
+			# knee outward and the heel under it. A rear leg has a
+			# longer travel than the one already out in front.
+			var up = p.shield
+			var arch = 4. * up * (1. - up)
+			var lift = Vector3(s * .282, .204, .939).normalized()
+			var tuck = Vector3(-s * .157, -.961, -.28).normalized()
+			var heel = hip + (lift + tuck) * .595 * leg_len
+			foot = foot.lerp(heel, up) + Vector3(.058 * s, .056, -.041) * arch
+			foot.y = maxf(.125, foot.y)
+			bend = bend.lerp(lift - tuck, up)
+			ankle += Vector3(.647 * up, s * .348, s * .143) * up
 		if drive:
 			bend = drive.hinge(j + 2, foot - hip, bend)
 		knee_pos = joint(hip, foot, bend, .595 * leg_len)
@@ -1872,8 +1885,15 @@ static func solve(kit, p, time):
 			knee_pos = hip + upper
 			var shin = (foot - knee_pos).normalized() * .595 * leg_len
 			foot = knee_pos + drive.guide(j * 4 + 3, shin, 22.7, 628.)
-			if foot.y < .125:
-				foot.y = .125
+			# A fast rear boot can overrun the rising thigh in the
+			# first few frames of a stomp. Lift it clear of the mat as
+			# it leaves its tread, with no change while still planted.
+			var deck = .125
+			if action == "Quake Stomp" and p.kick < .23:
+				var travel = (foot - p.get(j, foot)).slide(Y).length()
+				deck += .074 * smoothstep(0., .287, travel) * (1. - smoothstep(.08, .23, p.kick))
+			if foot.y < deck:
+				foot.y = deck
 				knee_pos = joint(hip, foot, knee_pos - (hip + foot) * .5, .595 * leg_len)
 			if action != "Rocket Knee":
 				p.motor.pos = foot

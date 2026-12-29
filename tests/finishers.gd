@@ -17,9 +17,12 @@ static func prepare(sim, id, owner = 0):
 	# Keep the trigger roll independent of the motion being exercised.
 	# A swept, damaging opening hit is still required by the simulation.
 	sim.finish_rng.seed = 1638
+	# Start near the end of the actual cross. A fixed gap jams a long
+	# forearm on the guard before its knuckles have picked up speed.
+	var reach = sim.arm_range(a, 1.9)
 	for j in 2:
 		var f = sim.fighters[j]
-		f.pos.x = -.87 if !j else .87
+		f.pos.x = reach * (j - .5)
 		f.feet = []
 		Bout.Rig.plant(f, 0.)
 		f.pose = sim.sample(f)

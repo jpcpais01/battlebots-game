@@ -270,7 +270,7 @@ func contact(sim, e, enabled):
 		offer(["broken0", "broken1", "broken2", "broken3"], LEAD, 11, 1.35, .09)
 		if zone == 5:
 			offer(["leg2"], ANALYST, 7, 1.6)
-	if tag == "BLOCK":
+	if tag in ["BLOCK", "CHECK"]:
 		blocks += 1
 		var defender = victim
 		streak = streak + 1 if last_blocker == defender else 1

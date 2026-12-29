@@ -69,8 +69,52 @@ func evade():
 		assert(centers.Slip.z < center.z - .3)
 
 
+func shin_checks():
+	var blocked = 0
+	var beaten = 0
+	for n in 6:
+		for leg in [-1, 1]:
+			for shield in [-1, 1]:
+				var sim = Bout.new([KITS[n], KITS[(n + 3) % 6]], 427 + n)
+				for i in 2:
+					var bot = sim.fighters[i]
+					bot.pos.x = 1.94 * (i - .5)
+					bot.feet.clear()
+					sim.transition(bot, "Hold", 3.)
+				sim.tick(DT)
+				var a = sim.fighters[0]
+				var b = sim.fighters[1]
+				sim.attack(0, "Low kick")
+				a.side = leg
+				var j = int(shield > 0)
+				var mounted = b.feet[1 - j]
+				for tick in 37:
+					if tick == 8:
+						b.side = shield
+						sim.transition(b, "Check", .512)
+					sim.tick(DT)
+					if b.state == "Check":
+						assert(b.feet[1 - j].is_equal_approx(mounted))
+						var foot = b.pose[6 + 8 * j]
+						var toe = foot + Basis.from_euler(b.pose[7 + 8 * j]).z * .23
+						assert(foot.y > .124 and toe.y > .12)
+					for e in sim.events:
+						if e[0] != "hit":
+							continue
+						if e[2] == "CHECK":
+							blocked += 1
+							assert(e[10] in [9 + j * 9, 10 + j * 9])
+							assert(b.pose[6 + 8 * j].y > .31)
+							assert(b.counter > 0. and a.chain == 0)
+						elif e[3] == 5:
+							beaten += 1
+	assert(blocked >= 6 and beaten >= 4)
+	print("Low kicks caught by the shin ", blocked, ", through to the leg ", beaten)
+
+
 func _init():
 	sight()
 	evade()
-	print("PASS delayed recognition, missing guard volumes, forward roll, slip and pull")
+	shin_checks()
+	print("PASS delayed recognition, guard volumes, roll, slip, pull and physical shin checks")
 	quit()
