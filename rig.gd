@@ -355,14 +355,18 @@ static func buckle(a, j: int, point: Vector3, impulse: Vector3, committed: bool)
 		return
 	var lift := smoothstep(.18, 1.75, speed)
 	var release := minf(4.32, speed * 2.66)
+	# Once the tread lets go some of the angular load is carried
+	# away in the translation of the boot, less through the knee.
+	a.body.kickback[j + 2] *= 1. - .36 * lift
 	a.body.scuff = sweep.normalized() * release
 	a.body.scuff.y = (1.51 + 1.97 * lift) * a.height
 	a.step = j
 	a.start_foot = a.feet[j]
 	a.start_yaw = a.foot_yaw[j]
+	a.start_heel = a.heel[j]
 	a.phase = 0.
 	a.step_time = .149 + .113 * lift
-	a.landing = place_step(a, a.start_foot + sweep * .12, j, a.yaw)
+	a.landing = place_step(a, a.start_foot + (sweep * .172).limit_length(.57 * a.height), j, a.yaw)
 	a.landing_yaw = a.start_yaw
 	a.unsteady = maxf(a.unsteady, .37 + .63 * lift)
 
@@ -515,7 +519,8 @@ static func plant(a, dt, kicking = false, tie = null):
 			var from_hip = a.feet[j] - center
 			a.feet[j] = center + from_hip.limit_length(.92*a.height)
 	var speed = a.vel.length()
-	var duration = [.231, .188, .248, .214, 0., .227, .202][legs] / (1. + speed * .31)
+	var tempo: float = [.231, .188, .248, .214, 0., .227, .202][legs]
+	var duration = tempo / (1. + speed * .159)
 	# Open sideways for a shuffle. Preserve the lead/rear stagger on
 	# a forward drive and widen the catch after a strong deflection.
 	# Only swing targets change. The loaded tread stays on its mark.
@@ -591,13 +596,15 @@ static func plant(a, dt, kicking = false, tie = null):
 			a.start_foot = a.feet[a.step]
 			a.start_yaw = a.foot_yaw[a.step]
 			var stride = center + predicted * (a.step * 2 - 1) + a.vel.limit_length(2.45) * (duration + .043)
-			var travel = a.start_foot.distance_to(stride)
-			# A longer reach takes time even at the highest drive speed.
-			a.step_time = maxf(duration, minf(.178, .093 + travel * .081))
+			var travel = a.start_foot.distance_to(stride) / a.height
+			# Long catches cost time. Let an incoming punch shorten
+			# the step, never a full stride at twice the cadence.
+			var carry = .127 + .099 * travel + .25 * (tempo - .204)
+			a.step_time = maxf(duration, minf(.237, carry))
 			if changing:
 				a.step_time = maxf(a.step_time, .134 + travel * .094)
 			if braced and set_time > .115:
-				a.step_time = minf(a.step_time, maxf(set_time, .103 + travel * .073))
+				a.step_time = minf(a.step_time, maxf(set_time, .127 + travel * .081))
 			a.phase = 0.
 
 	var load = V
@@ -609,13 +616,15 @@ static func plant(a, dt, kicking = false, tie = null):
 		var scuff: Vector3 = a.body.scuff
 		# Correct for braking and changing direction early. Commit the last
 		# third of the arc so the moving root cannot drag the landing.
-		if x < .67:
+		# A swept foot follows the impulse before the hip can
+		# correct it. Preserve its launch point on the first tick.
+		if x < .67 and (scuff == V or x > .185):
 			var horizon = (1. - x) * a.step_time + .057
 			var turn = clampf(a.turn_rate * horizon, -.51, .51)
 			var goal = center + spread.rotated(Y, turn) * side + a.vel.limit_length(2.45) * horizon
 			goal += a.drive * minf(.011, .38 * horizon * horizon) + a.catch_step
 			if scuff != V:
-				goal += scuff.slide(Y) * .056
+				goal += scuff.slide(Y) * .027
 			if striking and j == front and set_time > 0.:
 				goal += rot.z * (.091 * smoothstep(.1, 1.4, a.vel.dot(rot.z))) * a.height
 			if (switch_knee or stamping) and j == base:
@@ -623,7 +632,7 @@ static func plant(a, dt, kicking = false, tie = null):
 				var depth = rot.z.dot(goal - center) / a.height
 				goal += rot.z * maxf(0., lead - depth) * a.height
 			goal = place_step(a, goal, j, a.yaw + turn)
-			var reach = minf(.92 * a.height, a.step_time * 5.25)
+			var reach = minf(.92 * a.height, a.step_time * 4.12)
 			if switch_knee or stamping:
 				reach = minf(reach, a.step_time * 3.9)
 			goal = a.start_foot + (goal - a.start_foot).limit_length(reach)
@@ -631,9 +640,12 @@ static func plant(a, dt, kicking = false, tie = null):
 			if x == 0.:
 				a.landing = goal
 				a.landing_yaw = yaw
+				a.start_heel = a.heel[j]
 			else:
-				a.landing = a.landing.move_toward(goal, dt * 2.7 * (1. - x))
-				a.landing_yaw = rotate_toward(a.landing_yaw, yaw, dt * 3.2)
+				var authority = 1. - smoothstep(.19, .67, x)
+				var steer = 1. - exp(-dt * 22.)
+				a.landing += ((goal - a.landing) * steer).limit_length(dt * 1.92) * authority
+				a.landing_yaw = rotate_toward(a.landing_yaw, yaw, dt * 3.2 * authority)
 		# A short counter can start during an existing step.
 		var remaining = minf((1. - x) * a.step_time, until_lift + dt)
 		a.phase = 1. if remaining <= dt else x + dt * (1. - x) / remaining
@@ -642,7 +654,7 @@ static func plant(a, dt, kicking = false, tie = null):
 		# Ease the lateral arc and the toe angle to rest together.
 		var lift = sin(PI * x) ** 2
 		var length_factor = clampf(a.start_foot.distance_to(a.landing) * 2.3, .44, 1.)
-		var clearance = [.104, .116, .084, .094, 0., .092, .119][legs] * length_factor
+		var clearance = [.086, .091, .074, .081, 0., .078, .094][legs] * length_factor
 		clearance *= clampf(a.step_time * 5.7, .66, 1.)
 		var path = a.start_foot.lerp(a.landing, swing)
 		if scuff != V:
@@ -652,8 +664,11 @@ static func plant(a, dt, kicking = false, tie = null):
 			clearance *= 1.04
 		var stride = (a.landing - a.start_foot) / a.height
 		var forward_step = clampf(stride.dot(rot.z) * 2.4, -1., 1.)
-		var open = .031 + .049 * absf(forward_step)
-		a.feet[j] = path + (Y * clearance + rot.x * side * open) * lift * a.height
+		var open = .021 + .042 * absf(forward_step)
+		# Swing around the loaded knee. An oblique shuffle needs
+		# clearance across its path, without a second forward shove.
+		var lateral = rot.x - stride * (rot.x.dot(stride) / maxf(.031, stride.length_squared()))
+		a.feet[j] = path + (Y * clearance + lateral * side * open) * lift * a.height
 		a.foot_yaw[j] = lerp_angle(a.start_yaw, a.landing_yaw, swing)
 		# Toe rises first when stepping back. The available clearance
 		# bounds pitch so a short shuffle cannot dig into the deck.
@@ -719,17 +734,21 @@ static func plant(a, dt, kicking = false, tie = null):
 	# A trailing heel leaves the mat before the toe. Carry the pitch
 	# into the start of the swing, then unload it before touchdown.
 	for j in 2:
+		if j == swing_boot:
+			# Carry the toe push off the mat. Flattening the heel as
+			# soon as this foot was free reversed the ankle in midair.
+			a.heel[j] = a.start_heel * (1. - smoothstep(.054, .72, a.phase))
+			continue
 		var angle = 0.
-		if j != swing_boot and !kicking and !recovering and speed > .25:
+		if !kicking and !recovering and speed > .25:
 			var axis = Basis(Y, a.foot_yaw[j]).z
 			var stride = (center - a.feet[j]).dot(axis) / a.height
 			var pace = smoothstep(.13, 1.8, a.vel.dot(axis))
 			angle = .37 * smoothstep(.235, .736, stride) * pace
-		if j == rear and j != swing_boot:
+		if j == rear:
 			angle = maxf(angle, .34 * push)
-		if j != swing_boot:
-			angle = maxf(angle, pry[j])
-		a.heel[j] = move_toward(a.heel[j], angle, (5. if j == a.step or kicking else 3.1) * dt)
+		angle = maxf(angle, pry[j])
+		a.heel[j] = move_toward(a.heel[j], angle, (5. if kicking else 3.1) * dt)
 
 	# A forward swing rotates that half of the pelvis forward. The
 	# shoulder girdle counters the hip and trails a change in heading.
@@ -2376,7 +2395,7 @@ static func solve(kit, p, time):
 				# A planted foot keeps its mark while the knee buckles.
 				# An unloaded shin can also recoil away from impact.
 				var deflect = drive.flex[j + 2]
-				bend += deflect * 4.2
+				bend += deflect * 4.64
 				if s == side and p.has("shield"):
 					foot += deflect * (1.23 * p.shield)
 					foot.y = maxf(.125, foot.y)

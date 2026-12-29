@@ -206,6 +206,7 @@ func _init(pair, game_seed, upgrade = -1):
 			"held": false,
 			"feet": [],
 			"heel": Vector2.ZERO,
+			"start_heel": 0.,
 			"hoist": Vector2.ZERO,
 			"step": -1,
 			"phase": 0.,

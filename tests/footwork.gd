@@ -18,6 +18,10 @@ var unsupported = 0
 var landings = 0
 var fast = 0
 var stretched = 0
+var swings = 0
+var rushed = 0
+var peak_step = 0.
+var toe_offs = 0
 
 
 func observe(a, old):
@@ -36,6 +40,17 @@ func observe(a, old):
 			stretched += 1
 		var ankle = a.pos + Basis(Vector3.UP, a.yaw) * p * a.height
 		var prior = old.pos + Basis(Vector3.UP, old.yaw) * q * a.height
+		if a.step == j and a.state in Bout.Ringcraft.MOBILE and old.state in Bout.Ringcraft.MOBILE and !a.blend_kick:
+			# A fast change of direction should be absorbed by the
+			# placement of the next step. Observe actual ankle motion.
+			swings += 1
+			var speed = ankle.distance_to(prior) / DT
+			peak_step = maxf(peak_step, speed)
+			rushed += int(speed > 7.)
+			if old.step < 0 and old.heel[j] > .073 and a.phase < .16:
+				toe_offs += 1
+				assert(a.heel[j] >= .9 * old.heel[j])
+				assert(ankle.y >= prior.y - .005)
 		if old.step == j and a.step == -1 and !kicking:
 			landings += 1
 			if (ankle - prior).slide(Vector3.UP).length() > .0167:
@@ -180,7 +195,8 @@ func _init():
 			var old = []
 			for a in sim.fighters:
 				old.append(
-					{"pose": a.pose, "pos": a.pos, "yaw": a.yaw, "step": a.step, "down": a.down}
+					{"pose": a.pose, "pos": a.pos, "yaw": a.yaw, "step": a.step,
+						"down": a.down, "state": a.state, "heel": a.heel}
 				)
 			sim.tick(DT)
 			for k in 2:
@@ -203,6 +219,8 @@ func _init():
 		"/",
 		landings
 	)
+	print("Mobile swing samples ", swings, " rushed ", rushed, " peak m/s ", peak_step, " toe-offs ", toe_offs)
+	assert(swings > 1000 and rushed < swings * .001 and toe_offs > 10)
 	assert(planted > 1000 and slides < planted * .001)
 	assert(stretched == 0)
 	assert(kicks > 100 and unsupported == 0)
