@@ -100,9 +100,7 @@ func gait(kit, side):
 	assert(a.step < 0 and a.vel.length() < .1)
 
 
-func live_loss():
-	# A real low kick through a worn joint. The bot must still be able
-	# to defend, recover its footing and attack with the surviving arm.
+func low_kick(condition: float):
 	var sim = Bout.new([[0, 2, 0, 3, 2, 0], KITS[1]], 1)
 	for i in 2:
 		var actor = sim.fighters[i]
@@ -111,17 +109,35 @@ func live_loss():
 		sim.transition(actor, "Block", .8)
 	sim.tick(DT)
 	var b = sim.fighters[1]
-	var mass = b.mass
-	b.mounts[4] = .025
-	b.mounts[5] = .025
-	b.parts[5] = b.durability[5] * .025
+	# Repeat a clean contact with the same fall and rupture rolls
+	# (.845, .073). Only the worn joint should shear.
+	sim.outcomes.seed = 20
+	b.mounts[4] = condition
+	b.mounts[5] = condition
+	b.parts[5] = b.durability[5] * condition
 	sim.attack(0, "Low kick")
+	for i in 45:
+		sim.tick(DT)
+		for event in sim.events:
+			if event[0] == "hit" and event[1] == 0:
+				assert(event[3] == 5 and event[9] == "Low kick")
+				return sim
+	assert(false, "Missed the stationary shin")
+
+
+func live_loss():
+	# The bot must still be able to defend, recover its footing and
+	# attack with the surviving arm after an actual low kick.
+	var sound = low_kick(1.).fighters[1]
+	assert(sound.broken[5] < 0 and sound.parts[5] < sound.durability[5])
+	var mass = sound.mass
+	var sim = low_kick(.025)
+	var b = sim.fighters[1]
+	assert(b.broken[5] == 0 and b.vol[1][9] == 0.)
 	var attacked = false
 	var airborne = false
 	for i in 420:
 		sim.tick(DT)
-		if b.broken[5] < 0:
-			continue
 		assert(b.mass == mass - Bout.Spec.MASS[5][b.kit[5]] * .5 and b.broken[5] == 0)
 		for slot in [8, 9, 10, 11]:
 			assert(b.vol[1][slot] == 0.)
@@ -131,7 +147,8 @@ func live_loss():
 		# gauntlet as well as an ordinary punch. Check the real link.
 		if b.state in Bout.PUNCHES or b.state == "Arc Flash":
 			assert(sim.striking_slot(b) == 7 + 9 * int(b.side > 0))
-			attacked = attacked or b.clock > b.entry
+			if b.clock >= b.entry and b.clock - DT < b.entry:
+				attacked = b.step < 0 and b.preload_time <= 0.
 		if attacked and airborne:
 			break
 	assert(attacked and airborne)

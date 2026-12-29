@@ -11,6 +11,7 @@ const X = Vector3.RIGHT
 const DOME := [.19, .175, .217, .18, 0., .192, .181]
 const VISOR := Vector3(0., .047, .046)
 const BOXING := ["Jab", "Cross", "Hook", "Uppercut", "Overhand", "Body hook"]
+const ARM_DRIVES := BOXING + ["Piston Punch", "Lance Strike", "Arc Flash", "Pile Driver", "Elbow", "Crosscut", "Lift Hook"]
 const ROUND_KICKS := ["Low kick", "Body kick", "High kick"]
 const BALL := .23
 const TOE := [.251, .253, .255, .296, 0., .26, .271]
@@ -389,7 +390,10 @@ static func single_support(a, dt, rot, center):
 		# Keep the sole fixed through small hip turns. Open the foot
 		# toward the new heading only when the tread clears the floor.
 		var pivot = absf(angle_difference(a.foot_yaw[j], yaw))
-		var chase = drift > .19 or pivot > .54
+		# A planted boot can drive the hand. Defer a small pivot until
+		# recoil, but still recover from being knocked off the support.
+		var bracing = a.state in ARM_DRIVES and a.clock < a.entry + a.exit and a.load_error < .72
+		var chase = drift > (.37 if bracing else .19) or pivot > (.89 if bracing else .54)
 		if a.hop_wait <= 0. and (chase or a.preload_time > 0.) and !a.held:
 			var duration = lerpf(.137, .061, smoothstep(.2, .61, drift))
 			a.preload_time += dt
@@ -529,8 +533,7 @@ static func plant(a, dt, kicking = false, tie = null):
 	var recovering = a.blend_kick
 	# Set the front boot before a hand strike, allowing a shorter step
 	# with a jab. An urgent catch can still break the stance.
-	var striking = a.state in BOXING or a.state in ["Piston Punch",
-		"Lance Strike", "Arc Flash", "Pile Driver", "Elbow", "Crosscut", "Lift Hook"]
+	var striking = a.state in ARM_DRIVES
 	var set_time = a.entry + .24 * a.exit - a.clock
 	var braced = striking and set_time <= duration and a.clock <= swing_end(a)
 	# A lead knee has no driving range with the other boot stranded

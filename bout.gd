@@ -422,6 +422,13 @@ func choose(i, d):
 	var range1 = arm_range(a, 1.96)
 	var advantage = range1 - arm_range(b, 1.96)
 	var gap = projected_gap(a, b, d)
+	var single = a.broken[5] >= 0
+	var landing = (1. - a.phase) * a.step_time if single and a.step >= 0 else 0.
+	if single and !threat and gap <= range1 and a.balance > .38:
+		# An incoming opponent is a chance to hit without chasing.
+		# Pressure is useful only if we can actually arrest the hop.
+		var planting = smoothstep(.0, .094, a.hop_wait) if a.step < 0 else 1. - smoothstep(.015, .104, landing)
+		pressure += .44 * planting * (1. - a.load_error)
 	var breaking = follow and !mind.intent.keep_punching(a, b, gap)
 	if breaking:
 		follow = false
@@ -446,10 +453,11 @@ func choose(i, d):
 		var outside = (b.pos - a.pos).normalized().cross(Y).dot(a.pos)
 		if absf(outside) > .38:
 			a.orbit = -signf(outside)
-	if a.broken[5] >= 0 and (a.step >= 0 or a.preload_time > 0. or a.load_error > .54):
-		# Catch the moving chassis before choosing another committed attack.
+	if single and (landing > .065 or a.preload_time > 0. or a.load_error > .54):
+		# Read again just before touchdown. Loading the shoulder late
+		# in the descent gets the hand moving from a planted base.
 		option = "Block"
-		length = .16
+		length = maxf(.048, landing - .044) if a.step >= 0 else .094
 	elif (count and !team) or b.down > 0. or b.rest > 0:
 		option = "Circle"
 	elif threat and !follow and rand.randf() < (.826 if mind.react else .52) * defense / pressure:
@@ -515,7 +523,7 @@ func choose(i, d):
 		var close = gap < 1.891
 		var fast = s[1] / 68.
 		var strength = s[0] / 75.
-		var mobility = 0. if a.broken[5] >= 0 else 1.
+		var mobility = 0. if single else 1.
 		var pool = {
 			"Jab": 18 * fast,
 			"Cross": (15 + 9 * a.chain) * strength,
@@ -557,6 +565,9 @@ func choose(i, d):
 		pool["Push kick"] *= footing
 		pool["Low kick"] *= sqrt(footing)
 		pool["Jab"] *= 1. + .43 * a.load_error
+		if single:
+			pool["Jab"] *= 1.56
+			pool["Overhand"] *= .55
 		if b.balance < .5:
 			pool["Low kick"] *= 1.65
 		if abs(b.slip) > .3:
@@ -1234,6 +1245,12 @@ func motion(i, dt):
 			circle = lerpf(a.lateral * a.orbit, a.mind.drift * 1.34, pressure * .74) * (.35 + .65 * stride)
 			if intent.ready:
 				circle = intent.lateral(a, a.mind.drift, stride)
+			if a.broken[5] >= 0:
+				# Settle the one remaining contact when already within
+				# reach. Repeated lateral hops waste the available opening.
+				var settle = smoothstep(.06, .46, approach)
+				walk *= .34 + .66 * settle
+				circle *= .18 + .63 * settle
 		elif a.state == "Angle":
 			var room = minf(2.62, maxf(arm_range(a, 2.17) + .16, arm_range(b, 1.96) + .13))
 			walk = clampf((d - room) * 4.7, -1.76, .32)
@@ -1270,6 +1287,11 @@ func motion(i, dt):
 				circle = a.orbit * .62 * a.mind.protect
 		if !moving or a.clock < a.entry or a.clock > a.entry + a.exit:
 			tracking = true
+		if a.broken[5] >= 0 and a.state in Rig.ARM_DRIVES and a.clock < a.entry + a.exit:
+			# Shorten the lunge over one foot. The remaining travel
+			# must come from the hip and shoulder or the punch misses.
+			walk = clampf(walk, -.24, .38)
+			circle *= .18
 	# A torque-limited turn settles onto the line to the opponent. Keep
 	# the existing commitment window during the actual strike.
 	var error = angle_difference(a.yaw, atan2(dir.x, dir.z))
