@@ -1904,6 +1904,16 @@ static func solve(kit, p, time):
 		var climb = p.ground_chest.slerp(over_knee, smoothstep(0., .568, progress))
 		var blend = smoothstep(.34, .61, progress)
 		chest.basis = (hips.basis.inverse() * climb).slerp(chest.basis, blend)
+		if p.bare and progress < .43:
+			# A stripped wrist loses the depth of the knuckles. Keep the
+			# belt within reach of the planted cuff until the boot takes
+			# the weight, so a short forearm won't skid as it straightens.
+			var cuff = p.floor_pose * p.rest_pose[p.post * 8 + 2]
+			cuff.y = .028
+			var socket = hips * chest * Vector3(Spec.span[body] * post_side, Spec.socket_y[body], 0.)
+			var reach = socket - cuff
+			var cuff_load = smoothstep(.085, .22, progress) * (1. - smoothstep(FRONT_SET, .43, progress))
+			hips.origin += (reach.limit_length(arm_len * .987) - reach).limit_length(.081) * cuff_load
 	var head = Transform3D(
 		Basis.from_euler(
 			Vector3(

@@ -371,17 +371,25 @@ func catch_pads(a, t: float, land: float):
 	var hip = pelvis(a, t, tilt, 1.)
 	var center = hip * start.chest.origin.lerp(rest.chest.origin, tilt)
 	var spine = trunk(1.)
-	# Resolve one normal impulse for the fastest closing support.
-	# Adding all three would count a flat landing three times.
+	# Resolve one normal impulse. Multiple plates can cross within a
+	# single substep. The one that reaches the floor first sets the
+	# rebound and sound, even when the opposite edge is moving faster.
+	# Once seated, oppose the fastest remaining inward motion.
+	var impact = first_pad < 0
+	var first_offset := 0.
 	var closing = 0.
 	var slot = -1
 	for i in back_pads.size():
 		var y = center.y + (spine * back_pads[i]).y
 		var approach = (pad_height[i] - y) / H
-		if y <= .001 and approach > closing:
+		pad_height[i] = y
+		if y > .001 or approach <= 0.:
+			continue
+		var offset = clampf(y / approach, -H, 0.) if impact else 0.
+		if offset < first_offset or (offset == first_offset and approach > closing):
+			first_offset = offset
 			closing = approach
 			slot = i
-		pad_height[i] = y
 	if slot < 0:
 		return
 	var radial = spine * back_pads[slot]
@@ -391,7 +399,6 @@ func catch_pads(a, t: float, land: float):
 	# Once seated, the same force has to turn the trunk around the hip.
 	var mobility = .58 * (1. - smoothstep(-.046, .008, land))
 	var inverse_mass = arm * arm + 2.7 * axle * axle + mobility
-	var impact = first_pad < 0
 	var impulse = minf(8., closing) * (1. + (rim_bounce if impact else 0.)) / inverse_mass
 	if impact:
 		# Report left, right or center separately from which exposed
@@ -400,7 +407,7 @@ func catch_pads(a, t: float, land: float):
 		first_pad = 2 if absf(contact_x) < .11 else int(contact_x > 0.)
 		first_shell = shell_slots[slot]
 		closing_speed = closing * a.height
-		catch_time = t + clampf(pad_height[slot] / closing, -H, 0.)
+		catch_time = t + first_offset
 		recoil_rate += clampf(-axle * impulse * .57, -2.6, 2.6)
 	# Correct penetration about both axes using the rotational
 	# effective mass. A shoulder on edge rolls the chassis flat.

@@ -54,9 +54,10 @@ func check_arc(kit, lift, hz):
 func check_bout(jab_tick = 9):
 	# Reproduce the interrupted jab directly. Footwork changes can
 	# change which attack the AI chooses in a complete seeded bout.
-	# The ram extends sooner than the old straight. The jab at tick
-	# nine exposes the forearm. At ten and eleven the glove catches it.
-	var glove_clash = jab_tick > 9
+	# At nine the jab gets through but exposes the forearm. At ten
+	# the piston clips the elbow. One more tick puts the glove in
+	# the path of the ram before either can land cleanly.
+	var glove_clash = jab_tick >= 11
 	var sim = Bout.new([KITS[0], KITS[1]], 17)
 	for j in 2:
 		var fighter = sim.fighters[j]
@@ -76,6 +77,10 @@ func check_bout(jab_tick = 9):
 		var striking = a.state == "Jab" and a.clock >= a.entry
 		sim.tick(DT)
 		for e in sim.events:
+			if jab_tick == 10 and e[0] == "hit":
+				assert(striking and e[1] == 0 and e[2] == "PISTON PUNCH" and e[10] == 5)
+				assert(!e[5] and a.knocks == 0)
+				return
 			if glove_clash and e[0] == "hit":
 				assert(striking and e[2] == "CLASH" and !e[5] and a.knocks == 0)
 				return
@@ -324,6 +329,31 @@ func launch(kit, velocity: Vector3, height: float):
 	return trace
 
 
+func check_pad_timing():
+	# Both supports cross the mat in one tick. The slower shoulder
+	# crosses 6 ms before the sample, the faster one only 1 ms before.
+	# Reversing the pad order must preserve contact time and material.
+	for first in 2:
+		var sim = Bout.new([KITS[3], KITS[2]], 9)
+		var a = sim.fighters[0]
+		var fall = Bout.Knockdown.new(a, a.vol[0][0], Vector3.LEFT * a.mass, 0., DT)
+		var t = a.fall_span
+		var center = fall.pelvis(a, t, 1., 1.) * fall.rest.chest.origin
+		var inv = fall.trunk(1.).transposed()
+		fall.back_pads.clear()
+		fall.pad_height.clear()
+		for i in 2:
+			var speed = 3. if i == first else 6.
+			var y = -speed * (.006 if i == first else .001)
+			fall.back_pads.append(inv * Vector3((i * 2 - 1) * .45, y - center.y, -.28))
+			fall.pad_height.append(y + speed * Bout.Knockdown.H)
+			fall.shell_slots[i] = 3 if i == first else 1
+		fall.catch_pads(a, t, 0.)
+		assert(fall.first_pad == first and fall.first_shell == 3)
+		assert(absf(fall.catch_time - (t - .006)) < .00001)
+		assert(absf(fall.closing_speed - 3. * a.height) < .001)
+
+
 func check_direction(kit):
 	var left = launch(kit, Vector3(-2., 0., -.75), 2.1)
 	var right = launch(kit, Vector3(2., 0., -.75), 2.1)
@@ -493,6 +523,7 @@ func check_tucked_arm(maker, side):
 
 
 func run():
+	check_pad_timing()
 	var cues = 0
 	for maker in Bout.Spec.FACTORIES:
 		for side in 2:
@@ -536,6 +567,7 @@ func run():
 	# legs under the full wing assembly both need additional clearance.
 	check_deck([1, 3, 0, 3, 0, 1])
 	check_deck([3, 1, 3, 2, 3, 3])
+	check_bout(12)
 	check_bout(11)
 	check_bout(10)
 	check_bout()
