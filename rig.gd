@@ -900,6 +900,12 @@ static func sequence(a, p, kicking):
 			# the lower leg whip across. A stopped shin can still carry
 			# the waist a short way around the planted leg.
 			var high = p.high
+			# Raise the thigh before unfolding the knee. A high kick
+			# needs to reach face level outside the elbows, so the
+			# instep can travel across the guard instead of up into it.
+			p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .113, t) * (1. - smoothstep(end + .027, reset, t))
+			p.rising_arc = smoothstep(-.224 - .351 * high, .639 - .192 * high, progress)
+			p.sweep = smoothstep(-.091, 1.073 + .038 * high, progress)
 			var planted = smoothstep(-.86, .15, phase) * (1. - back)
 			var wheel = smoothstep(-.57, .41, minf(phase, a.strike_stop + .173)) * settle
 			var cut = smoothstep(-.19, .73, minf(phase, a.strike_stop + .234)) * settle
@@ -1196,24 +1202,31 @@ static func roundhouse(p, hip: Vector3, plant: Vector3, length: float) -> Vector
 	# travels around the *outside* of the guard and then cuts in.
 	# Opening a short, vertical shin first used to run into the leg
 	# while the boot was still moving away from the contact line.
-	var lane := clampf(p.arc / (.51 + high * .238), .79, 1.19)
-	var arc := 1.712 + (lane - 1.) * 1.21 - high * .16
 	var open := smoothstep(.015, .74 - .22 * high, u)
-	var yaw: float = azimuth * open + s * (arc - (arc + .49) * u + .118 * sin(PI * u)) + p.cast * sin(PI * u)
-	var pitch := lerpf(-.829 + .441 * high, elevation, open) + .089 * sin(PI * u)
-	var radius := lerpf(length * .681, minf(length, offset.length() + .17), smoothstep(.061, .744, u))
+	var arc_phase := sin(PI * u)
+	var yaw: float
+	var pitch: float
+	var radius: float
 	if p.move == "Cyclone Kick":
 		# Rise outside, flatten out across the guard. On an empty
 		# swing carry the toe well beyond the far shoulder.
 		var rise: float = p.rising_arc
-		yaw = azimuth * rise + s * (2.03 - 2.68 * u + .452 * sin(PI * u)) + p.cast * sin(PI * u)
+		yaw = azimuth * rise + s * (2.03 - 2.68 * u + .452 * arc_phase)
 		pitch = lerpf(-.319, elevation - .016, rise) - .038 * u
 		radius = lerpf(length * .605, length, smoothstep(.018, .427, u))
 	elif p.move == "Reap Kick":
 		var hook := smoothstep(.402, .931, u)
 		radius = lerpf(length * .548, length, smoothstep(.097, .686, u)) - .033 * hook
-		yaw = azimuth * open + s * (1.697 - 1.632 * u - .756 * hook + .18 * sin(PI * u)) + p.cast * sin(PI * u)
+		yaw = azimuth * open + s * (1.697 - 1.632 * u - .756 * hook + .18 * arc_phase)
 		pitch = lerpf(-.409, clampf(elevation, -.49, -.294) - .084 * hook, smoothstep(.18, .664, u))
+	else:
+		var rise: float = p.rising_arc
+		var lane := clampf(p.arc / (.51 + high * .238), .79, 1.19)
+		var arc := 1.712 + (lane - 1.) * 1.21 - high * .16
+		yaw = azimuth * open + s * (arc - (arc + .49) * u + (.118 + .276 * high) * arc_phase)
+		pitch = lerpf(-.829 + .319 * high, elevation, rise) + .046 * sin(PI * rise) + .063 * high * rise
+		radius = lerpf(length * .637, minf(length, offset.length() + .17), smoothstep(.013, .582 - .179 * high, u))
+	yaw += p.cast * arc_phase
 	var ray := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
 	var leg := ray * radius
 	# Roll the instep inward as the boot descends, leaving enough
@@ -1225,9 +1238,7 @@ static func roundhouse(p, hip: Vector3, plant: Vector3, length: float) -> Vector
 			leg.y = floor_y + room * room / .36
 	var gather := Vector3(.12 * s, -.52, .31)
 	leg = leg.lerp(gather, smoothstep(0., .77, release))
-	var lift := smoothstep(0., .94, p.chamber)
-	if p.move == "Cyclone Kick":
-		lift = p.chamber
+	var lift: float = smoothstep(0., .94, p.chamber) if p.move == "Reap Kick" else p.chamber
 	return plant.lerp(hip + leg, lift)
 
 

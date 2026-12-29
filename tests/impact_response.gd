@@ -98,6 +98,11 @@ func _init():
 				assert(velocity.y > 3.5 and velocity.z > 2.5)
 			"Reap Kick":
 				assert(velocity.x > 6. and velocity.y < .5)
+			"High kick", "Body kick", "Low kick":
+				# The shin gets up to level before crossing the guard.
+				# A boot going straight up through the elbows can get
+				# the same hit count but has the wrong impact direction.
+				assert(velocity.x > 5. and absf(velocity.y) < .68 * velocity.x)
 			"Cyclone Kick":
 				assert(velocity.x > 6. and velocity.z > 6.)
 			"Quake Stomp", "Axe Heel":
