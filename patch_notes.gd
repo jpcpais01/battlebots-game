@@ -1,6 +1,7 @@
 extends Control
 # Newest first. Keep the whole history available on phones without a connection.
 const RELEASES = [
+	["1.3.0", "Inside the fight", "Watch a feint draw a guard, a shin turn aside a kick or a counter catch an opening. Bots change leads, fight for balance and use four new strikes. Powered blows have new motion and effects. Damaged armor buckles and sheds fragments. Update both phones before a private match."],
 	["1.2.2", "Faces in the crowd", "Watch the front rows lean forward, follow a strike and break into cheers. Fans in all four arenas have new faces, clothing and gestures. The closest seats get extra detail in Full. Eco keeps the changing expressions and reactions."],
 	["1.2.1", "In the stands", "Fans at ringside turn to follow the action, clap, film and rise to their feet. Look for festival lamps and café windows in Portugal, the observation wheel on Tokyo Bay and painted temple galleries at Tiger Ridge. The three courts have new surfaces, stairs and railings."],
 	["1.2.0", "Three new arenas", "Open Play and tap Arenas. Choose the red rails and sand of Praça do Sol in Portugal, the neon waterfront of Tokyo Bay in Japan or the mountain courtyard of Tiger Ridge in Bhutan. Your choice carries over to 2v2, cups and your view of multiplayer fights. Grand Arena is still available."],
