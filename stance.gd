@@ -1,0 +1,137 @@
+extends RefCounted
+
+# A fighter keeps working between strikes. The two sides have independent
+# timing, and the weight shift begins before the shoulder and searching
+# glove follow it. All distances here are in chassis space. No render
+# clock, random draw in a sample, or extra pose just for the camera.
+const Spec = preload("res://spec.gd")
+var timing := RandomNumberGenerator.new()
+var breath := 0.
+var breath_rate := 0.
+var beat := 0.
+var period := 0.
+var aim := Vector3.ZERO
+var weight := Vector3.ZERO
+var compression := 0.
+var roll := 0.
+var turn := 0.
+var pitch := 0.
+var chin := 0.
+var lift := 0.
+var reach := 0.
+var tired := 0.
+var opening := 0.
+var relax := 0.
+var slack := 0.
+var off_line := 0.
+var paw := 0.
+var loaded := 0.
+var swing := 0.
+var shoulder := 0.
+var recovering := false
+
+
+func _init(seed_value: int):
+	timing.seed = seed_value
+	breath = timing.randf_range(-PI, PI)
+	breath_rate = timing.randf_range(2.44, 3.43)
+	period = timing.randf_range(.27, .61)
+	beat = timing.randf_range(0., period)
+	off_line = timing.randf_range(-.9, .9)
+	shoulder = timing.randf_range(-1., 1.)
+	paw = timing.randf()
+
+
+func advance(a, b, dt: float, threatening: bool, waiting: bool):
+	if a.down > 0. or a.air > .04:
+		recovering = true
+		return
+	if recovering:
+		weight = Vector3.ZERO
+		relax = 0.
+		loaded = 0.
+		recovering = false
+	var facing := Basis(Vector3.UP, a.yaw)
+	var range_ratio: float = a.pos.distance_to(b.pos) / a.height
+	var close := 1. - smoothstep(1.63, 2.45, range_ratio)
+	var pressure := smoothstep(.3, 2.4, -b.vel.dot(facing.z))
+	var forward := clampf(a.vel.dot(facing.z) * .59, -1., 1.)
+	var across := clampf(a.vel.dot(facing.x) * .63, -1., 1.)
+	var demand := 1. - smoothstep(5., 74., a.energy)
+	demand += .34 * (1. - smoothstep(0., 105., a.hp))
+	tired = lerpf(tired, minf(1., demand), 1. - exp(-2.7 * dt))
+	breath += breath_rate * (1. + .53 * tired) * dt
+	beat += dt
+	if beat >= period:
+		beat -= period
+		var quick := 1. if threatening or pressure > .61 else 0.
+		period = timing.randf_range(.26, .64) * clampf(sqrt(a.mass / 134.) + .18 * tired - .14 * quick, .71, 1.34)
+		# Change lanes without alternating mechanically. Prefer to clear
+		# the line of an approaching shoulder, more so after a clean hit.
+		var change := -.54 * off_line + timing.randf_range(-.84, .84)
+		var away := -signf((b.vol[0][0] - a.pos).dot(facing.x))
+		off_line = clampf(change + away * (.37 * pressure + .28 * a.strain), -1., 1.)
+		shoulder = timing.randf_range(-1., 1.)
+		paw = timing.randf() * (1. - .51 * tired)
+	var phase := beat / period
+	var spring := sin(PI * phase)
+	var reset := float(waiting and !a.held and !a.grabbed)
+	relax = lerpf(relax, reset, 1. - exp(-dt * (3.4 if waiting else 10.)))
+	var ready: float = (1. - relax) * (1. - .86 * a.limp) * (1. - .7 * a.guard)
+	var action := 1. if a.state in ["Step", "Angle", "Retreat", "Circle", "Block", "Feint"] else 0.
+	opening = lerpf(opening, action, 1. - exp(-13. * dt))
+	var free := opening * ready
+	var urgency := minf(1., float(threatening) * .65 + pressure * .43 + a.strain * .52)
+	var settle := 1. - exp(-9. * dt)
+	var tension := clampf(close * .58 + urgency * .55 + a.guard * .85, 0., 1.)
+	loaded = lerpf(loaded, tension, settle)
+	var inhale := sin(breath)
+	var pulse := spring * spring
+	# Load the legs on entry and breathe out behind a high guard. In
+	# the pocket the head can travel farther than the center of mass.
+	aim = Vector3(
+		(.083 * off_line + .052 * across) * free,
+		(-.037 - .059 * loaded + .046 * pulse * (1. - .41 * tired)) * free,
+		(.075 * forward + .074 * shoulder - .087 * pressure) * free
+	)
+	weight = weight.lerp(aim, settle)
+	compression = .034 * tired + a.strain * .043 - .015 * inhale * (1. + tired)
+	roll = lerpf(roll, (-off_line * .136 - .092 * across) * free, settle)
+	turn = lerpf(turn, (.073 + .192 * shoulder - .12 * across) * free, settle)
+	pitch = lerpf(pitch, (.085 + .087 * loaded + .072 * forward) * free + .098 * tired - .103 * relax, settle)
+	chin = lerpf(chin, .083 * loaded - .051 * forward + .019 * inhale, settle)
+	# The lead measures range and withdraws as the pocket collapses.
+	# The other glove comes up to protect the open side.
+	var showing := smoothstep(1.71, 2.24, range_ratio) * (1. - smoothstep(2.67, 3.6, range_ratio))
+	var reach_aim := showing * (.08 + .197 * paw * pulse) - .102 * close
+	reach = lerpf(reach, reach_aim * free, 1. - exp(-16. * dt))
+	lift = lerpf(lift, (.13 * loaded - .117 * tired + .093 * shoulder) * free, settle)
+	swing = lerpf(swing, .081 * sin(breath - 1.) + .078 * across, settle)
+	slack = lerpf(slack, relax * (1. - .14 * pulse), settle)
+
+
+# Use the actual helmet and socket, including compression, roll, slip and
+# recoil. A fixed world-height guard leaves a ducking head behind its hands.
+func glove(kit, face: Vector3, socket: Vector3, side: int, guard: float) -> Vector3:
+	var lead := side < 0
+	var arm: float = Spec.arm_scale[kit[3]]
+	var pad: float = Spec.glove_size[kit[4]]
+	var width := .141 + pad + (.04 if lead else .024)
+	var height := -.299 if lead else -.163
+	var depth := (.405 + reach + .63 * (arm - 1.)) if lead else .204
+	var goal := face + Vector3(side * width, height + lift * (1. if lead else .57), depth)
+	# When the torso turns, let the upper arm follow the plate. A
+	# jammed hand must stay in front of its own advancing shoulder.
+	var elbow_room := socket + Vector3(-side * .128, .039 if lead else .138, arm * (.56 if lead else .415))
+	goal = goal.lerp(elbow_room, .27)
+	var shell := face + Vector3(side * (.046 + .77 * pad), -.003 if lead else -.041, .341 + .027 * float(lead))
+	if kit[1] == 3:
+		shell.z += .063
+	goal = goal.lerp(shell, guard)
+	goal.z = maxf(goal.z, socket.z + .249 * arm)
+	if slack > .001:
+		# During the count keep eyes on the opponent but drop the elbows,
+		# letting the hands hang and swing with the walk to neutral.
+		var hang := socket + Vector3(side * (.139 + swing), -arm * (.78 - side * swing), .29 + side * swing)
+		goal = goal.lerp(hang, slack)
+	return goal

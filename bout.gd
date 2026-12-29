@@ -3,6 +3,7 @@ const Spec = preload("res://spec.gd")
 const Integrity = preload("res://integrity.gd")
 const Knockdown = preload("res://knockdown.gd")
 const Articulation = preload("res://articulation.gd")
+const Stance = preload("res://stance.gd")
 const Rig = preload("res://rig.gd")
 const Y = Vector3.UP
 # Load, drive, recover, energy cost, desired engagement range, effective
@@ -20,7 +21,7 @@ const MOVES = {
 	"Clinch": [.217, .241, .614, 13, 1.32, .08, 0., 0.],
 	"Throw": [.303, .237, .716, 21, 1.34, .173, 0., 0.],
 	"Piston Punch": [.295, .166, .437, 21, 2.14, .186, .035, 0.],
-	"Arc Flash": [.218, .156, .339, 16, 1.83, .12, .414, .354],
+	"Arc Flash": [.218, .156, .339, 16, 1.83, .12, .554, .354],
 	"Pile Driver": [.398, .252, .513, 24, 1.62, .24, .194, -.609],
 	"Lance Strike": [.245, .149, .397, 18, 2.27, .125, 0., 0.],
 	"Solar Flare": [.275, .615, .32, 21, 2.45, .029, .116, .0],
@@ -125,6 +126,7 @@ func _init(pair, game_seed, upgrade = -1):
 			"stroke": Vector3.ZERO,
 			"motor": {},
 			"body": Articulation.new(),
+			"stance": Stance.new(game_seed ^ (0x4ab79d * (i + 1))),
 			"limp": 0.,
 			"preload_time": 0.,
 			"hop_wait": 0.,
@@ -740,8 +742,11 @@ func sample(a, dt = 0.):
 	}
 	if a.down > 0.:
 		a.fall.recovery(a, p, inv)
-	elif a.reach_back != Vector3.ZERO:
-		p.counterweight = inv * a.reach_back
+	else:
+		if !sky or !a.sky.fly:
+			p.stance = a.stance
+		if a.reach_back != Vector3.ZERO:
+			p.counterweight = inv * a.reach_back
 	for j in 2:
 		p[j] = inv * (a.feet[j] - a.pos) / a.height
 		var yaw = angle_difference(a.yaw, a.foot_yaw[j])
@@ -1418,7 +1423,7 @@ func stop_strike(a, b, hit, dt, clash = false, block = false):
 		# motor. The legs can still yield as the root carries through
 		# the last fraction of the tick. Keep the planted soles fixed.
 		var surface = a.vol[0][k] + hit[2] * a.vol[1][k]
-		var correction = (hit[1] - surface).limit_length(.069 * a.height)
+		var correction = (hit[1] - surface).limit_length(.095 * a.height)
 		if correction.length_squared() > .000016:
 			a.body.center.value += Basis(Y, -a.yaw) * correction / a.height
 			a.pose = sample(a)
@@ -2183,6 +2188,11 @@ func advance(dt):
 	if grip >= 0:
 		grip_time += dt
 	constrain(dt)
+	for i in fighters.size():
+		var a = fighters[i]
+		var b = fighters[targets[i]]
+		var pressure = targets[targets[i]] == i and MOVES.has(b.state) and b.clock > .1 and b.clock < b.entry + b.exit
+		a.stance.advance(a, b, dt, pressure, (count != null and !count.rising) or result >= 0)
 	for a in fighters:
 		Rig.plant(a, dt, a.state in KICKS)
 		a.prev = a.vol

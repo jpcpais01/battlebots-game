@@ -14,6 +14,9 @@ static func prepare(sim, id, owner = 0):
 	var a = sim.fighters[owner]
 	var b = sim.fighters[1 - owner]
 	sim.finishers[owner] = id
+	# Keep the trigger roll independent of the motion being exercised.
+	# A swept, damaging opening hit is still required by the simulation.
+	sim.finish_rng.seed = 1638
 	for j in 2:
 		var f = sim.fighters[j]
 		f.pos.x = -.87 if !j else .87
@@ -31,8 +34,8 @@ static func prepare(sim, id, owner = 0):
 	a.aim = b.vol[0][0]
 
 const Finisher = Bout.Finisher
-# At the final bell these seeds roll a qualifying hit on the actual swept opener.
-const SEEDS = [197, 13, 63, 7, 13, 63]
+# These seed the fighters' motion at the final bell.
+const SEEDS = [197, 13, 0, 7, 13, 63]
 var game
 
 

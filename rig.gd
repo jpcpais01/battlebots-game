@@ -7,6 +7,8 @@ const V = Vector3.ZERO
 const Y = Vector3.UP
 const Z = Vector3.BACK
 const X = Vector3.RIGHT
+const DOME := [.19, .175, .217, .18, 0., .192, .181]
+const VISOR := Vector3(0., .047, .046)
 const BALL := .23
 const TOE := [.251, .253, .255, .296, 0., .26, .271]
 const STAGGER_BLEND := .15
@@ -965,6 +967,7 @@ static func posted_hand(p, kit, j, shoulder, goal, pole, length, wrist, elbow):
 static func solve(kit, p, time):
 	var idle = p.is_empty()
 	var drive = p.get("body")
+	var posture = p.get("stance")
 	var body = kit[1]
 	var legs = kit[5]
 	var arms = kit[3]
@@ -974,6 +977,9 @@ static func solve(kit, p, time):
 		if idle
 		else sin(time * [7.2, 8.5, 6.1, 7.63, 0., 6.67, 8.03][kit[5]]) * [.022, .032, .011, .019, 0., .016, .027][kit[5]]
 	)
+	if posture:
+		wave = sin(posture.breath)
+		bounce = 0.
 	var wind = p.get("wind", 0.)
 	var punch = p.get("hit", 0.)
 	var side = p.get("side", -1)
@@ -1033,7 +1039,7 @@ static func solve(kit, p, time):
 	var low = limp * .115 + load + abs(slip) * .155 + block * .05 + grab * .123 + step * .028
 	low += p.get("sink", 0.) + strain * .107
 	bounce *= 1. if idle else .46 * (1. - .94 * step) * (1. - down)
-	var rhythm = sin(time * 5.31 + p.get("stride", 0.) * .47) * .49
+	var rhythm = 0. if posture else sin(time * 5.31 + p.get("stride", 0.) * .47) * .49
 	var sway = (
 		(1. - down) * (1. - block) * (1. - kick) * (1. - punch) * (1. - grab) if !idle else 0.
 	)
@@ -1049,6 +1055,8 @@ static func solve(kit, p, time):
 			+ (rhythm * .094 - tilt.x * .58 + transfer.x * 1.15) * sway
 		)
 	)
+	if posture:
+		base_turn += posture.turn
 	var hip_turn = base_turn * .38 + p.get("hip_turn", 0.)
 	var chest_turn = base_turn * .62 + p.get("chest_turn", 0.)
 	if down > 0.:
@@ -1060,7 +1068,7 @@ static func solve(kit, p, time):
 	chest_turn -= 1.47 * stride_twist + turn_lag
 	var turn = hip_turn + chest_turn
 	var shift = (
-		sin(time * [3.47, 4.96, 2.1, 2.93, 0., 3.12, 4.23][legs]) * [.031, .047, .015, .034, 0., .023, .041][legs] * sway
+		(0. if posture else sin(time * [3.47, 4.96, 2.1, 2.93, 0., 3.12, 4.23][legs])) * [.031, .047, .015, .034, 0., .023, .041][legs] * sway
 		+ recoil.x * .16
 		+ slip * .286
 		- side * (.13 * kick + .065 * chamber)
@@ -1176,6 +1184,9 @@ static func solve(kit, p, time):
 	# Sit into the escaping momentum while the shoulders and
 	# the free arm reach back across the supporting leg.
 	pelvis += transfer + counter * .091
+	if posture:
+		pelvis += posture.weight
+		pelvis.y -= posture.compression
 	if down > 0.:
 		# Sit on the hip fairings, leaving room for the widest core.
 		var seat = maxf([.171, .241, .191, .137, 0., .174, .169][legs], [.147, .16, .186, .13, 0., .161, .155][kit[2]])
@@ -1258,6 +1269,9 @@ static func solve(kit, p, time):
 		- back_stop * down
 		+ rise * .85 - weight * .105 + push * .115 + settle * .046
 	)
+	if posture:
+		body_pitch += posture.pitch
+		bank += posture.roll
 	var chest = Transform3D(
 		Basis.from_euler(
 			Vector3(
@@ -1287,17 +1301,30 @@ static func solve(kit, p, time):
 		),
 		Vector3(0, Spec.neck[body], [.064, .037, .086, .013, 0., .062, .051][body])
 	)
+	var torso = hips * chest
+	if posture:
+		# Counter-rotate the neck through the *composed* spine and belt.
+		# Keep the visor on the opponent through a tuck, dip or shoulder
+		# roll. A twisting strike can outrun the bearing's travel.
+		var crest = torso.basis * head.basis
+		var gaze = Basis.from_euler(Vector3(
+			.043 + .063 * block + .49 * posture.chin + .51 * recoil.z,
+			turn * .051, -.091 * slip - .42 * recoil.x
+		))
+		var turn_limit = .57 / maxf(.01, crest.z.angle_to(gaze.z))
+		head.basis = torso.basis.inverse() * crest.slerp(gaze, minf(.81, turn_limit))
 	if drive:
 		# Rotate around the center of the helmet bearing. The sweep and
 		# rendered head always use the same local pivot.
-		var bearing = Vector3(0., .047, .046)
-		var at = head * bearing
-		head.basis = Basis.from_euler(drive.look.value + drive.shock) * head.basis
-		head.origin = at - head.basis * bearing
+		var at = head * VISOR
+		var adjustment = Basis.from_euler(drive.look.value + drive.shock)
+		head.basis = torso.basis.inverse() * adjustment * torso.basis * head.basis
+		head.origin = at - head.basis * VISOR
 	if action == "Head ram":
 		head.basis = Basis(X, .37 * thrust - .14 * inside) * head.basis
 		head.origin.z += .074 * thrust
-	var torso = hips * chest
+	var face = torso * head.origin
+	var dome = torso * (head * VISOR)
 	var frame = {
 		"hip": hips,
 		"chest": chest,
@@ -1335,29 +1362,34 @@ static func solve(kit, p, time):
 			wrist = Vector3(pitch, -s * inward, s * (.14 + lead * .16))
 			hand = elbow + Basis.from_euler(wrist).z * length1
 		else:
-			hand = Vector3(s * .285, 1.967 + bounce - low - .132 * lead, .403 + .21 * lead)
-			hand += Vector3(s * .027 * wave, 0, -wave * .028)
 			var extension = 0.
-			# The resting position accommodates each assembly's mass and reach.
-			hand += Vector3(
-				[.03, .024, -.023, .014, .017, .01, .02][kit[4]] * s,
-				[-.061, -.106, .037, -.024, -.056, -.032, -.079][kit[4]],
-				[.015, .065, -.028, .137, 0., .008, .076][kit[3]] * lead
-			)
-			hand += Vector3(.034 * rhythm, .059 * sin(time * 6.13 + s), .077 * rhythm * s) * sway
-			hand += (
-				Vector3(
-					[.063, .017, -.068, .062, 0., .042, .035][arms] * s,
-					[-.068, -.088, .078, .034, 0., .021, -.061][arms],
-					[.041, .14, .044, .154, 0., .06, .126][arms] * lead
+			if posture:
+				hand = posture.glove(kit, face, shoulder, s, block)
+				hand += lag * (1. - .76 * block)
+			else:
+				hand = Vector3(s * .285, 1.967 + bounce - low - .132 * lead, .403 + .21 * lead)
+				hand += Vector3(s * .027 * wave, 0, -wave * .028)
+				# The resting position accommodates each assembly's mass and reach.
+				hand += Vector3(
+					[.03, .024, -.023, .014, .017, .01, .02][kit[4]] * s,
+					[-.061, -.106, .037, -.024, -.056, -.032, -.079][kit[4]],
+					[.015, .065, -.028, .137, 0., .008, .076][kit[3]] * lead
 				)
-				* sway
-			)
-			var guard_depth = .628 if p.get("deep_guard", false) else .527
-			hand = hand.lerp(Vector3(s * .144, 2.135 - low, guard_depth + .025 * s), block)
-			hand += transfer + tilt * .55 + lag * (1. - .74 * block)
+				hand += Vector3(.034 * rhythm, .059 * sin(time * 6.13 + s), .077 * rhythm * s) * sway
+				hand += (
+					Vector3(
+						[.063, .017, -.068, .062, 0., .042, .035][arms] * s,
+						[-.068, -.088, .078, .034, 0., .021, -.061][arms],
+						[.041, .14, .044, .154, 0., .06, .126][arms] * lead
+					)
+					* sway
+				)
+				var guard_depth = .628 if p.get("deep_guard", false) else .527
+				hand = hand.lerp(Vector3(s * .144, 2.135 - low, guard_depth + .025 * s), block)
+				hand += transfer + tilt * .55 + lag * (1. - .74 * block)
 			hand += Vector3(-turn_lag * .46, 0., s * (.33 * stride_twist + .16 * turn_lag))
-			hand += Vector3(slip * .31, .072 * step, 0.) + recoil * .46
+			if !posture:
+				hand += Vector3(slip * .31, .072 * step, 0.) + recoil * .46
 			if strain > 0.:
 				# An arm on the outside opens while the inside glove
 				# stays closer to the cheek. Keep guard and attack priority.
@@ -1446,6 +1478,9 @@ static func solve(kit, p, time):
 							hand += Vector3(.289 * s, -.42, .038) * fold
 				else:
 					var cover = Vector3(s * .23, 2.09 - .4 * low, .434)
+					if posture:
+						cover = face + Vector3(s * (.121 + Spec.glove_size[kit[4]]), -.065, .192)
+						cover.z = maxf(cover.z, shoulder.z + .247)
 					if action == "Lance Strike":
 						cover = Vector3(.747 * s, 1.62, -.16)
 					hand = hand.lerp(cover, shoulder_drive * .86)
@@ -1516,6 +1551,16 @@ static func solve(kit, p, time):
 					drive.guard[j].primed = true
 			elif drive:
 				hand = drive.guard[j].advance(hand, drive.dt, 25. * drive.response, 8.8, 128. * drive.response)
+			if posture and hand.distance_squared_to(dome) < .21 and !p.has("tip"):
+				# The bent elbow brings the cuff up from below. Keep the
+				# knuckles on the outside of the helmet as it ducks.
+				var knuckles = hand + Vector3(0., .045, .038)
+				var clearance = DOME[kit[0]] + Spec.glove_size[kit[4]]
+				var line = knuckles - dome
+				if line.length_squared() < clearance * clearance:
+					line.x = s * maxf(.085, s * line.x)
+					line.z = maxf(.058, line.z)
+					hand += (line.normalized() * clearance + dome - knuckles).limit_length(.073)
 			hand = shoulder + (hand - shoulder).limit_length(length1 * 1.994)
 			if drive:
 				drive.guard[j].constrain(hand)
@@ -1568,6 +1613,20 @@ static func solve(kit, p, time):
 				var lower = (hand - elbow).normalized().slerp(tuck.normalized(), inside)
 				elbow = shoulder + upper * length1
 				hand = elbow + lower * length1
+				# Fold the arm around the helmet. The elbow is the striking
+				# surface here, so preserve it and rotate only the forearm
+				# to the nearest point on its sphere outside the shell.
+				var cap = dome - Vector3(0., .045, .038)
+				var room = DOME[kit[0]] + Spec.glove_size[kit[4]]
+				if hand.distance_squared_to(cap) < room * room:
+					var axis = cap - elbow
+					var gap = maxf(.0001, axis.length())
+					axis /= gap
+					var along = clampf((gap * gap + length1 * length1 - room * room) / (gap * 2.), -length1, length1)
+					var tangent = lower.slide(axis)
+					if tangent.length_squared() < .0001:
+						tangent = axis.cross(Y if absf(axis.y) < .9 else X) * s
+					hand = elbow + along * axis + tangent.normalized() * sqrt(maxf(0., length1 * length1 - along * along))
 			var flex = .34 - extension * .21
 			if progress > 0. and progress < .47 and s == post_side:
 				var seated = posted_hand(p, kit, j, shoulder, hand, pole, length1, wrist, elbow)
@@ -1955,7 +2014,7 @@ static func mix_pose(pose, other, fraction, anchored = false, free_leg = -1):
 # including retries after contact. Never edit a previous tick's geometry.
 static func layout(a, mask):
 	var radii = PackedFloat32Array([
-		[.19, .175, .217, .18, 0., .192, .181][a.kit[0]],
+		DOME[a.kit[0]],
 		[.276, .24, .307, .223, 0., .286, .258][a.kit[1]], .192])
 	var zones = PackedInt32Array([0,1,2])
 	var sides = PackedInt32Array([-1,-1,-1])
@@ -1990,7 +2049,7 @@ static func shapes(a):
 		a.geometry = data
 	var points = PackedVector3Array()
 	points.resize(21)
-	points[0] = skull * Vector3(0, .047, .046)
+	points[0] = skull * VISOR
 	points[1] = chest * Vector3(0, .375, .047)
 	points[2] = hips * Vector3(0, .205, .05)
 	for j in 2:
