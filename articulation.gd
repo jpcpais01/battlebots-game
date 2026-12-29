@@ -54,6 +54,9 @@ var compression := {}
 var bends := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 var axes := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 var knee_clearance := Vector2.ZERO
+# Initial world-space velocity if an impact takes a tread off the deck.
+# The standing leg, not a root displacement, must arrest this motion.
+var scuff := Vector3.ZERO
 # Independent compliance at the two elbow and two knee bearings. The
 # drives still solve the requested movement under the external load.
 var flex := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
@@ -148,6 +151,7 @@ func track(ray: Vector3, dt_seconds: float, gain: float):
 func reset():
 	compression.clear()
 	knee_clearance = Vector2.ZERO
+	scuff = Vector3.ZERO
 	look.value = Vector3.ZERO
 	look.velocity = Vector3.ZERO
 	look.last = Vector3.ZERO

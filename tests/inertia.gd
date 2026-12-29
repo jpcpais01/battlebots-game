@@ -230,7 +230,54 @@ func check_lane():
 	return true
 
 
+func check_tread(kit, j, dt):
+	var sim = Bout.new([kit, KITS[1]], 91)
+	var a = sim.fighters[0]
+	var mark = a.feet[j]
+	var anchor = a.feet[1 - j]
+	var side = j * 2 - 1
+	var sweep = Basis(Vector3.UP, a.yaw).x * side
+	var origin = a.vol[0][j * 9 + 11]
+	# Same cross-mat impulse. The downward load pins the tread.
+	Rig.buckle(a, j, origin, a.mass * (sweep - 2. * Vector3.UP), false)
+	assert(a.step < 0 and a.body.scuff == Vector3.ZERO)
+	# A leg is never knocked free if it would leave no support.
+	a.broken[5] = 1 - j
+	Rig.buckle(a, j, origin, a.mass * sweep, false)
+	assert(a.step < 0)
+	a.broken[5] = -1
+	Rig.buckle(a, j, origin, a.mass * sweep, true)
+	assert(a.step < 0)
+	Rig.buckle(a, j, origin, a.mass * sweep, false)
+	assert(a.step == j and a.body.scuff.dot(sweep) > .5 and a.feet[j] == mark)
+	var lift = 0.
+	var across = 0.
+	var duration = a.step_time
+	for tick in ceili(duration / dt) + 1:
+		Rig.plant(a, dt)
+		a.pose = sim.sample(a, dt)
+		assert(a.feet[1 - j].distance_to(anchor) < .001)
+		var line = a.feet[j] - mark
+		lift = maxf(lift, line.y)
+		across = maxf(across, line.dot(sweep))
+		var toe = a.pose[6 + j * 8] + Basis.from_euler(a.pose[7 + j * 8]) * Vector3(
+			0., -.123, Rig.TOE[kit[5]])
+		assert(toe.y >= -.001)
+		if a.step < 0:
+			break
+	assert(a.body.scuff == Vector3.ZERO and a.step == -1)
+	assert(absf(a.feet[j].y - mark.y) < .001 and lift > .06 and across > .058)
+	return true
+
+
 func _initialize():
+	for kit in KITS:
+		for j in 2:
+			for fps in [30., 60., 120.]:
+				if !check_tread(kit, j, 1. / fps):
+					quit(1)
+					return
+	print("PASS tread release, pinned and missing supports, clearance and landing at 30/60/120 Hz")
 	if !(check_support() and check_commit() and check_openings() and check_suspension()
 		and check_timing() and check_leverage() and check_bracing() and check_release() and check_lane()):
 		quit(1)

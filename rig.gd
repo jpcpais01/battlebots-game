@@ -279,6 +279,61 @@ static func foot_pressure(a, j: int) -> Vector3:
 	return a.feet[j] + (forward * center - Y * .123) * a.height
 
 
+# A low shot can take the tread out from under the fighter. Compare
+# the component across the mat with the weight and downward impulse
+# borne by this leg. A pinned sole stays put and loads the suspension.
+static func buckle(a, j: int, point: Vector3, impulse: Vector3, committed: bool):
+	if a.down > 0. or a.air > 0. or a.held or a.grabbed or a.feet.is_empty():
+		return
+	var index := j * 8 + 6
+	var dv: Vector3 = impulse / a.mass
+	var lever := 1. - smoothstep(.295, 1.12, point.y / a.height)
+	var level := lerpf(.29, 1., lever)
+	var inv := Basis(Y, -a.yaw)
+	var kick := inv * dv
+	var side := j * 2 - 1
+	# Roll the belt towards the collapsing strut, with the shoulders
+	# still carrying their prior inertia. Don't add another root impulse.
+	var crush := minf(1.7, maxf(0., -dv.y) + .36 * dv.slide(Y).length())
+	if a.step != j and a.pose[index].y <= .16:
+		a.body.belt.velocity.z -= side * crush * 2.67
+		a.body.spine.velocity.z += side * crush * 1.47
+		a.body.center.velocity.y -= crush * .84
+		a.body.spine.velocity.x += clampf(-kick.z * .89, -1.76, 1.76)
+	if a.broken[5] >= 0 or a.blend_kick or committed:
+		return
+	if a.step >= 0:
+		# A boot already swinging can be knocked off its landing.
+		# Never unload the only remaining support.
+		if a.step == j:
+			var spare: float = a.step_time * (1. - a.phase)
+			var drift := (dv.slide(Y) * level * spare).limit_length(.235 * a.height)
+			a.landing = place_step(a, a.landing + drift, j, a.yaw)
+		return
+	var loaded := foot_pressure(a, j)
+	var other := foot_pressure(a, 1 - j)
+	var span := (loaded - other).slide(Y)
+	var center: Vector3 = a.vol[0][2] + a.mass_offset
+	var share := clampf((center - other).dot(span) / maxf(.012, span.length_squared()), 0., 1.)
+	var grip := .82 * maxf(0., share * 9.81 * .066 - dv.y)
+	var sweep := dv.slide(Y)
+	var speed := sweep.length() * level - grip
+	if speed < .236 or a.pose[14 - 8 * j].y > .15:
+		return
+	var lift := smoothstep(.18, 1.75, speed)
+	var release := minf(4.32, speed * 2.66)
+	a.body.scuff = sweep.normalized() * release
+	a.body.scuff.y = (1.51 + 1.97 * lift) * a.height
+	a.step = j
+	a.start_foot = a.feet[j]
+	a.start_yaw = a.foot_yaw[j]
+	a.phase = 0.
+	a.step_time = .149 + .113 * lift
+	a.landing = place_step(a, a.start_foot + sweep * .12, j, a.yaw)
+	a.landing_yaw = a.start_yaw
+	a.unsteady = maxf(a.unsteady, .37 + .63 * lift)
+
+
 # One tread has no partner to accept the load. Compress on the planted
 # sole, launch, coast without steering, then absorb the vertical impulse.
 # Flight lives in the solved pose so throw height stays independent.
@@ -375,6 +430,7 @@ static func plant(a, dt, kicking = false, tie = null):
 		return
 	if a.feet.is_empty() or a.down > .05 or a.air > 0. or sliding:
 		a.feet = [center - spread, center + spread]
+		a.body.scuff = V
 		a.foot_yaw = [a.yaw - .255, a.yaw + .255]
 		a.step = -1
 		a.last_step = -1
@@ -392,6 +448,7 @@ static func plant(a, dt, kicking = false, tie = null):
 
 	# A missing boot cannot request a catch-up step or constrain the hips.
 	if a.broken[5] >= 0:
+		a.body.scuff = V
 		var absent = a.broken[5]
 		a.feet[absent] = center + spread * (2 * absent - 1)
 		if a.down > 0.:
@@ -490,6 +547,7 @@ static func plant(a, dt, kicking = false, tie = null):
 		var j = a.step
 		var side = 2 * j - 1
 		var x = a.phase
+		var scuff: Vector3 = a.body.scuff
 		# Correct for braking and changing direction early. Commit the last
 		# third of the arc so the moving root cannot drag the landing.
 		if x < .67:
@@ -497,6 +555,8 @@ static func plant(a, dt, kicking = false, tie = null):
 			var turn = clampf(a.turn_rate * horizon, -.51, .51)
 			var goal = center + spread.rotated(Y, turn) * side + a.vel.limit_length(2.45) * horizon
 			goal += a.drive * minf(.011, .38 * horizon * horizon) + a.catch_step
+			if scuff != V:
+				goal += scuff.slide(Y) * .056
 			if striking and j == 0 and set_time > 0.:
 				goal += rot.z * (.091 * smoothstep(.1, 1.4, a.vel.dot(rot.z))) * a.height
 			if switch_knee and j == 1:
@@ -526,6 +586,11 @@ static func plant(a, dt, kicking = false, tie = null):
 		var clearance = [.104, .116, .084, .094, 0., .092, .119][legs] * length_factor
 		clearance *= clampf(a.step_time * 5.7, .66, 1.)
 		var path = a.start_foot.lerp(a.landing, swing)
+		if scuff != V:
+			# Retain the struck boot's departure velocity. Brake it
+			# into a new placement, with zero drift on touchdown.
+			path += scuff * (a.step_time * x * (1. - x) * (1. - x))
+			clearance *= 1.04
 		var stride = (a.landing - a.start_foot) / a.height
 		var forward_step = clampf(stride.dot(rot.z) * 2.4, -1., 1.)
 		var open = .031 + .049 * absf(forward_step)
@@ -535,6 +600,13 @@ static func plant(a, dt, kicking = false, tie = null):
 		# bounds pitch so a short shuffle cannot dig into the deck.
 		var pitch = forward_step * (.38 - .68 * x) + .038
 		a.roll = lift * clampf(pitch, -clearance / .145, clearance / TOE[legs])
+		if scuff != V:
+			# Let the toe hang while airborne without driving its
+			# leading edge into the floor as the strut reloads.
+			var room = maxf(0., (a.feet[j].y - center.y) / a.height)
+			a.roll = minf(a.roll + .147 * lift, .72 * room / TOE[legs])
+			var twist = scuff.dot(rot.x) * .116
+			a.foot_yaw[j] += lift * twist
 		# Lead the swing with a push over the supporting boot, releasing
 		# that load into the landing before the suspension has settled.
 		var under = rot.inverse() * (a.feet[1 - j] - center) / a.height
@@ -552,6 +624,7 @@ static func plant(a, dt, kicking = false, tie = null):
 			a.sink_speed += (.29 * length_factor + .32 * closing) / a.height
 			a.last_step = j
 			a.step = -1
+			a.body.scuff = V
 	elif locked and kicking:
 		var reach = smoothstep(a.entry, a.entry + a.exit, a.clock)
 		var end = swing_end(a)
@@ -1511,6 +1584,23 @@ static func solve(kit, p, time):
 		hip_turn + spin,
 		-limp * .15 * support + side * kick * high * .64 - post_side * .094 * weight
 	)
+	if drive and (drive.loaded & 12) != 0:
+		# A strut compressed on one side tips the belt. The head
+		# initially trails the swept foot, then catches the other
+		# way as the leg rebounds. Use the same deflection that
+		# pushes the knee off its unloaded path.
+		for j in 2:
+			if !(drive.loaded & (4 << j)) or j == p.missing:
+				continue
+			var stress: Vector3 = drive.flex[j + 2]
+			var load_ratio = 1. - smoothstep(.19, .45, p[j].y)
+			if side == 2 * j - 1:
+				load_ratio *= 1. - chamber
+			var compression = maxf(0., -stress.y) + .37 * stress.slide(Y).length()
+			pelvis.y -= minf(.108, compression * .61) * load_ratio
+			hip_angles.z -= (2 * j - 1) * 1.43 * compression * load_ratio
+			stroke_pitch -= stress.z * 1.07 * load_ratio
+			bank += stress.x * .973 * load_ratio
 	if drive:
 		pelvis = drive.center.advance(pelvis, drive.dt, 25. * drive.response, 3.8, 61. * drive.response)
 		hip_angles = drive.belt.advance(hip_angles, drive.dt, 27. * drive.response, 13., 184. * drive.response)

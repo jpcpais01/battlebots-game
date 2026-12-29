@@ -6,7 +6,7 @@ const KITS = preload("res://tests/footwork.gd").KITS
 const DT = 1. / 60.
 
 
-func recoil(slot: int, state: String, speed: float, impact: Vector3) -> float:
+func recoil(slot: int, state: String, speed: float, impact: Vector3, releases := false) -> float:
 	var response = 0.
 	for struck in [false, true]:
 		var sim = Bout.new([KITS[0], KITS[1]], 22)
@@ -33,11 +33,16 @@ func recoil(slot: int, state: String, speed: float, impact: Vector3) -> float:
 			assert(b.vol[0][slot] == start and b.down <= 0.)
 		sim.transition(a, "Hold", 2.)
 		var mark = b.feet[0]
+		var support = b.feet[1]
 		for tick in 5:
 			sim.tick(DT)
 			if leg and state == "Hold":
 				var boot = b.pos + Basis(Vector3.UP, b.yaw) * b.pose[6] * b.height
-				assert(boot.distance_to(mark) < .001)
+				if struck and releases:
+					assert(b.step == 0 and b.feet[1].distance_to(support) < .001)
+					assert(boot.y > mark.y and (boot - mark).dot(axis) > .005)
+				else:
+					assert(boot.distance_to(mark) < .001)
 		response += b.vol[0][slot].dot(axis) * (1. if struck else -1.)
 		if struck and slot in [9, 10]:
 			var drive = b.body
@@ -54,14 +59,19 @@ func recoil(slot: int, state: String, speed: float, impact: Vector3) -> float:
 
 func _init():
 	var axis = Vector3(1., .04, 1.63)
-	var knee = recoil(9, "Hold", 7., axis)
+	var knee = recoil(9, "Hold", 7., axis, true)
 	var check = recoil(9, "Check", 7., axis)
-	var shin = recoil(10, "Hold", 7., axis)
-	print("Response over five ticks (m), planted knee ", knee, " raised knee ", check, " shin ", shin)
+	var shin = recoil(10, "Hold", 7., axis, true)
+	print("Response over five ticks (m), swept knee ", knee, " raised knee ", check, " shin ", shin)
 	assert(knee > .045 and knee < .15)
 	assert(check > .038 and check < .15)
 	assert(shin > .023 and shin < knee)
 	assert(recoil(9, "Hold", 3., axis) < knee)
+	var stamp = Vector3(1., -1.6, 1.63)
+	var planted = recoil(9, "Hold", 7., stamp)
+	var pinned = recoil(10, "Hold", 7., stamp)
+	assert(planted > .045 and planted < knee)
+	assert(pinned > .023 and pinned < planted)
 	var elbow = recoil(5, "Hold", 7., axis)
 	var glove = recoil(7, "Block", 7., axis)
 	var helmet = recoil(0, "Hold", 7., axis)

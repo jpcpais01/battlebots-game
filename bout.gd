@@ -2278,6 +2278,8 @@ func impact(i, hit, dt, clash = false, bolt = null, victim = -1):
 			b.body.compression = {"slot": hit[4], "zone": zone, "time": .087, "line": n,
 				"load": exchange.length() * .54, "support": brace_b, "guarded": block}
 		b.body.absorb(b, hit[4], p, direct_load, brace_b, block, striking_link)
+		if zone == 5 and clean and !remote and !burning and !fails:
+			Rig.buckle(b, side, p, direct_load, b.state in KICKS or b.state == "Check")
 		var local = Basis(Y, -b.yaw)
 		var blow = local * shock
 		var eccentric = (local * (p - b.vol[0][0])).cross(blow)
