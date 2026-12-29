@@ -12,6 +12,7 @@ var maker: int
 var fine: bool
 var part_key = -1
 static var baked: Resource
+static var baked_eco: Resource
 var pressing := -1
 var local_frame := Transform3D.IDENTITY
 var panel_size := Vector3.ONE
@@ -34,8 +35,13 @@ func _init(factory := -1, detailed := false):
 		alloy.set_shader_parameter("finish_map", preload("res://finish.png"))
 		alloy.set_shader_parameter("pressings", preload("res://pressings.png"))
 		alloy.set_shader_parameter("markings", preload("res://markings.svg"))
-		if ResourceLoader.exists("res://occlusion.res"):
+	# Only load the bake for a kit being assembled. The simplified shells
+	# have their own vertex order and need their own accessibility sample.
+	if maker >= 0:
+		if fine and !baked and ResourceLoader.exists("res://occlusion.res"):
 			baked = load("res://occlusion.res")
+		if !fine and !baked_eco and ResourceLoader.exists("res://occlusion_eco.res"):
+			baked_eco = load("res://occlusion_eco.res")
 
 
 # Ordinary UVs are reserved for lenses and labels. Put panel coordinates
@@ -314,12 +320,13 @@ func finish(parent, material = null):
 	var m = MeshInstance3D.new()
 	if vertices > 128:
 		st.index()
-	if fine and part_key >= 0:
+	if part_key >= 0:
 		var arrays = st.commit_to_arrays()
 		m.set_meta("part_key", part_key)
 		var key = "mesh_%d" % part_key
-		if baked and baked.has_meta(key):
-			var occlusion = baked.get_meta(key)
+		var bake = baked if fine else baked_eco
+		if bake and bake.has_meta(key):
+			var occlusion = bake.get_meta(key)
 			if occlusion.size() == arrays[Mesh.ARRAY_VERTEX].size():
 				arrays[Mesh.ARRAY_TEX_UV2] = occlusion
 		m.mesh = ArrayMesh.new()

@@ -34,6 +34,7 @@ float opening(vec3 p, vec4 limits) {
 global uniform bool economy;
 global uniform bool summit_light;
 global uniform int venue_light;
+global uniform vec3 ring_lights;
 const vec3 SUMMIT_KEY = vec3(-.349,.62,-.703);
 global uniform vec3 room_light;
 global uniform vec4 room_key;
@@ -122,6 +123,38 @@ vec3 environment(vec3 d, float blur){
 	vec2 uv=d.y<0. ? (1.-abs(d.zx))*sign(d.xz) : d.xz;
 	vec3 enc=textureLod(studio,uv*.5+.5,blur).rgb;
 	return enc*enc*8.;
+}
+
+// Project a reflection through the local lighting volume before sampling
+// the radiance map. A row of lights slides over a stationary guard as the
+// boxer steps or the lens moves. A single filtered fetch serves both LODs.
+vec3 reflected_bank(vec3 p, vec3 r) {
+	vec3 o = (p - vec3(0.,1.42,0.)) * .109;
+	float k = dot(o, r);
+	float dist = sqrt(max(.01, 1.-dot(o,o)+k*k))-k;
+	return o + r * max(.08,dist);
+}
+
+// Lights at the gate and the narrow overhead back light are deliberately
+// outside the main key. They pick out a turning shoulder in silhouette.
+vec3 fringe(vec3 p, vec3 ray, float graze, float shine, float face) {
+	float door = smoothstep(4.4,6.63,abs(p.x));
+	vec3 amber = vec3(1.,.386,.163);
+	vec3 blue = vec3(.157,.585,1.);
+	vec3 bank = mix(blue,amber,smoothstep(-.73,.65,ray.x));
+	float beam = ray.y - .39 + .02*p.y + .094*ring_lights.y;
+	float panel = 1. / (1. + 44.*beam*beam);
+	float light = (1.-.52*door)*panel*(.59+.24*ring_lights.z);
+	vec3 out_light = bank*light*(.012+.061*shine+.275*graze);
+	float edge = smoothstep(.08,.81,ray.y);
+	out_light += vec3(.46,.694,1.)*edge*graze*(.21+.068*ring_lights.z);
+	if(door>.001){
+		vec3 gate = mix(blue,amber,step(0.,p.x));
+		float bars = abs(ray.z) - .71;
+		out_light += gate*door*(.164*graze+(.018+.28*shine)/(1.+72.*bars*bars));
+		out_light += vec3(1.,.844,.63)*face*face*door*.011;
+	}
+	return out_light;
 }
 
 // Secondary factory finishes, evaluated in undeformed part space so the
@@ -268,7 +301,9 @@ void fragment(){
 	// Curvature drives both the width of the bank reflected off the
 	// bevel and the prefilter for thin chrome details at fight distance.
 	rough=min(5.,rough+spread*1.75);
-	vec3 spec=environment(r,rough);
+	bool centre = ring_lights.x>.5 && room_key.w<=.0 && !summit_light && venue_light==0;
+	vec3 reflected_ray = centre ? reflected_bank(wp,r) : r;
+	vec3 spec=environment(reflected_ray,rough);
 	float ar=room_key.w;
 	// Follow the same light ray from each visible fragment to the measured
 	// floor. Long shin panels and armor plates can cross a sharp sun boundary.
@@ -288,8 +323,16 @@ void fragment(){
 			c=base*fill*(.28+.09*n.y+1.6*k*key)*(.54+.46*sunlit);
 			c+=fill*(.032+fresnel*.29+spec*.08)*sunlit;
 		}else{
-			c=base*(vec3(.064,.101,.161)+vec3(1.,.88,.75)*key*1.21+vec3(.14,.29,.45)*soft+.18*facing*(1.-ar));
-			c+=spec*(.043+.36*fresnel+base*bare*.55)+vec3(.25,.4,.57)*fresnel;
+			// Use the baked Eco cavities, including the piston wells, and
+			// leave the expensive pressed normals and dynamic blockers off.
+			float sky = clamp(n.y*.5+.5,0.,1.);
+			vec3 fill = vec3(.033,.048,.077)+vec3(.115,.126,.159)*sky*sky;
+			fill += vec3(.135,.211,.342)*soft*soft+.115*facing;
+			c = base*(fill+vec3(1.,.866,.713)*key*1.22)*(1.-.51*bare);
+			vec3 coat = mix(vec3(.029+.036*paint),base*.63+.022,bare);
+			c += spec*mix(coat,vec3(.73),fresnel)*(1.-.48*matte);
+			c += vec3(.147,.286,.463)*fresnel;
+			c *= cavity*(.83+.17*cavity);
 		}
 	}else{
 		float sky=clamp(n.y*.5+.5,0.,1.);
@@ -387,6 +430,11 @@ void fragment(){
 		// Narrow, cool kick along the silhouette, including dark underframes.
 		c+=kick;
 		c+=max(0.,finish.a)*(.19+key)*vec3(.29,.34,.41);
+	}
+	if(centre){
+		float shine = clamp(1.13-.245*rough,.1,.91);
+		vec3 strip = fringe(wp,reflected_ray,grazing,shine,facing);
+		c += strip*cavity*(.37+.63*visibility)*(1.-.65*matte-.18*cast)*(1.-.79*recess);
 	}
 	if(gloss>.5){
 		// Iridescent enamel catches a restrained secondary edge in motion.

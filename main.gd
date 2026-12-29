@@ -288,6 +288,7 @@ func replace_arena():
 func sync_venue_light():
 	lighting.venue_light = arena.location_id if arena.visible and !ar else 0
 	RenderingServer.global_shader_parameter_set(&"venue_light", lighting.venue_light)
+	RenderingServer.global_shader_parameter_set(&"ring_lights", Vector3.ZERO)
 
 
 func configure_quality():

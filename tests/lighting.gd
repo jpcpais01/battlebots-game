@@ -81,6 +81,28 @@ func check_pixels():
 	var duel = await capture(false)
 	assert(duel.get_data() == shaded.get_data())
 	print("PASS all four shadow and reflection slots, team to duel reset")
+	# Translating the pair and the lens as a group preserves all view
+	# vectors. Only the local projection of the stadium lights can move.
+	RenderingServer.global_shader_parameter_set(&"ring_lights", Vector3(1., .11, .26))
+	var center = await capture(false)
+	var origin = {}
+	for actor in bots + [cam]:
+		origin[actor] = actor.transform
+		actor.position.z += 2.5
+	var ropes = await capture(false)
+	for actor in origin:
+		actor.transform = origin[actor]
+	var changed := 0
+	for y in range(0, lit.get_height(), 4):
+		for x in range(0, lit.get_width(), 4):
+			var delta = center.get_pixel(x, y) - ropes.get_pixel(x, y)
+			if absf(delta.r) + absf(delta.g) + absf(delta.b) > .14:
+				changed += 1
+	assert(changed >= 50)
+	RenderingServer.global_shader_parameter_set(&"ring_lights", Vector3.ZERO)
+	var unlit = await capture(false)
+	assert(unlit.get_data() == duel.get_data())
+	print("PASS parallax response ", changed, " samples and studio reset")
 	deck.visible = true
 	return true
 

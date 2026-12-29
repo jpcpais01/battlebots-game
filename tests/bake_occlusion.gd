@@ -29,17 +29,13 @@ func sample_mesh(mesh):
 	return out
 
 
-func _initialize():
-	for i in SAMPLES:
-		var r = sqrt((i + .5) / SAMPLES)
-		var angle = i * 2.39996323
-		directions.append(Vector3(r * cos(angle), r * sin(angle), sqrt(1. - r*r)) * .162)
+func build(detailed: bool):
 	var bake = Resource.new()
 	for maker in Chassis.Spec.GLOVES:
 		var kit = [maker, maker, maker, maker, maker, maker]
 		if maker == Chassis.Spec.FLARE:
 			kit = [0,0,0,0,Chassis.Spec.FLARE,0]
-		var bot = Chassis.new().build(kit, 0)
+		var bot = Chassis.new().build(kit, 0, detailed)
 		for node in bot.find_children("*", "MeshInstance3D", true, false):
 			if !node.has_meta("part_key"):
 				continue
@@ -47,7 +43,24 @@ func _initialize():
 			if maker == Chassis.Spec.FLARE and bake.has_meta(key):
 				continue
 			assert(!bake.has_meta(key))
-			bake.set_meta(key, sample_mesh(node.mesh))
+			var shade = sample_mesh(node.mesh)
+			if !detailed:
+				# Keep the resource compressible without a runtime decode.
+				for i in shade.size():
+					shade[i] = (shade[i] * 128.).round() / 128.
+			bake.set_meta(key, shade)
 		bot.free()
 		print("Baked ", bake.get_meta_list().size(), " surfaces")
-	quit(ResourceSaver.save(bake, "res://occlusion.res", ResourceSaver.FLAG_COMPRESS))
+	var path = "res://occlusion.res" if detailed else "res://occlusion_eco.res"
+	return ResourceSaver.save(bake, path, ResourceSaver.FLAG_COMPRESS)
+
+
+func _initialize():
+	for i in SAMPLES:
+		var r = sqrt((i + .5) / SAMPLES)
+		var angle = i * 2.39996323
+		directions.append(Vector3(r * cos(angle), r * sin(angle), sqrt(1. - r*r)) * .162)
+	var error = build(false)
+	if error == OK and "--eco" not in OS.get_cmdline_user_args():
+		error = build(true)
+	quit(error)

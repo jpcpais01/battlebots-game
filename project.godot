@@ -23,6 +23,10 @@ textures/vram_compression/import_etc2_astc=true
 [audio]
 driver/enable_input=true
 [shader_globals]
+ring_lights={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
 venue_light={
 "type": "int",
 "value": 0

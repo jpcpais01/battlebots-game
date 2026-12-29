@@ -645,4 +645,6 @@ func sight(cam, cheer, clock = 0., focus_distance := 6.6):
 	var sway = .36 * sin(clock * .63)
 	if !location_id:
 		surface.set_shader_parameter("sway", sway)
+		if is_visible_in_tree():
+			RenderingServer.global_shader_parameter_set(&"ring_lights", Vector3(1., sway, clampf(cheer, 0., 1.)))
 	haze_mat.set_shader_parameter("sway", sway)
