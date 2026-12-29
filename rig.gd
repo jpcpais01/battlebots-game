@@ -1379,7 +1379,7 @@ static func solve(kit, p, time):
 			else .137 + (.052 if body == 0 else -.066 if body == 3 else 0.) * sway
 		)
 		+ tilt.z - .31 * counter.z
-		+ wind * .17
+		+ wind * .17 + p.get("feint_lean", 0.)
 		+ shoulder_drive * (.105 if !kicking else .017)
 		+ recoil.z - recoil.y * .38
 		+ grab * .1
@@ -1526,8 +1526,8 @@ static func solve(kit, p, time):
 				hand += adjust * (1. - block)
 			if p.has("open_guard"):
 				hand += Vector3(.38 * s, -.61, -.52) * p.open_guard
-			if p.has("feint") and s < 0:
-				hand += Vector3(.087, .13, .29) * p.feint
+			if p.has("feint") and s == p.feint_hand:
+				hand += p.feint
 			if inside > 0.:
 				# Keep the guide for the resting elbow forward of the socket.
 				# The fast chest rotation can pass through a fixed guard target

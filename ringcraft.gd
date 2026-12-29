@@ -6,6 +6,8 @@ extends RefCounted
 const DELAY := [.13, .086, .163, .109, 0., .12, .096]
 const MOBILE := ["Step", "Circle", "Angle", "Retreat", "Feint"]
 const EVASIVE := ["Slip", "Roll", "Pull"]
+const Exchange = preload("res://exchange.gd")
+var intent: Exchange
 var rng := RandomNumberGenerator.new()
 var opponent := -1
 var observed := -1
@@ -52,6 +54,7 @@ var right := Vector3.RIGHT
 
 
 func _init(seed_value: int):
+	intent = Exchange.new(seed_value)
 	rng.seed = seed_value
 	reassess()
 
@@ -70,6 +73,7 @@ func observe(sim, i: int, dt: float):
 	var current: int = sim.targets[i]
 	var b = sim.fighters[current]
 	if current != opponent:
+		intent.reset()
 		opponent = current
 		head_habit = .45
 		shell_habit = .2
@@ -86,6 +90,8 @@ func observe(sim, i: int, dt: float):
 	warning = false
 	label = ""
 	if sim.result != -1 or sim.finishing or sim.count or a.down > 0. or b.down > 0. or a.held or a.grabbed:
+		if intent.ready:
+			intent.reset()
 		quiet = 0.
 		pause = 0.
 		exchange = 0
@@ -125,8 +131,12 @@ func observe(sim, i: int, dt: float):
 		settling = false
 		set_time = 0.
 		lead_time = rng.randf_range(.043, .347)
-	if sim.targets[current] != i or d > 3.27:
-		return
+	if sim.targets[current] == i and d <= 3.27:
+		read_cue(sim, a, b, dir, d)
+	intent.observe(sim, a, b, d, dir, dt)
+
+
+func read_cue(sim, a, b, dir: Vector3, d: float):
 	# Delay starts at a visible preparation, not at a hidden choice in
 	# the other fighter's decision function. Shock and fatigue can delay
 	# recognition. A feint is allowed to draw a response on this channel.
@@ -139,6 +149,11 @@ func observe(sim, i: int, dt: float):
 			a.seen_feint = fake
 			if d < 2.29 and a.state in MOBILE and rng.randf() < .39 + .27 * head_habit - .28 * fooled:
 				flinch = true
+				var duck: float = b.pose.hip.origin.y - a.pose.hip.origin.y
+				protect = rng.randf_range(.51, .93) if rng.randf() < .22 - 1.93 * duck else 0.
+				parry = 0 if protect > 0. or rng.randf() < .53 else -1
+				if parry == -1 and a.broken[3] == 0:
+					parry = 1
 				fooled = minf(1., fooled + .63)
 		return
 	if !sim.MOVES.has(b.state) or b.connected or b.clock > b.entry + b.exit:
@@ -227,9 +242,11 @@ func engage(a, b, pressure: float, advantage: float, distance: float) -> bool:
 	if set_time < lead_time and urgency < .88:
 		var timing := .5 + .31 * initiative + .35 * reach
 		attack *= clampf(timing, .24, .93)
+	if intent.ready:
+		attack += intent.attack_bias(a, b)
 	if warning:
 		attack *= .41
-	return rng.randf() < clampf(attack, .086, .992)
+	return rng.randf() < clampf(attack, .07, .992)
 
 
 # Pick a physical response to the last cue. The available time, open
@@ -371,6 +388,7 @@ func weigh(pool: Dictionary, a, b, d: float):
 		pool["Body hook"] *= .28
 		pool["Uppercut"] *= .32
 		pool["Jab"] *= 1.46
+	intent.weigh(pool, a, b, d)
 
 
 func choose_hand(a, zone: int, move: String, preferred: int, chain: bool) -> int:
