@@ -434,6 +434,18 @@ static func plant(a, dt, kicking = false, tie = null):
 		"Lance Strike", "Arc Flash", "Pile Driver", "Elbow", "Crosscut", "Lift Hook"]
 	var set_time = a.entry + .24 * a.exit - a.clock
 	var braced = striking and set_time <= duration and a.clock <= swing_end(a)
+	# A lead knee has no driving range with the other boot stranded
+	# behind the hips. Gather the support tread before lifting. This
+	# uses the ordinary swing, pressure transfer and traction limits.
+	var switch_knee = kicking and a.state == "Rocket Knee" and a.side < 0 and until_lift > 0.
+	if switch_knee and a.step < 0 and !recovering and dt > 0. and a.clock <= dt + .001:
+		var stride = (center - a.feet[1]).dot(rot.z) / a.height
+		if stride > .132 and until_lift > .078:
+			a.step = 1
+			a.start_foot = a.feet[1]
+			a.start_yaw = a.foot_yaw[1]
+			a.step_time = until_lift + dt
+			a.phase = 0.
 	# On an interrupted kick the old anchor may be far behind the moving
 	# hip. Gather only the airborne leg, locking in before touchdown.
 	if recovering and a.blend_time > STAGGER_BLEND:
@@ -487,8 +499,14 @@ static func plant(a, dt, kicking = false, tie = null):
 			goal += a.drive * minf(.011, .38 * horizon * horizon) + a.catch_step
 			if striking and j == 0 and set_time > 0.:
 				goal += rot.z * (.091 * smoothstep(.1, 1.4, a.vel.dot(rot.z))) * a.height
+			if switch_knee and j == 1:
+				var lead = .124 + .135 * smoothstep(.18, 1.82, a.vel.dot(rot.z))
+				var depth = rot.z.dot(goal - center) / a.height
+				goal += rot.z * maxf(0., lead - depth) * a.height
 			goal = place_step(a, goal, j, a.yaw + turn)
 			var reach = minf(.92 * a.height, a.step_time * 5.25)
+			if switch_knee:
+				reach = minf(reach, a.step_time * 3.9)
 			goal = a.start_foot + (goal - a.start_foot).limit_length(reach)
 			var yaw = a.yaw + turn + side * .255
 			if x == 0.:
@@ -775,40 +793,62 @@ static func sequence(a, p, kicking):
 			"Body kick":
 				p.target.y = clampf(p.target.y, .95, 1.48)
 			"Reap Kick":
-				p.pivot = -a.side * .56 * p.chamber
-				p.hip_turn -= a.side * .56 * p.hip_drive
-				p.chest_turn += a.side * .43 * p.shoulder_drive
-				p.target.y = clampf(p.target.y - .17, .245, .45)
+				# Sink into the supporting leg, lead the outside of the
+				# knee and collect the opponent's tread on the return.
+				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .11, t) * (1. - back)
+				p.wheel = smoothstep(-.64, .48, minf(phase, a.strike_stop + .21)) * settle
+				p.cut = smoothstep(.074, .878, drive) * (1. - back)
+				p.pivot = -a.side * (.357 * p.chamber + .312 * p.wheel)
+				p.hip_turn += a.side * (.15 * p.wind - .718 * p.wheel)
+				p.chest_turn = a.side * (.163 * p.wind + .48 * p.cut) - .18 * p.chamber
+				p.target.y = clampf(p.target.y - .25, .207, .376)
 			"Axe Heel":
-				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .055, t) * (1. - back)
-				p.pivot = -a.side * .31 * p.chamber
-				p.hip_turn *= .51
-				p.kick = smoothstep(.31,.97,drive)*(1.-back)
+				# Clear the outside of the shoulder before turning
+				# the heel inward. Dropping the hip leads the heel.
+				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .27, t) * (1. - back)
+				p.pivot = -a.side * .383 * p.chamber
+				p.hip_turn *= .53
+				p.chest_turn *= .43
+				p.cut = smoothstep(.24, .837, minf(phase, a.strike_stop + .21)) * settle
+				p.kick = smoothstep(.255, .891, drive) * (1. - back)
 			"Rocket Knee":
-				# Fold the boot behind the knee, then drive the thigh. Stop the
-				# upward arc with the same sweep that records the impact.
-				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .24, t) * (1. - back)
-				p.knee = smoothstep(0., .712, drive) * (1. - back)
-				p.kick *= .87
-				p.hip_turn *= .64
+				# Keep the point below the opening until ignition. The
+				# supporting tread turns as its suspension extends, the
+				# pelvis drives in and the thigh fires from behind it.
+				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .067, t) * (1. - back)
+				p.knee = smoothstep(.057, .864, drive) * (1. - back)
+				p.kick = .662 * smoothstep(.044, .824, drive) * (1. - back)
+				p.pivot = -a.side * .28 * p.chamber
+				p.hip_turn *= .96
+				p.chest_turn *= .26
 			"Quake Stomp":
-				# Lift before stamping. A long windup lets the heavy boot
-				# clear a low guard before the weight comes down on it.
-				p.target.y = maxf(.142, p.target.y - .357)
-				p.chamber = smoothstep(a.entry * LIFT_START, a.entry, t) * (1. - back)
-				p.kick = smoothstep(.04, .91, drive) * (1. - back)
-				p.hip_turn *= .42
-				p.chest_turn *= .54
+				# Hike up the knee, level the sole and collapse the
+				# support suspension into the downward stroke.
+				p.target.y = clampf(p.target.y - .43, .136, .254)
+				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .05, t) * (1. - back)
+				p.kick = smoothstep(.125, .799, drive) * (1. - back)
+				p.pivot = -a.side * .128 * p.chamber
+				p.hip_turn *= .31
+				p.chest_turn *= .32
+				p.cut = smoothstep(.027, .679, minf(phase, a.strike_stop + .22)) * settle
 			"Cyclone Kick":
-				p.spin = -a.side * 1.23 * p.hip_drive
-				# Turn the support boot first and let the hips lead the cut.
-				p.pivot = -a.side * .45 * p.chamber
+				# Plant, turn over and let the shin whip around at
+				# head height. Counterturn the upper body so the visor
+				# stays on the opponent as the hips wind past the cut.
+				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + .064 * a.exit, t) * (1. - back)
+				p.wheel = smoothstep(-.56, .38, minf(phase, a.strike_stop + .18)) * settle
+				p.cut = smoothstep(-.174, .74, minf(phase, a.strike_stop + .21)) * settle
+				p.spin = -a.side * 1.115 * p.wheel
+				p.pivot = -a.side * (.426 * p.chamber + .315 * p.wheel)
+				p.chest_turn = a.side * (.187 * p.wind + .684 * p.wheel - .413 * p.cut) - .2 * p.chamber
 			"Comet Heel":
-				p.chamber = smoothstep(a.entry * LIFT_START, a.entry, t) * (1. - back)
-				p.kick = smoothstep(.16, .97, drive) * (1. - back)
-				p.hip_turn -= a.side * .49 * p.hip_drive
-				p.chest_turn += a.side * .36 * p.shoulder_drive
-				p.pivot = -a.side * .62 * p.chamber
+				# Fold the knee across the centerline and set the
+				# standing toe away before the long heel thrust.
+				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .045, t) * (1. - back)
+				p.kick = smoothstep(.116, .91, drive) * (1. - back)
+				p.hip_turn -= a.side * (.513 * p.chamber + .371 * p.hip_drive)
+				p.chest_turn = a.side * (.276 * p.chamber + .118 * p.shoulder_drive)
+				p.pivot = -a.side * 1.073 * p.chamber
 	else:
 		p.hit = reach
 		# The hand beats the torso back to guard. Snap the jab home,
@@ -1025,8 +1065,20 @@ static func roundhouse(p, hip: Vector3, plant: Vector3, length: float) -> Vector
 	var open := smoothstep(.015, .74 - .22 * high, u)
 	var yaw: float = azimuth * open + s * (arc - (arc + .49) * u + .118 * sin(PI * u)) + p.cast * sin(PI * u)
 	var pitch := lerpf(-.829 + .441 * high, elevation, open) + .089 * sin(PI * u)
-	var ray := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
 	var radius := lerpf(length * .681, minf(length, offset.length() + .17), smoothstep(.061, .744, u))
+	if p.move == "Cyclone Kick":
+		# Rise outside, flatten out across the guard. On an empty
+		# swing carry the toe well beyond the far shoulder.
+		var rise := smoothstep(-.065, .539, u)
+		yaw = azimuth * rise + s * (1.94 - 2.58 * u + .327 * sin(PI * u)) + p.cast * sin(PI * u)
+		pitch = lerpf(-.14, elevation, rise) + .052 * sin(PI * u) - .071 * u
+		radius = lerpf(length * .647, length, smoothstep(.021, .412, u))
+	elif p.move == "Reap Kick":
+		var hook := smoothstep(.402, .931, u)
+		radius = lerpf(length * .548, length, smoothstep(.097, .686, u)) - .033 * hook
+		yaw = azimuth * open + s * (1.697 - 1.632 * u - .756 * hook + .18 * sin(PI * u)) + p.cast * sin(PI * u)
+		pitch = lerpf(-.409, clampf(elevation, -.49, -.294) - .084 * hook, smoothstep(.18, .664, u))
+	var ray := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
 	var leg := ray * radius
 	var gather := Vector3(.12 * s, -.52, .31)
 	leg = leg.lerp(gather, smoothstep(0., .77, release))
@@ -1369,13 +1421,15 @@ static func solve(kit, p, time):
 			bank = side * (.24 * p.lift - .316 * wind)
 			stroke_pitch = -.276 * p.lift
 		"Reap Kick":
-			low += .092*chamber
-			bank = side * .27*chamber
-			stroke_pitch = .143*chamber
+			low += .09 * chamber + .074 * p.cut
+			lean -= .045 * p.wheel
+			bank = side * (.25 * chamber + .172 * p.wheel - .245 * p.cut)
+			stroke_pitch = .295 * chamber - .296 * p.cut
 		"Axe Heel":
-			stroke_pitch = -.42*chamber + .52*kick
-			lean -= .115*chamber
-			bank = side*.161*chamber
+			low += -.126 * chamber + .291 * p.cut
+			stroke_pitch = -.564 * chamber + .823 * p.cut
+			lean += -.168 * chamber + .229 * p.cut
+			bank = side * (.173 * chamber - .259 * p.cut)
 		"Piston Punch":
 			low += .143 * wind + .068 * punch
 			lean += .054 * hip_drive - .113 * fold - .053 * wind
@@ -1398,19 +1452,24 @@ static func solve(kit, p, time):
 			shift -= side * .107 * p.lunge
 			stroke_pitch = .244 * shoulder_drive - .175 * wind
 		"Rocket Knee":
-			low += .078 * wind - .127 * knee
-			lean += .118 * knee - .133 * wind
-			stroke_pitch = -.26 * hip_drive
+			low += .128 * wind - .124 * knee
+			lean += .14 * knee - .061 * wind
+			bank = side * (-.18 * wind + .263 * knee)
+			stroke_pitch = .098 * wind - .384 * knee
 		"Cyclone Kick":
-			bank = side * .24 * chamber
-			stroke_pitch = -.247 * chamber
+			low += .062 * wind - .05 * p.wheel
+			lean += .095 * p.wheel
+			bank = side * (.082 * chamber + .394 * p.wheel - .176 * p.cut)
+			stroke_pitch = -.123 * chamber - .38 * p.wheel
 		"Quake Stomp":
-			low += .139 * shoulder_drive
-			stroke_pitch = -.27 * wind + .179 * shoulder_drive
+			low += -.121 * chamber + .356 * p.cut
+			lean += .092 * p.cut - .09 * chamber
+			stroke_pitch = -.343 * chamber + .527 * p.cut
+			bank = side * (.22 * chamber - .243 * p.cut)
 		"Comet Heel":
-			lean -= .118 * chamber
-			stroke_pitch = -.415 * chamber
-			bank = side * .254 * chamber
+			lean += -.112 * chamber + .173 * kick
+			stroke_pitch = -.272 * chamber - .207 * kick
+			bank = side * (.31 * chamber + .153 * kick)
 	if overrun > 0.:
 		low += .068 * overrun
 		lean += .083 * overrun
@@ -1679,18 +1738,41 @@ static func solve(kit, p, time):
 					"Push kick":
 						balance = Vector3(.73 * s, 1.51, .08) if side == s else face + Vector3(.27 * s, -.09, .26)
 					"Rocket Knee":
-						# Bring both elbows down past the rising thigh.
-						balance = Vector3(s * .53, 2.26 - .8 * hip_drive, .62)
-					"Quake Stomp":
-						balance = Vector3(s * .69, 2.39 - .97 * shoulder_drive, .25)
-					"Comet Heel":
-						balance = Vector3(s * .6, 1.73, -.53) if side == s else Vector3(s * .32, 2., .36)
-					"Cyclone Kick":
+						# Snap the near elbow behind the ribs while the
+						# opposite hand frames the incoming shoulder.
 						if side == s:
-							balance = Vector3(s * .97, 1.89, -.54)
+							var reach = Vector3(.144 * s, .163, .61)
+							var pull = Vector3(.397 * s, -.612, -.302)
+							balance = shoulder + reach.lerp(pull, knee)
+						else:
+							balance = face + Vector3(.296 * s, -.042, .471 - .174 * knee)
+					"Quake Stomp", "Axe Heel":
+						# Bring the arms down into the stamp. On an
+						# axe kick keep the far hand over the jaw.
+						var high_hand = Vector3(s * .332, .481, .296)
+						var slam = Vector3(s * .316, -.556, .09)
+						balance = shoulder + high_hand.lerp(slam, p.cut)
+						if action == "Axe Heel" and s != side:
+							balance = face + Vector3(.303 * s, -.05, .305)
+					"Comet Heel":
+						if s == side:
+							balance = shoulder + Vector3(.215 * s, .286, .523 - .111 * kick)
+						else:
+							balance = shoulder + Vector3(.617 * s, -.246, -.324 * kick)
+					"Cyclone Kick", "Reap Kick":
+						if side == s:
+							var reach = Vector3(.537 * s, -.116, .248)
+							var cast_out = Vector3(.589 * s, -.392, -.695)
+							if action == "Reap Kick":
+								cast_out = Vector3(.741 * s, -.15, -.372)
+							balance = shoulder + reach.lerp(cast_out, p.wheel)
+						else:
+							balance = face + Vector3(.31 * s, -.044, .24 + .21 * p.cut)
 				var open = .5 * (chamber + kick)
-				if action in ROUND_KICKS:
+				if p.has("wheel"):
 					open = .59 * chamber + .41 * p.wheel
+				elif action in ["Rocket Knee", "Quake Stomp", "Axe Heel", "Comet Heel"]:
+					open = chamber
 				hand = hand.lerp(balance, open)
 				if s == side:
 					# Sweep around the shoulder rather than through its socket.
@@ -1946,8 +2028,10 @@ static func solve(kit, p, time):
 			foot += pivot_offset
 		var knee_pos
 		if s == side and chamber > 0.:
-			if action in ROUND_KICKS:
+			if p.has("wheel"):
 				foot = roundhouse(p, hip, foot, 1.18 * leg_len)
+				if action == "Reap Kick":
+					ankle.z += .615 * kick * s
 			elif action == "Push kick":
 				var tucked = hip + leg_len * Vector3(s * .072, -.343, .398)
 				var heel = target + Vector3(p.cast, -.027, .197)
@@ -1956,57 +2040,49 @@ static func solve(kit, p, time):
 				foot.y -= .076 * arc_out
 				ankle.x -= .39 * chamber + .211 * kick
 				ankle.y *= 1. - .89 * chamber
-			else:
-				var tucked = (
-					hip + Vector3(s * (.185 + .139 * high), -.515 + high * .155, .095 + .146 * high)
-				)
-				match action:
-					"Reap Kick":
-						tucked += Vector3(s*.14,.087,-.152)
-					"Axe Heel":
-						tucked += Vector3(s*.183,.723,.049)
-					"Rocket Knee":
-						tucked += Vector3(-s * .029, .185, -.088)
-					"Quake Stomp":
-						tucked += Vector3(-s * .082, .519, .34)
-					"Comet Heel":
-						tucked += Vector3(-s * .068, .294, .207)
-					"Cyclone Kick":
-						tucked += Vector3(s * .201, .09, -.168)
-				if action == "Quake Stomp":
-					# Bring the heel forward before lifting. A straight line
-					# from a trailing boot can pass too close to the hip,
-					# making the knee whip over the top of the shin.
-					var arc_lift = sin(PI * chamber)
-					foot = foot.lerp(tucked, chamber) + Vector3(.085 * s, -.216, .23) * arc_lift
-				else:
-					foot = foot.lerp(tucked, chamber)
-				foot = foot.lerp(target, kick)
-				foot += Vector3(s * arc + p.cast, .23 + high * .125, -.185 * high) * arc_out
+			elif action == "Rocket Knee":
+				# Fold the shin into its launch lane. The knee, not
+				# the boot, drives the final two-link solve below.
+				var tucked = hip + Vector3(s * .156, -.33, .007)
+				foot = foot.lerp(tucked, chamber).lerp(target, kick)
+				foot += Vector3(s * arc + p.cast, .23, 0) * arc_out
 				foot.x -= (s * arc * .53 + p.cast) * p.through
-				# A round kick folds forward of the hip on the way back.
-				# Keep room for the shin to clear the thigh before planting.
-				if high > 0.:
-					foot += Vector3(s * .04, -.24, .26) * fold
-				if action == "Reap Kick":
-					foot.y -= .267 * arc_out
-					ankle.z += .85 * kick * s
-				elif action == "Axe Heel":
-					# Unfold high before the heel falls. Withdraw bent to
-					# avoid describing the same arc in reverse.
-					foot += Vector3(.34*s,.84,-.35)*arc_out
-					foot.y -= .28*p.through
-					ankle.x -= .79 * kick
-				elif action == "Comet Heel":
-					# Unfold along a line from the hip with the sole leading.
-					foot.y -= .062 * arc_out
-					ankle.x -= .898 * chamber
-				elif action == "Quake Stomp":
-					foot.y -= .346 * arc_out
-					ankle.x += .852 * kick - .26 * chamber
+			elif action == "Quake Stomp":
+				# Pass in front of the hip on the lift, brake at the
+				# crest, then stamp down. Retract along a lower arc.
+				var arch = sin(PI * chamber)
+				var lift = hip + Vector3(s * .119, .189 - .481 * p.release, .483)
+				var below = target + Vector3(p.cast, -.186, .047)
+				foot = foot.lerp(lift, chamber) + Vector3(s * .096, -.249, .204) * arch
+				foot = foot.lerp(below, kick)
+				ankle.x += .657 * kick - .393 * chamber
+				ankle.y *= 1. - chamber
+			elif action == "Axe Heel":
+				# Open wide of the lead shoulder and bring the heel
+				# down a vertical arc. Do not retrace it after impact.
+				var down_line = target - hip
+				var slope = atan2(down_line.y, maxf(.51, down_line.slide(Y).length()))
+				var pitch = lerpf(1.055, clampf(slope - .363, -.34, .27), kick)
+				var across = Vector3(s * .794, 0, .608)
+				var bearing = across.lerp(down_line.slide(Y).normalized(), kick).normalized()
+				var leg = (bearing * cos(pitch) + Y * sin(pitch)) * (1.176 * leg_len)
+				leg += Vector3(p.cast, -.197, 0) * p.through
+				leg = leg.lerp(Vector3(s * .143, -.46, .365), smoothstep(0., .62, p.release))
+				var arch = sin(PI * chamber)
+				foot = foot.lerp(hip + leg, chamber) + Vector3(.375 * s, -.286, .31) * arch
+				ankle.x -= 1.36 * chamber - .86 * kick
+				ankle.y += s * .437 * chamber * (1. - kick)
+			elif action == "Comet Heel":
+				# Cross the heel in front of the hip before extending
+				# the sole along the sightline. Tip the boot onto its edge.
+				var tucked = hip + Vector3(-.082 * s, -.199, .309)
+				var heel = target + Vector3(p.cast, .06, .251)
+				foot = foot.lerp(tucked, chamber).lerp(heel, kick)
+				foot += Vector3(.144 * s, -.099, .12) * sin(PI * chamber)
+				ankle.x -= .987 * chamber - .387 * kick
+				ankle.z += s * .97 * chamber
 			if action != "Rocket Knee":
-				var powered = actuate(p, foot, hip, 1.188 * leg_len)
-				foot = powered
+				foot = actuate(p, foot, hip, 1.188 * leg_len)
 			foot = hip + (foot - hip).limit_length(1.188 * leg_len)
 			ankle += Vector3(
 				.37 * (chamber - kick) - .79 * kick,
@@ -2054,7 +2130,7 @@ static func solve(kit, p, time):
 			# Carry the knee pole around the thigh instead of projecting a
 			# constant forward vector through the shin as it passes horizontal.
 			var hinge = Vector3(1., 0., -s * (.27 + arc * .85))
-			if action in ROUND_KICKS:
+			if p.has("wheel"):
 				# The bent knee points into the cut, ahead of the ankle.
 				hinge.y = s * (.44 + .48 * high) * chamber
 			var plane = (foot - hip).cross(hinge).normalized()
@@ -2091,12 +2167,15 @@ static func solve(kit, p, time):
 			# used to collapse the shin as the knee rose past the pelvis.
 			var thigh = (knee_pos - hip).normalized()
 			var shin = (foot - knee_pos).normalized()
-			var line = (target - hip).normalized() + Y * .182
-			var folded = Vector3(.091 * s, -.76, -.64)
-			var bearing = Vector3(s * .066, .18, .98).lerp(line.normalized(), knee)
+			var line = target - hip
+			var yaw = clampf(atan2(line.x, maxf(.4, line.z)), -.43, .43)
+			var elevation = atan2(line.y, maxf(.52, line.slide(Y).length()))
+			var pitch = lerpf(-.336, clampf(elevation + .305, .244, .811), knee)
+			var bearing = Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+			var folded = Vector3(.071 * s, -.399 - .20 * knee, -.902 + .13 * knee)
 			knee_pos = hip + thigh.lerp(bearing, chamber).normalized() * .595 * leg_len
 			foot = knee_pos + shin.lerp(folded, chamber).normalized() * .595 * leg_len
-			ankle.x = .772 * chamber
+			ankle.x = .94 * chamber
 		if drive and s == side and chamber > 0. and p.release <= 0. and !p.motor.has("contact"):
 			var upper = drive.guide(j * 4 + 2, knee_pos - hip, 13.3, 322.)
 			knee_pos = hip + upper
@@ -2114,7 +2193,7 @@ static func solve(kit, p, time):
 				knee_pos = joint(hip, foot, knee_pos - (hip + foot) * .5, .595 * leg_len)
 			if action != "Rocket Knee":
 				p.motor.pos = foot
-		if s == side and action in ROUND_KICKS and chamber > 0.:
+		if s == side and p.has("wheel") and chamber > 0.:
 			# Present the instep and distal shin. Save the heel-first
 			# angle for a straight push or a powered thrust.
 			var line = (foot - knee_pos).normalized()

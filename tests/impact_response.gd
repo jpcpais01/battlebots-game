@@ -92,6 +92,18 @@ func _init():
 				assert(velocity.z > 10. and stroke / (hits - before) > .052)
 			"Arc Flash":
 				assert(velocity.x > 6. and velocity.y > 3.5)
+			"Rocket Knee":
+				# The point of the knee must still be rising into the
+				# armor, even on a short lead-leg entry.
+				assert(velocity.y > 3.5 and velocity.z > 2.5)
+			"Reap Kick":
+				assert(velocity.x > 6. and velocity.y < .5)
+			"Cyclone Kick":
+				assert(velocity.x > 6. and velocity.z > 6.)
+			"Quake Stomp", "Axe Heel":
+				assert(velocity.y < -5.8)
+			"Comet Heel":
+				assert(velocity.z > 9. and absf(velocity.x) < 3.)
 	assert(hits >= 510 and deep <= 2)
 	print("PASS ", hits, " contacts, ", deep, " over 5 cm")
 	quit()
