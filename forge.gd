@@ -262,6 +262,43 @@ func cap_pair(a, u, m, b, v, l, normal):
 	vertices += 6
 
 
+# Continuous turned cross section, in local +Z. One shared rim between
+# stations, no covered discs inside a bearing. The slope at each station
+# sets the normal so the edge of a collar stays crisp when it turns.
+func spindle(radius: float, stations: Array, steps: int):
+	var axis = trans.basis.z
+	for i in range(stations.size() - 1):
+		var a = stations[i]
+		var b = stations[i + 1]
+		paint(a[2])
+		var slope = Vector2(b[1] - a[1], radius * (a[0] - b[0])).normalized()
+		var radial = trans.basis.x
+		var u = trans.origin + radial * (radius * a[0]) + axis * a[1]
+		var v = trans.origin + radial * (radius * b[0]) + axis * b[1]
+		var normal = radial * slope.x + axis * slope.y
+		for j in range(1, steps + 1):
+			var angle = j * TAU / steps
+			radial = trans.basis.x if j == steps else trans.basis.x * cos(angle) + trans.basis.y * sin(angle)
+			var m = trans.origin + radial * (radius * a[0]) + axis * a[1]
+			var l = trans.origin + radial * (radius * b[0]) + axis * b[1]
+			var next = radial * slope.x + axis * slope.y
+			st.set_normal(normal)
+			st.add_vertex(u)
+			st.set_normal(next)
+			st.add_vertex(m)
+			st.add_vertex(l)
+			st.set_normal(normal)
+			st.add_vertex(u)
+			st.set_normal(next)
+			st.add_vertex(l)
+			st.set_normal(normal)
+			st.add_vertex(v)
+			vertices += 6
+			u = m
+			v = l
+			normal = next
+
+
 func ring(
 	p: Vector3, r: float, width: float, col, lit = true, vertical = false, start = 0., span = TAU, n = 96
 ):

@@ -77,6 +77,70 @@ func optic(pos, r, axis = Z):
 		f.trans = old
 
 
+# The side-on broadcast sees the transmission more often than the visor.
+# Forge has a lock nut and a split copper clutch. Relay uses a ceramic
+# centre, insulating sleeve and opposing charge windows. Keep the light
+# inside the races so the whole joint no longer reads as another eye.
+func drive_socket(pos, r, axis, shoulder := false):
+	var old = f.trans
+	f.trans *= Transform3D(Basis(Quaternion(Z, axis)), pos)
+	var electric = j == Spec.RELAY
+	var case_color = BLUE if electric else IRON
+	var liner = NICKEL if electric else BRONZE
+	var cap = p if electric else S
+	var steps = (24 if shoulder else 16) if fine else (14 if shoulder else 10)
+	f.spindle(r, [
+		[1., -.003, case_color],
+		[1., .012, liner],
+		[.936, .018, case_color],
+		[.77, .018, G],
+		[.68, .01, D],
+		[.37, .01]
+	], steps)
+	# Hexagonal steel drive on the ram. A short crown protects the sleeve
+	# on the current-limited spindle.
+	var core = 10 if electric else 6
+	f.rod(Z*.006, Z*.024, r*.493, case_color, core, false, r*.434)
+	f.rod(Z*.024, Z*.033, r*.357, cap, core, false, r*.32)
+	if electric:
+		for s in [-1, 1]:
+			f.box(Vector3(s*r*.112, 0., .033), Vector3(r*.082, r*.375, .004), D)
+	else:
+		f.rod(Z*.033, Z*.035, r*.18, K, 6)
+	var arcs = 2 if electric else 3
+	for tick in arcs:
+		var a = tick*TAU/arcs + .14
+		var col = glow if electric or tick == 0 else CU
+		f.ring(Z*.011,r*.552,r*.087,col,col == glow,true,a, 1.93 if electric else 1.37, 5 if fine else 3)
+	if fine:
+		var teeth = 8 if shoulder else 4
+		for k in teeth:
+			var a = (k+.5)*TAU/teeth
+			var pos2 = Vector3(cos(a), sin(a), 0.)*r*.852 + Z*.018
+			f.box(pos2,Vector3(r*.157,r*(.257 if shoulder else .23),.004),D,0.,Z*a)
+			if shoulder:
+				f.box(pos2+Z*.003,Vector3(r*.083,r*.164,.004),S if k%4 else glow,0.,Z*a)
+	f.trans = old
+
+
+func impeller(origin, side):
+	# Flush intake on the outboard side. The shroud encloses the fins
+	# and the short blue light is recessed behind the intake.
+	var old = f.trans
+	f.trans *= Transform3D(Basis(Quaternion(Z, X*side)), origin)
+	f.spindle(.079, [
+		[1.,-.006,IVORY], [.934,.006,TITANIUM], [.798,.009,K],
+		[.72,.002,D], [.26,.002]
+	], 16 if fine else 11)
+	f.rod(-Z*.003, Z*.011, .026, IVORY, 10, false, .021)
+	f.ring(Z*.004,.038,.007,glow,true,true,-.93,2.51,7)
+	for k in 6:
+		var a = TAU*k/6.
+		var fin = Vector3(cos(a),sin(a),0)*.042 + Z*.005
+		f.box(fin,Vector3(.037,.009,.006),S,0.,Z*(a+.51))
+	f.trans = old
+
+
 func piston(a, b, r):
 	var d = b - a
 	f.rod(a, b, r * .63, S, 8)
@@ -147,7 +211,7 @@ func pelvis(parent):
 			for i in 4:
 				f.box(Vector3((i - 1.5) * .056, 0, .16), Vector3(.022, .138, .016), K, 0, Vector3(0, 0, .41))
 			for s in [-1, 1]:
-				optic(X * s * .26, .088, s * X)
+				drive_socket(X * s * .27, .097, s * X)
 		1:
 			f.fairing([[-.1, .068, .073, 0, .053], [0, .248, .156, 0, 0], [.097, .154, .131, 0, 0]], IVORY)
 			for s in [-1, 1]:
@@ -270,13 +334,26 @@ func core(parent):
 					TITANIUM
 				)
 				f.rod(Vector3(.159 * s, .138, -.05), Vector3(.166 * s, .362, -.031), .013, glow, 7, true)
-			f.rod(Y * .043, Y * .503, .04, INDIGO, 6)
+			for t in [-1, 1]:
+				var yoke = Vector3(0., .25+t*.142, .042)
+				var stop = Vector3(0., .26+t*.217, 0.)
+				f.rod(stop, yoke, .048, INDIGO, 6)
+				f.rod(yoke, yoke-Y*t*.013, .059, TITANIUM, 8)
 			f.finish(parent)
 			start(2)
-			for i in 3:
-				base(Vector3.ZERO, Vector3(.52 * i, -.71 * i, .25 * i))
-				f.ring(Vector3.ZERO, .139 - i * .033, .016, glow if i == 1 else W, true, true, 0, TAU, 32)
-			f.rod(-Z * .031, Z * .033, .051, glow, 8, true)
+			# Nested flywheels within the yoke. Expose both crossed
+			# trunnions when the drive rolls through its pitch range.
+			for i in 2:
+				var r = .133-.034*i
+				base(Vector3.ZERO, X * i * 1.17)
+				f.spindle(r, [[.86,-.016,INDIGO],[1.,-.011,TITANIUM],[1.,.011,p],[.86,.016,K],[.86,-.016]], 21 if fine else 11)
+				for t in [-1,1]:
+					var d = X*t if i==0 else Y*t
+					f.rod(d*(r-.04),d*(r+.002),.016,INDIGO,6)
+				f.ring(Z*.016,r*.87,.007,glow,true,true,.14,3.8,12)
+			f.rod(-Z*.031,Z*.033,.064,INDIGO,8)
+			f.rod(-Z*.019,Z*.019,.069,glow,8,true)
+			base()
 	actuator = f.finish(parent)
 	actuator.position = Vector3(0, .25, .162 if j != 3 else .042)
 
@@ -649,23 +726,24 @@ func chest(parent):
 			var armor = f.finish(parent)
 			for s in [-1, 1]:
 				start(1)
-				# Two swept ceramic vanes per side pivot from the back.
+				# The pivots carry two stepped airfoils. Sweep back below
+				# eye level so the fighter can see over the inside vane.
 				for k in 2:
-					var q = .14 * k
+					var q = .106 * k
 					sweep(
 						s,
 						[
 							[-.023, .053, .085, .013, 0],
-							[.147 - q, .114, .119, .216, -.069],
-							[.374 - q * 1.6, .078, .083, .438, -.215],
-							[.619 - q * 2., .006, .012, .59, -.44]
+							[.117 - q, .108, .117, .171, -.078],
+							[.277 - q * 1.6, .061, .082, .303, -.253],
+							[.408 - q * 2., .019, .032, .403, -.449]
 						],
 						IVORY if !k else p
 					)
 					f.rod(
-						Vector3(.205 * s, .123 - q, .045),
-						Vector3(.431 * s, .353 - 1.6 * q, -.129),
-						.018,
+						Vector3(.173 * s, .104 - q, .034),
+						Vector3(.313 * s, .257 - 1.6 * q, -.168),
+						.009,
 						glow,
 						6,
 						true
@@ -673,20 +751,22 @@ func chest(parent):
 				sweep(
 					s,
 					[
-						[.107, .023, .046, .184, .023],
-						[.244, .055, .084, .307, -.025],
-						[.536, .008, .021, .54, -.304]
+						[.079, .023, .046, .142, .023],
+						[.178, .055, .078, .211, -.025],
+						[.355, .012, .032, .361, -.285]
 					],
 					p
 				)
+				f.rod(X * s * .069, Vector3(.244*s,.095,-.042),.044,CARBON,9,false,.028)
+				f.rod(Vector3(.252*s,.058,-.125), Vector3(.326*s,.058,-.125), .053, IVORY, 9)
 				moving_panel(armor).position = Vector3(.221 * s, .408, -.202)
 			return armor
 		2:
 			f.box(Vector3(0, .294, .009), Vector3(.659, .47, .409), SLATE, .059, Vector3(-.14, 0, 0), 1.2)
 			for s in [-1, 1]:
 				f.box(
-					Vector3(.34 * s, .509, -.077),
-					Vector3(.176, .341, .458),
+					Vector3(.34 * s, .446, -.087),
+					Vector3(.176, .283, .432),
 					G,
 					.034,
 					Vector3(-.167, 0, -s * .2)
@@ -827,7 +907,8 @@ func strut(parent, index, s):
 	match j:
 		0:
 			f.rod(-X * b, X * b, b * 1.12, IRON, 12)
-			optic(X * b * s, b * .892, s * X)
+			if index != 0:
+				drive_socket(X * b * s, b * .976, s * X)
 			for t in [-1, 1]:
 				piston(Vector3(.055 * t, -.029, -.047), Vector3(.072 * t, -.47, -.051), .031)
 			f.rod(-Y * .03, -Y * .478, b * .73, S, 10)
@@ -845,9 +926,16 @@ func strut(parent, index, s):
 					f.box(Vector3(0, -.278 + i * .053, .139), Vector3(.077, .006, .009), CU, 0., X * .38)
 			f.rod(-Y * .411, -Y * .46, b * 1.07, IRON, 12)
 			if index == 0:
-				f.rod(X * (-s * .133), X * (s * .146), .166, p, 14)
-				f.rod(X * (s * .108), X * (s * .156), .176, p, 14)
-				optic(X * s * .155, .128, X * s)
+				var axle = X * s
+				f.rod(axle*-.133,axle*.11,.139,p,14,false,.163)
+				f.rod(axle*.083,axle*.113,.166,IRON,14)
+				f.rod(axle*.112,axle*.143,.172,inlay,14,false,.166)
+				f.rod(axle*.142,axle*.158,.162,K,14,false,.155)
+				drive_socket(axle*.157,.144,axle,true)
+				if fine:
+					f.rod(axle*.014,axle*.025,.159,CU,14)
+					for t in [-1,1]:
+						f.box(Vector3(-.052*s,.147,.058*t),Vector3(.171,.025,.048),IRON,.007,X*t*.39)
 				for k in 4:
 					f.box(
 						Vector3(s * (.055 * k - .088), .037, .165),
@@ -858,8 +946,12 @@ func strut(parent, index, s):
 					)
 			if index == 3:
 				f.rod(Vector3(0, -.104, -.098), KNEE_INLET, .09, IRON, 10, false, .061)
-				f.rod(KNEE_INLET, KNEE_PORT, .061, glow, 10, true)
-				optic(Vector3(0, 0, .091), .102)
+				f.rod(KNEE_INLET, KNEE_PORT, .061, BRONZE, 12, false, .068)
+				f.rod(KNEE_PORT+Y*.006, KNEE_PORT-Y*.003, .057, K, 12)
+				f.ring(KNEE_PORT-Y*.005,.025,.013,glow,true,false,-.32,TAU,12)
+				f.rod(Z*.065,Z*.113,.104,K,10,false,.092)
+				f.box(Vector3(0.,-.013,.117),Vector3(.144,.153,.041),p,.018,X*-.14)
+				vents(Vector3(0.,-.034,.137),Vector3(.091,.011,.014),.026,3,IRON)
 		1:
 			f.rod(-X * .078, X * .078, b, CARBON, 10)
 			f.rod(Vector3.ZERO, -Y * .5, b * .69, G, 10)
@@ -910,15 +1002,21 @@ func strut(parent, index, s):
 				)
 				f.rod(Vector3(.085 * s, -.142, -.167), Vector3(.079 * s, .079, -tail), .011, glow, 6, true)
 				f.rod(Vector3(.052 * s, -.13, -.166), Vector3(.143 * s, -.13, -.166), .082, CARBON, 12)
+				impeller(Vector3(.143 * s, -.13, -.166),s)
 				if fine:
-					f.lens(Vector3(.145 * s, -.13, -.166), X * s, .069, glow)
 					for k in 3:
 						f.rod(Vector3(.046 * s, -.218 - .028 * k, .13),
 							Vector3(.088 * s, -.205 - .028 * k, .12), .006, CARBON, 5)
-				else:
-					f.rod(Vector3(.144 * s, -.13, -.166), Vector3(.15 * s, -.13, -.166), .063, glow, 12, true)
+			f.rod(X*.071*s,X*.094*s,.054,TITANIUM,10,false,.041)
+			f.rod(X*.093*s,X*.097*s,.026,CARBON,7)
 		2:
 			f.rod(-X * .11, X * .11, .097, IRON, 8)
+			# Retaining wedge and the armourer's pin on the knee and hip.
+			if index != 0:
+				var axle = X*s
+				f.rod(axle*.109,axle*.123,.079,K,8,false,.067)
+				f.rod(axle*.121,axle*.136,.044,BR,6)
+				f.box(axle*.136,Vector3(.006,.057,.015),IRON,0.,X*.37)
 			f.box(-Y * .241, Vector3(.139, .49, .141), G, .023)
 			for t in [-1, 1]:
 				f.box(Vector3(.08 * t, -.245, -.061), Vector3(.044, .412, .092), BR, .011)
@@ -947,15 +1045,15 @@ func strut(parent, index, s):
 					f.box(Vector3(0, -.108 - i * .044, .09), Vector3(.204 - i * .035, .019, .016), BR)
 				base()
 			if index == 0:
-				f.box(Vector3(.018 * s, .041, 0), Vector3(.342, .312, .418), SLATE, .045)
-				f.box(Vector3(s * .051, .148, .026), Vector3(.358, .094, .449), p, .023)
-				f.box(Vector3(.142 * s, .008, .007), Vector3(.108, .282, .368), inlay, .026)
-				vents(Vector3(0, -.061, .214), Vector3(.179, .023, .02), .056, 3, BR)
-				f.print_plate(Vector3(.048 * s, .145, .252), .148)
-				vents(Vector3(.197 * s, -.057, -.009), Vector3(.018, .029, .221), .059, 3, SLATE)
-				f.box(Vector3(0, .096, -.212), Vector3(.183, .032, .021), BR)
+				f.box(Vector3(.018 * s, -.037, 0), Vector3(.342, .283, .362), SLATE, .045)
+				f.box(Vector3(s * .042, .077, -.016), Vector3(.334, .081, .4), p, .023, Z*-.11*s)
+				f.box(Vector3(.142 * s, -.049, .007), Vector3(.108, .218, .339), inlay, .026)
+				vents(Vector3(0, -.081, .186), Vector3(.179, .017, .02), .046, 3, BR)
+				f.print_plate(Vector3(.048 * s, .074, .186), .148, Z*-.11*s)
+				vents(Vector3(.197 * s, -.078, -.009), Vector3(.018, .021, .199), .039, 3, SLATE)
+				f.box(Vector3(0, .029, -.183), Vector3(.183, .025, .021), BR)
 				for t in [-1, 1]:
-					bolt(Vector3(.114 * t, .162, .245))
+					bolt(Vector3(.114 * t, .078-.013*t*s, .184))
 		3:
 			# Open parallelogram of narrow rails, with no central load-bearing post.
 			for t in [-1, 1]:
@@ -972,7 +1070,19 @@ func strut(parent, index, s):
 				)
 				base()
 			f.rod(-Y * .07, Y * .054, .063, INDIGO, 6)
-			f.rod(-Y * .035, Y * .023, .068, glow, 6, true)
+			f.rod(-Y * .007, Y * .012, .066, glow, 6, true)
+			f.rod(-X*.072,X*.072,.062,INDIGO,8)
+			f.rod(X*.071*s,X*.079*s,.044,TITANIUM,8,false,.034)
+			f.rod(X*.078*s,X*.082*s,.022,D,6)
+			# One offset damper sits behind each open fork. In profile the
+			# sleeve and exposed shaft remain visible through the rails.
+			var start_pin = Vector3(0.,-.049,-.038)
+			var end_pin = Vector3(0.,-.434,-.051)
+			var shaft = .022 if arm else .029
+			f.rod(start_pin,end_pin,shaft*.66,S,8)
+			f.rod(start_pin,start_pin.lerp(end_pin,.56),shaft,INDIGO,8)
+			f.rod(start_pin.lerp(end_pin,.5),start_pin.lerp(end_pin,.59),shaft*1.14,TITANIUM,9)
+			f.rod(start_pin.lerp(end_pin,.83),end_pin,shaft,INDIGO,7)
 			if fine:
 				# Exposed paired pivots connect Vector's open rails.
 				for t in [-1, 1]:
@@ -987,18 +1097,17 @@ func strut(parent, index, s):
 						f.lens(Z * t * .119, Z * t, .062, glow)
 					else:
 						f.rod(Vector3(0, 0, .118 * t), Vector3(0, 0, .123 * t), .044, glow, 6, true)
-				f.rod(
-					Vector3(.106 * s, -.107, -.01),
-					Vector3(.307 * s, .363, -.141),
-					.056,
-					TITANIUM,
-					5,
-					false,
-					.002
-				)
+				# The shoulder fairing follows the rail instead of passing
+				# over the visor each time the elbow goes high.
+				f.rod(Vector3(.079*s,-.099,-.059),Vector3(.228*s,.138,-.114),.051,TITANIUM,5,false,.023)
+				f.rod(Vector3(.118*s,-.008,-.038),Vector3(.229*s,.141,-.111),.046,p,5,false,.021)
+				f.rod(Vector3(.091*s,-.016,-.025),Vector3(.19*s,.099,-.073),.011,glow,5,true)
 			if !upper:
-				for i in range(2):
-					f.ring(-Y * (.378 + i * .041), .08, .015, glow, true, false, 0, TAU, 16)
+				f.rod(-Y*.371,-Y*.454,.089,INDIGO,8,false,.074)
+				f.rod(-Y*.414,-Y*.434,.082,TITANIUM,8)
+				f.rod(-Y*.392,-Y*.401,.086,glow,8,true)
+				for t in [-1,1]:
+					f.rod(Vector3(.066*t,-.373,.036),Vector3(.033*t,-.466,.028),.02,p,5)
 	f.finish(parent)
 
 
@@ -1307,14 +1416,23 @@ func linkage(index, s):
 			f.rod(Vector3(-w*.74,.039,r),Vector3(w*.74,.039,r),.008,trim if k==1 else K,6)
 		base()
 		for t in [-1,1]:
-			f.rod(Vector3(.094*s,-.113,.056*t),Vector3(.094*s,-.37,-.056*t),.017,ROSE,6)
+			var offset = (.104 + .013*t)*s
+			f.rod(Vector3(offset,-.113,.056*t),Vector3(offset,-.37,-.056*t),.013,ROSE,6)
+			for end in [-1,1]:
+				var y = -.113 if end == 1 else -.37
+				var point = Vector3(0.,y,.056*end*t)
+				f.rod(point+axis*.077,point+axis*.124,.02,GUN,6)
+		var cross_pin = Vector3(0.,-.2415,0.)
+		f.rod(cross_pin+axis*.083,cross_pin+axis*.136,.026,GUN,8)
+		f.rod(cross_pin+axis*.136,cross_pin+axis*.14,.013,ROSE,6)
 		if index==0 or index==3:
 			f.box(Vector3(0,0,.066),Vector3(.253,.202,.165),p,.038,X*-.129)
 			f.box(Vector3(0,.021,.149),Vector3(.166,.072,.018),GUN,.007)
 			f.print_plate(Vector3(0,.021,.16),.14)
 	else:
-		f.rod(axis*r,axis*(r+.022),r*.97,NICKEL,14)
-		optic(axis*(r+.021),r*.69,axis)
+		var axle = .136 if index == 0 or index == 3 else r+.022
+		f.rod(axis*r,axis*axle,r*.97,NICKEL,14)
+		drive_socket(axis*(axle-.001),r*.76,axis)
 		for t in [-1,1]:
 			piston(Vector3(.056*t,-.029,.036),Vector3(.07*t,-.476,.03),.029)
 		var b = r*(1.29 if upper else 1.18)
