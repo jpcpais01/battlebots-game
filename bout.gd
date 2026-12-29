@@ -456,6 +456,11 @@ func choose(i, d):
 		var outside = (b.pos - a.pos).normalized().cross(Y).dot(a.pos)
 		if absf(outside) > .38:
 			a.orbit = -signf(outside)
+	if single and landing <= .056 and a.preload_time <= 0. and !count and b.down <= 0. and b.rest <= 0.:
+		var post = mind.exposed_hand(self, a, b, gap, range1, pressure)
+		if post >= 0:
+			attack(i, "Jab", false, false, post)
+			return
 	if single and (landing > .065 or a.preload_time > 0. or a.load_error > .54):
 		# Read again just before touchdown. Loading the shoulder late
 		# in the descent gets the hand moving from a planted base.
@@ -659,7 +664,7 @@ func choose(i, d):
 	transition(a, option, length)
 
 
-func attack(i, option, head_call = false, scanned = false):
+func attack(i, option, head_call = false, scanned = false, post = -1):
 	var a = fighters[i]
 	var b = fighters[targets[i]]
 	if !can_execute(a, option):
@@ -753,6 +758,12 @@ func attack(i, option, head_call = false, scanned = false):
 		if scanned and option in PUNCHES:
 			weights[j] *= .23 + 1.33 * a.mind.opening[j]
 	a.zone = pick(weights)
+	if post >= 0:
+		a.zone = 4
+		a.effort *= .86
+		# Use the hand already on this side of the line if present.
+		if Integrity.attached(a.broken, 4, 1 - post):
+			a.side = 1 - 2 * post
 	if option in ["Low kick", "Quake Stomp", "Reap Kick"]:
 		a.zone = 5
 	if option in ["High kick", "Uppercut", "Cyclone Kick", "Pile Driver", "Hook", "Overhand", "Crosscut"]:
@@ -797,7 +808,7 @@ func attack(i, option, head_call = false, scanned = false):
 	# knee on every footfall produces an impossible sideways snap.
 	a.aim_side = -1
 	if a.zone >= 3:
-		a.aim_side = int(target_slot(b, a.zone) >= 12)
+		a.aim_side = int(target_slot(b, a.zone, post) >= 12)
 	a.aim = aim_at(a, b)
 	events.append(["wind", i, option, a.effect])
 

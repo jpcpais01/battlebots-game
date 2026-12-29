@@ -404,8 +404,12 @@ static func single_support(a, dt, rot, center, fighters: Array):
 		var pivot = absf(angle_difference(a.foot_yaw[j], yaw))
 		# A planted boot can drive the hand. Defer a small pivot until
 		# recoil, but still recover from being knocked off the support.
-		var bracing = a.state in ARM_DRIVES and a.clock < a.entry + a.exit and a.load_error < .72
-		var chase = drift > (.37 if bracing else .19) or pivot > (.89 if bracing else .54)
+		# Preserve the only drive contact through the stroke. If the
+		# return is off balance, spend the compression on a catch then.
+		var bracing = (a.state in ARM_DRIVES or a.state == "Solar Flare") and a.clock < a.entry + a.exit
+		if bracing:
+			a.preload_time = 0.
+		var chase = !bracing and (drift > .19 or pivot > .54)
 		if a.hop_wait <= 0. and (chase or a.preload_time > 0.) and !a.held:
 			var duration = lerpf(.137, .061, smoothstep(.2, .61, drift))
 			a.preload_time += dt

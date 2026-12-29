@@ -154,6 +154,55 @@ func live_loss():
 	assert(attacked and airborne)
 
 
+func one_leg_returns():
+	# Check actual extension in live exchanges. The bot can start a load
+	# in the last part of a descent but needs support to drive the hand.
+	var builds = preload("res://tests/guard_clearance.gd").KITS
+	var trials = 0
+	var returned = 0
+	var strokes = 0
+	var posts = 0
+	for n in builds.size() * 2:
+		var sim = Bout.new([builds[(n * 5 + 4) % builds.size()], builds[n % builds.size()]], 665 + n)
+		var b = sim.fighters[1]
+		var side = n / builds.size()
+		for i in 2:
+			var actor = sim.fighters[i]
+			actor.pos.x = (i - .5) * 1.85
+			actor.feet.clear()
+			sim.transition(actor, "Hold", .36)
+		sim.tick(DT)
+		lose(b, 5, side)
+		b.balance = .69
+		b.unsteady = 1.
+		b.hop_wait = 0.
+		b.step = -1
+		b.sink_speed += 1.2
+		b.mass_offset = Rig.mass_offset(b, b.vol)
+		b.mass_rate = Vector3.ZERO
+		sim.transition(b, "Stagger", .32)
+		var answered = false
+		for tick in 365:
+			sim.tick(DT)
+			if b.down > 0. or sim.result >= 0:
+				break
+			if b.state not in Bout.MOVES:
+				continue
+			assert(b.state not in Bout.KICKS and b.state not in Bout.GRABS)
+			if b.clock >= b.entry and b.clock - DT < b.entry:
+				assert(b.step < 0 and b.preload_time <= 0.)
+				assert(b.pose[6 + 8 * (1 - side)].y < .14)
+				if b.zone == 4:
+					assert(b.state == "Jab" and b.aim_side in [0, 1])
+					posts += 1
+				strokes += 1
+				answered = true
+		returned += int(answered)
+		trials += 1
+	print(returned, "/", trials, " returned fire, ", strokes, " grounded strokes, ", posts, " hand checks")
+	assert(returned >= 15 and strokes >= 28 and posts > 0)
+
+
 func check_mass():
 	# Every arm can take every glove. A glove that broke first must
 	# never leave the frame a second time with its parent arm.
@@ -175,6 +224,7 @@ func check_mass():
 func _init():
 	check_mass()
 	live_loss()
+	one_leg_returns()
 	for kit in KITS:
 		for side in 2:
 			empty_space(kit, side)

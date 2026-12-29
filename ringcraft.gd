@@ -249,6 +249,41 @@ func engage(a, b, pressure: float, advantage: float, distance: float) -> bool:
 	return rng.randf() < clampf(attack, .07, .992)
 
 
+# A short or injured fighter can still clear an outstretched glove
+# without lunging all the way to the helmet. Judge the visible gap
+# between the shoulder and the nearest live guard, leaving room for
+# the forearm to fold. A hand that has withdrawn can make this miss.
+func exposed_hand(sim, a, b, gap: float, reach: float, pressure: float) -> int:
+	if warning or a.chain != 0 or a.balance < .33 or a.energy < 13. or a.shock > .2:
+		return -1
+	if gap < reach - .078 or gap > reach + .38 or a.load_error > .44:
+		return -1
+	if a.last_move == "Jab" and quiet < .84:
+		return -1
+	var available: float = .998 * sim.Spec.arm_scale[a.kit[3]] + .063 + sim.Spec.glove_size[a.kit[4]]
+	var nearest := -.013
+	var best := -1
+	for hand in 2:
+		var tip := 7 + hand * 9
+		if b.vol[1][tip] <= 0. or b.vol[2][tip] != 4:
+			continue
+		var point: Vector3 = b.vol[0][tip]
+		if point.y < b.vol[0][2].y or point.distance_squared_to(a.pos) > b.vol[0][1].distance_squared_to(a.pos):
+			continue
+		for side in 2:
+			if !sim.Integrity.attached(a.broken, 4, side):
+				continue
+			var room: float = available * a.height + b.vol[1][tip] - point.distance_to(a.vol[0][4 + 9 * side])
+			if room > nearest:
+				best = hand
+				nearest = room
+	if best >= 0:
+		var rate := .42 + .28 * smoothstep(.02, .19, nearest) + .24 * smoothstep(.12, 1., rush)
+		if rng.randf() < minf(.95, rate * pressure):
+			return best
+	return -1
+
+
 # Pick a physical response to the last cue. The available time, open
 # space, energy and ability to brace determine whether it can succeed.
 func defend(sim, a, d: float) -> String:
