@@ -47,7 +47,7 @@ func protocol():
 	reader.side = 1
 	var first = sender.packet()
 	var old_rules = first.duplicate()
-	old_rules[0] = 111
+	old_rules[0] = Duel.VERSION - 1
 	assert(!reader.receive(old_rules) and reader.version_mismatch)
 	assert(reader.receive(first))
 	# A second input in the same frame cannot rewrite an advertised tick.

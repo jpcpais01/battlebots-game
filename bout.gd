@@ -271,21 +271,25 @@ func transition(a, name1, length):
 	if name1 in ["Stagger", "Down"]:
 		a.chain = 0
 		a.counter = 0.
+	var falling_boot = a.blend_kick and a.clock < a.blend_time
 	a.blend_kick = false
 	a.blend_start = 0.
 	if a.state == "Feint" and a.clock < .36:
 		a.blend_from = a.pose
 		a.blend_time = .108
-	elif MOVES.has(a.state) and a.clock < a.duration and name1 == "Stagger":
+	elif (MOVES.has(a.state) or falling_boot) and a.clock < a.duration and name1 == "Stagger":
 		a.blend_from = a.pose
 		a.blend_time = Rig.STAGGER_BLEND
-		a.blend_kick = a.state in KICKS and a.clock > a.entry * Rig.LIFT_START
+		a.blend_kick = falling_boot or (a.state in KICKS and a.clock > a.entry * Rig.LIFT_START and a.clock < Rig.reset_time(a))
 		if a.blend_kick:
 			var j = 0 if a.side > 0 else 1
 			a.blend_pivot = angle_difference(a.foot_yaw[j], a.yaw + a.pose[j * 8 + 7].y)
-			# A raised ankle has farther to fall before the next step.
+			# The boot may be grazing the deck a metre from its anchor.
+			# Account for the entire return path, including a checked low kick.
 			var ankle = a.pose[14 if a.side > 0 else 6]
-			a.blend_time += .061 * smoothstep(.61, 1.81, ankle.y)
+			var anchor = Basis(Y, -a.yaw) * (a.feet[1 - j] - a.pos) / a.height
+			a.blend_time += .066 * smoothstep(.45, 1.91, ankle.distance_to(anchor))
+			length = maxf(length, a.blend_time + .005)
 	else:
 		a.blend_from = {}
 		a.blend_time = 0.
@@ -837,7 +841,7 @@ func sample(a, dt = 0.):
 	var pose = Rig.solve(a.kit, p, clock)
 	if a.down > 0. and a.fall.working:
 		a.fall.join_rise(a, pose, dt)
-	if a.down == 0. and a.state in KICKS and a.connected and a.clock > Rig.swing_end(a):
+	if a.down == 0. and a.state in KICKS and a.clock > Rig.swing_end(a):
 		if dt > 0.:
 			Rig.gather(a, pose, dt, p[int(a.side > 0)])
 		elif a.stop_time > 0.:
@@ -851,13 +855,10 @@ func sample(a, dt = 0.):
 		var age = a.clock - a.blend_start
 		if age >= a.blend_time:
 			a.blend_from = {}
+			a.blend_kick = false
 			a.flow = false
 		else:
 			var free_leg = int(a.side > 0) if a.blend_kick else -1
-			# A kick can be interrupted before lift or after the boot has
-			# landed. Blending that boot in hip space drags it on recoil.
-			if free_leg >= 0 and a.blend_from[6 + free_leg * 8].y <= .12501:
-				free_leg = -1
 			var blend = 1. - smoothstep(0., a.blend_time, age)
 			if a.flow:
 				# Start with a moving hand, then reach the new pose with
@@ -867,6 +868,8 @@ func sample(a, dt = 0.):
 			Rig.mix_pose(pose, a.blend_from, blend, a.state != "Down", free_leg)
 			if a.down <= 0.:
 				Rig.settle_legs(pose, a, free_leg)
+				if free_leg >= 0 and dt > 0.:
+					Rig.gather(a, pose, dt, p[free_leg], true)
 	if sky and (a.sky.fly or a.sky.blur > 0.):
 		sky.tuck(a, pose)
 	return pose
@@ -971,6 +974,8 @@ func motion(i, dt):
 		var ray = Basis(Y, -a.yaw) * (b.vol[0][0] - a.vol[0][0])
 		var lock = .85 if a.stun <= 0. and a.state != "Head ram" else .28
 		a.body.track(ray, dt, lock)
+		if a.state in KICKS and a.connected:
+			Rig.reserve_landing(a, dt)
 	a.clock += dt
 	if a.broken[5] >= 0:
 		a.limp = move_toward(a.limp, 1., dt * 5.2)
@@ -1442,8 +1447,36 @@ func stop_strike(a, b, hit, dt, clash = false, block = false):
 	a.vol = Rig.shapes(a)
 
 
-# Unilateral, non-scoring contacts. The motor can still turn and slide
-# along a plate, but the next link cannot follow through the first one.
+# Non-scoring contact can migrate across plates after an impact.
+# A loose guard gives at the wrist and elbow while the attacking chain
+# checks against it. Preserve both hinge planes on the next motor tick.
+func move_guard(b, index: int, n: Vector3, depth: float) -> float:
+	var side = b.vol[3][index]
+	if side < 0 or b.held or b.down > 0. or b.state in GRABS:
+		return 0.
+	if b.state in MOVES and int(b.side > 0) == side:
+		return 0.
+	var old = b.vol[0][index]
+	var slot = 7 + 9 * side
+	# A glove already braced against the helmet or chest has no
+	# room to yield farther. Leave the residual to the other chain.
+	for bone in [0, 1]:
+		var away = b.vol[0][slot] - b.vol[0][bone]
+		var inward = -n.dot(away.normalized())
+		if inward > .02:
+			var room = away.length() - b.vol[1][bone] - b.vol[1][slot] + .014
+			depth = minf(depth, room / inward)
+	if depth <= .001:
+		return 0.
+	var local = Basis(Y, -b.yaw) * -n
+	var link = side * 8
+	Rig.project_chain(b.pose, link, false, .499 * Spec.arm_scale[b.kit[3]], slot - index, local, depth / b.height)
+	Rig.accept_bend(b, b.pose, link, side, false)
+	b.body.guard[side].constrain(b.pose[link + 2])
+	b.vol = Rig.shapes(b)
+	return maxf(0., n.dot(b.vol[0][index] - old))
+
+
 func separate_links(a, b, dt):
 	if a.follow.is_empty() or !a.connected or a.state in INSIDE:
 		return
@@ -1463,6 +1496,7 @@ func separate_links(a, b, dt):
 	var changed = false
 	var best_depth = INF
 	var best_pose = []
+	var room = lerpf(.081, .029, b.guard) * b.height
 	# A boot inside a layered guard may need to clear several links.
 	# Most contacts exit as soon as the surface is free.
 	const MAX_PASSES = 10
@@ -1470,6 +1504,7 @@ func separate_links(a, b, dt):
 		var depth = .003
 		var axis = Vector3.ZERO
 		var joint = -1
+		var plate = -1
 		var surface_speed = 0.
 		for k in range(first, tip + 1):
 			var radius = a.vol[1][k]
@@ -1488,17 +1523,32 @@ func separate_links(a, b, dt):
 				# crossed the middle of a small, moving guard sphere.
 				var old = b.prev[0][j] - a.prev[0][k]
 				var n = delta.normalized()
-				if old.dot(delta) <= 0. and old.length_squared() > .0001:
-					n = old.normalized()
+				if old.length_squared() > .0001 and old.distance_squared_to(delta) > .0009:
+					# A grazing shin can travel a substantial fraction of
+					# its diameter within one tick. Resolve along the entry
+					# normal, not through the far side of the other boot.
+					var toi = Rig.sweep(old, delta - old, radius + extent)
+					if toi < 1.:
+						n = old.lerp(delta, toi).normalized()
+					elif old.dot(delta) <= 0.:
+						n = old.normalized()
 				if n == Vector3.ZERO:
 					n = a.follow.normal
 				depth = extent + radius - delta.dot(n)
 				axis = inv * n
 				joint = k
+				plate = j
 				var drift = b.vol[0][j] - b.prev[0][j]
 				surface_speed = (drift / dt - a.vel).dot(n) / a.height
 		if joint < 0:
 			break
+		if room > .003 and depth > .009 and plate in [5, 6, 7, 14, 15, 16]:
+			var amount = minf(room, depth * lerpf(.66, .22, b.guard))
+			var give = move_guard(b, plate, Basis(Y, a.yaw) * axis, amount)
+			room -= amount
+			if give > .001:
+				depth = maxf(.003, depth - give)
+				best_depth = INF
 		# A folded knee cannot shorten its thigh. Let the suspension
 		# give under a square check before turning the thigh away.
 		if pass_index == 0 and joint == tip - 2 and depth > .018:
@@ -1526,34 +1576,8 @@ func separate_links(a, b, dt):
 			var toward = inv * (b.pos - a.pos).normalized()
 			axis = (axis + toward * .68).normalized()
 		changed = true
-		var correction = -axis * minf(.14, (depth - .002) / a.height)
-		var socket = p[link]
-		var hinge = p[link + 1]
-		var end = p[link + 2]
-		# Move the knee directly on its thigh arc for a check. A shin
-		# or forearm contact also drives the bend plane away from armor.
-		if joint == tip - 2:
-			var upper = hinge - socket
-			# A nearly straight check cannot retract along the thigh.
-			# Project onto the tangent, bounded by the joint's turn rate.
-			var tangent = correction.slide(upper.normalized())
-			var gain = correction.length_squared() / maxf(.00001, tangent.length_squared())
-			var target = upper + (tangent * minf(gain, 6.)).limit_length(.103)
-			var angle = Quaternion(upper.normalized(), target.normalized())
-			hinge = socket + angle * upper
-			end = socket + angle * (end - socket)
-		else:
-			var pole = hinge - (socket + end) * .5
-			if joint != tip:
-				pole += correction * 1.36
-			end = socket + (end + correction - socket).limit_length(1.994 * length)
-			if leg:
-				end.y = maxf(.125, end.y)
-			hinge = Rig.joint(socket, end, pole, length)
-		p[link + 1] = hinge
-		p[link + 2] = end
-		if !leg:
-			p[link + 3] = Rig.seat_wrist(hinge, end, p[link + 3], .37)
+		var correction = minf(.143, (depth - .002) / a.height)
+		Rig.project_chain(p, link, leg, length, tip - joint, axis, correction)
 		if a.motor.has("velocity"):
 			# Remove closing speed only. Never drag a hand after an
 			# escaping opponent or add energy to a withdrawing kick.
@@ -1561,6 +1585,7 @@ func separate_links(a, b, dt):
 			a.motor.velocity -= axis * maxf(0., closing)
 		a.vol = Rig.shapes(a)
 	if changed:
+		Rig.accept_bend(a, p, link, side, leg)
 		if a.motor.has("pos"):
 			a.motor.pos += p[link + 2] - start
 		if !leg:
@@ -2125,7 +2150,9 @@ func tick(dt):
 		var a = fighters[i]
 		if !a.follow.is_empty():
 			separate_links(a, fighters[team.receiver[i] if team else targets[i]], dt)
-		# Orient only after contact and paired constraints are final.
+	# A responding hand may be on either side of the pairing. Commit
+	# shaft orientation and velocity only after all contacts are final.
+	for a in fighters:
 		# A settled fall can reuse its rest dictionary across many ticks.
 		if a.down > 0.:
 			a.pose = a.pose.duplicate()

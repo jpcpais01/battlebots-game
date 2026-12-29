@@ -117,12 +117,38 @@ func hinge(index: int, ray: Vector3, hint: Vector3) -> Vector3:
 const LINKS = [0, 1, 4, 5, 8, 9, 12, 13]
 var shafts := PackedVector3Array()
 var tangents := PackedVector3Array()
+var swings := PackedVector3Array()
+var step_time := 0.
+
+
+# The end-effector motor cannot by itself limit joint speed. A short
+# motion of a glove near the shoulder (or of a boot near the hip) can
+# demand half a turn of the upper link. Slew the link on its own sphere.
+# Use the last *resolved* direction, so a change of action, deflection or
+# second sample for contact continues from the same physical joint.
+func guide(i: int, link: Vector3, rate: float, torque: float) -> Vector3:
+	if step_time <= 0. or shafts[i] == Vector3.ZERO:
+		return link
+	var last := -shafts[i]
+	var diff := link.normalized() - last
+	var limit := rate * step_time
+	var bend := swings[i].slide(last).limit_length(limit)
+	var budget := torque * step_time * step_time
+	if diff.length_squared() <= limit * limit and diff.distance_squared_to(bend) <= budget * budget:
+		return link
+	var command := diff.limit_length(limit)
+	# Friction in the bearing arrests overshoot on a change of direction.
+	var retained := bend * (.42 if bend.dot(command) < 0. else .87)
+	var turn := retained + (command - retained).limit_length(budget)
+	return (last + turn).normalized() * link.length()
 
 
 func orient(pose: Dictionary, step: float):
 	if shafts.is_empty():
 		shafts.resize(8)
 		tangents.resize(8)
+		swings.resize(8)
+	step_time = step
 	for i in 8:
 		var k: int = LINKS[i]
 		var y: Vector3 = (pose[k] - pose[k + 1]).normalized()
@@ -140,6 +166,7 @@ func orient(pose: Dictionary, step: float):
 			x = x.slide(y).normalized()
 		if x == Vector3.ZERO:
 			x = Vector3.UP.slide(y).normalized()
+		swings[i] = (shafts[i] - y) if shafts[i] != Vector3.ZERO else Vector3.ZERO
 		shafts[i] = y
 		tangents[i] = x
 		pose[16 + i] = x

@@ -5,7 +5,36 @@ const KITS = preload("res://tests/footwork.gd").KITS
 const DT = 1. / 60.
 
 
+func check_brush(kit):
+	# A low kick skims the mat ahead of the actual plant. Two successive
+	# impacts must not teleport this boot back to its old anchor.
+	var sim = Bout.new([kit, KITS[0]], 39)
+	var a = sim.fighters[0]
+	sim.transition(sim.fighters[1], "Hold", 2.)
+	sim.attack(0, "Low kick")
+	a.side = 1
+	a.clock = a.entry + a.exit * .65
+	var p = a.pose
+	p[14] = Vector3(.26, .125, .45)
+	p[13] = Bout.Rig.joint(p[12], p[14], Vector3.BACK, .595 * Bout.Spec.leg_scale[kit[5]])
+	a.vol = Bout.Rig.shapes(a)
+	for tick in 17:
+		if tick in [0, 3]:
+			sim.transition(a, "Stagger", .29)
+		sim.tick(DT)
+		assert(a.vol[0][20].distance_to(a.prev[0][20]) < .19)
+		assert(a.pose[14].y >= .1249 and a.pose[6].y < .13)
+		if !a.blend_kick:
+			break
+	assert(a.pose[14].y < .13 and a.blend_from.is_empty())
+	return true
+
+
 func _init():
+	for kit in KITS:
+		if !check_brush(kit):
+			quit(1)
+			return
 	var sim = Bout.new([KITS[1], KITS[2]], 712)
 	var a = sim.fighters[0]
 	# Set up the interruption directly. AI opening choices and the

@@ -10,7 +10,7 @@ const X = Vector3.RIGHT
 const BALL := .23
 const TOE := [.251, .253, .255, .296, 0., .26, .271]
 const STAGGER_BLEND := .15
-const LIFT_START = .68
+const LIFT_START = .46
 const CHAIN_AT = .862
 # The stance and the footfall track use the same normalized contact times.
 const FRONT_SET := .334
@@ -23,6 +23,51 @@ static func joint(a: Vector3, b: Vector3, hint: Vector3, len: float) -> Vector3:
 	var p = (a + b) * .5 + pole * sqrt(maxf(.001, len * len - d.length_squared() * .25))
 	p.y = maxf(.168, p.y)
 	return p
+
+
+static func project_chain(p: Dictionary, link: int, leg: bool, length: float, index: int, normal: Vector3, correction: float):
+	var socket: Vector3 = p[link]
+	var hinge: Vector3 = p[link + 1]
+	var end: Vector3 = p[link + 2]
+	# Project the contact on the two joint tangents. The distal
+	# segment yields more easily than the heavier upper one. A knee
+	# contact has no leverage over the shin, a shin contact has half,
+	# a boot contact has both. Both shafts retain their real length.
+	var leverage = 1. if index == 0 else (0. if index == 2 else (.52 if leg else .53))
+	var upper = (hinge - socket).normalized()
+	var lower = (end - hinge).normalized()
+	var u = normal.slide(upper)
+	var v = normal.slide(lower) * leverage
+	var inverse = .52 * u.length_squared() + v.length_squared()
+	if inverse > .061 or leverage == 0.:
+		var displace = correction / maxf(.04, inverse)
+		var thigh = upper * length - (u * (.52 * displace)).limit_length(.092)
+		var shin = lower * length - (v * displace).limit_length(.145)
+		hinge = socket + thigh.normalized() * length
+		end = hinge + shin.normalized() * length
+	else:
+		# A straight, axially loaded limb must buckle before it can
+		# retract. Keep the existing side of the bend.
+		var pole = hinge - (socket + end) * .5
+		end = socket + (end - normal * correction - socket).limit_length(1.994 * length)
+		hinge = joint(socket, end, pole, length)
+	if leg and end.y < .125:
+		var pole = hinge - (socket + end) * .5
+		end.y = .125
+		hinge = joint(socket, end, pole, length)
+	p[link + 1] = hinge
+	p[link + 2] = end
+	if !leg:
+		p[link + 3] = seat_wrist(hinge, end, p[link + 3], .37)
+
+
+static func accept_bend(a, p: Dictionary, link: int, side: int, leg: bool):
+	var bearing = side + (2 if leg else 0)
+	var axis = (p[link + 2] - p[link]).normalized()
+	var bend = (p[link + 1] - p[link]).slide(axis)
+	if bend.length_squared() > .0001:
+		a.body.axes[bearing] = axis
+		a.body.bends[bearing] = bend.normalized()
 
 
 # Two different response times for the load-bearing spine and free hands.
@@ -325,7 +370,9 @@ static func plant(a, dt, kicking = false):
 	spread += (rot.x * spread_out + rot.z * (.084 * across)) * a.height
 	var until_lift = a.entry * LIFT_START - a.clock if kicking else INF
 	var locked = kicking and until_lift < duration + .025
-	var recovering = a.blend_kick and a.clock < a.blend_time
+	# sample() clears this after the settling tick. Starting a catch
+	# step on that very tick used to skip the landing altogether.
+	var recovering = a.blend_kick
 	# Set the front boot before a hand strike, allowing a shorter step
 	# with a jab. An urgent catch can still break the stance.
 	var striking = a.state in ["Jab", "Cross", "Hook", "Uppercut", "Piston Punch",
@@ -518,6 +565,35 @@ static func swing_end(a):
 	return a.entry + a.exit * a.strike_stop
 
 
+# A kick caught in the opponent's guard must actually clear it before a
+# follow-up. Reserve time for the *remaining* arc of thigh and shin when
+# a check has taken the boot away from the unobstructed return path.
+static func reserve_landing(a, dt: float):
+	if a.follow.is_empty() or a.clock <= swing_end(a):
+		return
+	var available = reset_time(a) - a.clock
+	if available <= 0. or available > .31:
+		return
+	var j = int(a.side > 0)
+	var k = 4 + 8 * j
+	var pose = a.pose
+	var hip: Vector3 = pose[k]
+	var mark = Basis(Y, -a.yaw) * (a.feet[j] - a.pos) / a.height
+	if pose[k + 2].distance_to(mark) < available * 8. + .095:
+		return
+	var len = .595 * Spec.leg_scale[a.kit[5]]
+	var foot = hip + (mark - hip).limit_length(len * 1.994)
+	var knee = joint(hip, foot, Vector3(.273 * a.side, 0., 1.), len)
+	var thigh_turn = (pose[k + 1] - hip).angle_to(knee - hip)
+	var shin_turn = (pose[k + 2] - pose[k + 1]).angle_to(foot - knee)
+	var need = maxf(thigh_turn / 11., (thigh_turn + shin_turn) * len / 12.)
+	var held = a.follow.get("held", 0.)
+	var extension = minf(minf(need - available, .19 - held), dt * .9)
+	if extension > 0.:
+		a.follow.held = held + extension
+		a.duration += extension / CHAIN_AT
+
+
 # Hip, shoulder and striking surface share the same contact clock.
 static func swing_limit(a):
 	if a.follow.is_empty():
@@ -627,7 +703,7 @@ static func sequence(a, p, kicking):
 				p.chest_turn += a.side * .43 * p.shoulder_drive
 				p.target.y = clampf(p.target.y - .17, .245, .45)
 			"Axe Heel":
-				p.chamber = smoothstep(a.entry * .63, a.entry, t) * (1.-back)
+				p.chamber = smoothstep(a.entry * LIFT_START, a.entry + a.exit * .055, t) * (1. - back)
 				p.pivot = -a.side * .31 * p.chamber
 				p.hip_turn *= .51
 				p.kick = smoothstep(.31,.97,drive)*(1.-back)
@@ -1466,6 +1542,13 @@ static func solve(kit, p, time):
 			if drive:
 				pole = drive.hinge(j, hand - shoulder, pole)
 			elbow = joint(shoulder, hand, pole, length1)
+			if drive and s == side and punching and !p.motor.has("contact"):
+				var upper = drive.guide(j * 4, elbow - shoulder, 15.6, 468.)
+				elbow = shoulder + upper
+				var lower = (hand - elbow).normalized() * length1
+				hand = elbow + drive.guide(j * 4 + 1, lower, 21.8, 694.)
+				drive.guard[j].constrain(hand)
+				p.motor.pos = hand
 			if inside > 0.:
 				# Rotate links about their own sockets. The drive shoulder
 				# sweeps past a tucked glove, the ram clears both hands and
@@ -1584,7 +1667,7 @@ static func solve(kit, p, time):
 					ankle.x += .852 * kick - .26 * chamber
 			if action != "Rocket Knee":
 				var powered = actuate(p, foot, hip, 1.188 * leg_len)
-				foot = foot.lerp(powered, smoothstep(0., .45, chamber))
+				foot = powered
 			foot = hip + (foot - hip).limit_length(1.188 * leg_len)
 			ankle += Vector3(
 				.37 * (chamber - kick) - .79 * kick,
@@ -1646,6 +1729,16 @@ static func solve(kit, p, time):
 			knee_pos = hip + thigh.lerp(bearing, chamber).normalized() * .595 * leg_len
 			foot = knee_pos + shin.lerp(folded, chamber).normalized() * .595 * leg_len
 			ankle.x = .772 * chamber
+		if drive and s == side and chamber > 0. and p.release <= 0. and !p.motor.has("contact"):
+			var upper = drive.guide(j * 4 + 2, knee_pos - hip, 13.3, 322.)
+			knee_pos = hip + upper
+			var shin = (foot - knee_pos).normalized() * .595 * leg_len
+			foot = knee_pos + drive.guide(j * 4 + 3, shin, 22.7, 628.)
+			if foot.y < .125:
+				foot.y = .125
+				knee_pos = joint(hip, foot, knee_pos - (hip + foot) * .5, .595 * leg_len)
+			if action != "Rocket Knee":
+				p.motor.pos = foot
 		var offset = j * 8
 		frame[offset] = shoulder
 		frame[offset + 1] = elbow
@@ -1658,22 +1751,24 @@ static func solve(kit, p, time):
 	return frame
 
 
-# Integrated velocity trapezoid. Accelerate through the first fifth,
-# carry a constant rate and brake into the landing.
-static func return_weight(u: float) -> float:
-	if u < .2:
-		return 1. - 3.125 * u * u
-	if u > .8:
-		return 3.125 * (1. - u) * (1. - u)
-	return 1.125 - 1.25 * u
+# Remaining area under a trapezoidal speed profile. An interrupted
+# swing has less time to land, so spend more of it at cruising speed.
+static func return_weight(u: float, ramp: float) -> float:
+	var cruise = 1. / (1. - ramp)
+	if u < ramp:
+		return 1. - .5 * cruise * u * u / ramp
+	if u > 1. - ramp:
+		return .5 * cruise * (1. - u) * (1. - u) / ramp
+	return 1. - (u - .5 * ramp) * cruise
 
 
 # Fold the actual, possibly checked leg back under the fighter. Interpolate
 # the individual link directions, not an ankle through the hip. The latter
 # can flip the knee through a singularity or run out of time to land.
-static func gather(a, pose, dt: float, plant: Vector3):
-	var end = swing_end(a)
-	var remaining = reset_time(a) - a.clock
+static func gather(a, pose, dt: float, plant: Vector3, interrupted = false):
+	var end = 0. if interrupted else swing_end(a)
+	var landing = a.blend_time if interrupted else reset_time(a)
+	var remaining = landing - a.clock
 	if remaining <= 0.:
 		return
 	var j = int(a.side > 0)
@@ -1683,25 +1778,31 @@ static func gather(a, pose, dt: float, plant: Vector3):
 	var foot = hip + (plant - hip).limit_length(span * 1.994)
 	var pole = Vector3(a.side * .273, 0., 1.)
 	var knee = joint(hip, foot, pole, span)
-	var duration = reset_time(a) - end
+	var duration = landing - end
 	var u = (a.clock - end) / duration
 	# Remaining fraction to cover this tick. Rebase after every constraint
 	# so a boot brushing the guard doesn't snap back to its unopposed path.
-	var weight = return_weight(u)
-	var prior = return_weight(maxf(0., u - dt / duration))
+	var ramp = .134 if interrupted else .22
+	var weight = return_weight(u, ramp)
+	var prior = return_weight(maxf(0., u - dt / duration), ramp)
 	var next = 1. - weight / maxf(.00001, prior)
 	var shin = foot - knee
 	var upper = a.pose[k+1] - a.pose[k]
 	var lower = a.pose[k+2] - a.pose[k+1]
 	# Bring the shin under the thigh first so even a short return clears
 	# the surface, then let the knee accept load on the final approach.
-	var fold = next * (1. + .49 * (1. - next) * (1. - u))
+	var fold = next * (1. + (.19 if interrupted else .36) * (1. - next) * (1. - u))
 	knee = hip + upper.slerp(knee - hip, next)
 	foot = knee + lower.slerp(shin, fold)
-	if foot.y < .125:
-		foot.y = .125
-		foot = hip + (foot - hip).limit_length(span * 1.994)
-		knee = joint(hip, foot, knee - (hip + foot) * .5, span)
+	# Don't drag the toe through the mat as the shin folds. Keep the
+	# remaining horizontal travel in the air until just before touchdown.
+	# Lift both links using the transported bend plane. Rotating only
+	# the shin can kick it sideways as it passes through vertical.
+	var clearance = .125 + .072 * sin(PI * u) ** 2
+	if foot.y < clearance:
+		var bend = knee - (hip + foot) * .5
+		foot.y = clearance
+		knee = joint(hip, foot, bend, span)
 	pose[k+1] = knee
 	pose[k+2] = foot
 	var axis = (foot - hip).normalized()
@@ -1733,23 +1834,10 @@ static func settle_legs(pose, a, free_leg):
 		var foot = pose[k + 2]
 		var pole = pose[k + 1] - (hip + foot) * .5
 		if j == free_leg:
-			# Preserve the knee hinge when a high kick is interrupted.
-			# Blending two nearly straight legs can otherwise flip the
-			# bend plane as the free ankle drops past hip height.
-			var start = a.blend_from
-			var ray = start[k + 2] - start[k]
-			var high = smoothstep(-.61, .34, ray.y)
-			var t = smoothstep(0., a.blend_time, a.clock)
-			var arc = high * 4. * t * (1. - t)
-			foot.z += .15 * arc
-			foot.y = maxf(.125, foot.y - .65 * arc * (1. - t))
-			foot = hip + (foot - hip).limit_length(limit)
-			if high > 0.:
-				var hinge = (start[k + 1] - start[k]).cross(ray).normalized()
-				var neutral = Vector3(1., 0., -.273 * a.side)
-				var guide = (foot - hip).cross(hinge.lerp(neutral, t)).normalized()
-				pole = pole.lerp(guide, high * (1. - smoothstep(.75, 1., t)))
-			pose[k + 2] = foot
+			# gather() takes over the unloaded links from their actual
+			# orientation, even on an interruption halfway through a kick.
+			pose[k + 2] = hip + (foot - hip).limit_length(limit)
+			foot = pose[k + 2]
 		pose[k + 1] = joint(hip, foot, pole, length)
 	# Blending two bent arms directly shortens their links and pulls
 	# the shoulder away from its mounting plate during a quick switch.
