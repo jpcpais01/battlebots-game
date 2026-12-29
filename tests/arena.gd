@@ -45,6 +45,16 @@ func run():
 				assert(sign.font.has_char(c.unicode_at(0)))
 		assert(!hall.fence.front().visible and hall.fence[4].visible)
 		assert(!hall.terraces.front().visible and hall.terraces[8].visible)
+		assert(not hall.stands.sections[0].visible and hall.stands.sections[4].visible)
+		assert(hall.stands.lens.global_transform.is_equal_approx(camera.global_transform))
+		assert(hall.stands.lens.fov == camera.fov)
+		if DisplayServer.get_name() != "headless":
+			var size = Vector2i((Vector2(root.size) * (.76 if detailed else .56)).round())
+			assert(hall.stands.bowl.size == size)
+		hall.hide()
+		hall.sight(camera, .4, 4.)
+		assert(hall.stands.bowl.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+		hall.show()
 		var faces = 0
 		var cast = {}
 		var wardrobe = {}
@@ -84,9 +94,16 @@ func run():
 		if DisplayServer.get_name() != "headless":
 			await view(hall, 1.)
 			var live = await view(hall, 2.)
+			var fixed = hall.stands.bowl.get_texture().get_image().get_data()
+			var original = camera.transform
+			camera.look_at_from_position(Vector3(5.5, 2.71, 2.43), Vector3(2., 1.18, -.4))
+			await view(hall, 2.)
+			assert(fixed != hall.stands.bowl.get_texture().get_image().get_data())
+			camera.transform = original
 			var later = await view(hall, 4.)
 			var replay = await view(hall, 2.)
 			assert(live != later and live == replay)
+			assert(fixed == hall.stands.bowl.get_texture().get_image().get_data())
 		print("PASS arena detail ", detailed, " seats ", hall.capacity, " audience triangles ", faces)
 		hall.free()
 	RenderingServer.global_shader_parameter_set(&"economy", false)

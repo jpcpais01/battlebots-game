@@ -593,7 +593,7 @@ func camera(dt):
 	if exiting > 0.:
 		crowd_clock = sim.clock + exiting
 		stand_response = maxf(0., cheer - exiting * .63)
-	venue.sight(cam, stand_response, crowd_clock)
+	venue.sight(cam, stand_response, crowd_clock, cam.position.distance_to(aim))
 
 
 func build_carrier(bot):

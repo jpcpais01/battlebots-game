@@ -208,7 +208,8 @@ func present(b, dt):
 	pip.rotation.y = b.angle*(1.-fly)
 	pip.animate(time-DURATION,0.,sin(time*5.),0.,0.,.21,.04)
 	var roar = .27+.59*exp(-absf(gate-1.19)*1.75)+.77*exp(-absf(time-TOUCH)*2.3)
-	b.venue.sight(c,roar,time-DURATION)
+	var focus = frame[i][0] if time < WIDE else Vector3(0.,level,0.)
+	b.venue.sight(c,roar,time-DURATION,c.position.distance_to(focus))
 	b.venue.people.set_shader_parameter("tunnels",time < WIDE)
 	for j in 2:
 		var open = time < WIDE
@@ -248,6 +249,8 @@ func build_gate(hall, i, detailed):
 	var trim = ["24354a","d19854","28456c","d7a044"][hall.location_id]
 	var f = Forge.new()
 	var light = Forge.new()
+	if !hall.location_id:
+		f.box(Vector3(0,-.071,-1.23),Vector3(4.44,.115,1.66),"141d2a")
 	f.box(Vector3(0,1.97,-1.96),Vector3(4.44,4.2,.09),"060c14")
 	for j in 17:
 		f.box(Vector3(.207*(j-8),1.69,-1.91),Vector3(.036,3.22,.04),"1d3043")

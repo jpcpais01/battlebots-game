@@ -8,6 +8,7 @@ var surface
 var mat
 var people
 var upper
+var stands
 const Spectators = preload("res://venues/spectators.gd")
 var haze_mat
 var terraces = []
@@ -61,7 +62,17 @@ func deck(arena):
 	if arena:
 		surface = g
 		g.set_shader_parameter("canvas_map", preload("res://canvas.png"))
-	f.box(Vector3(0, -.106, 0), Vector3(32, .2, 32), "080f18")
+		# Stop at the boards. The seating bowl has its own lens, so a
+		# plane extending underneath it would hide the first three rows.
+		var span := RADIUS + .54
+		var center := Vector3.DOWN * .006
+		f.paint("080f18")
+		for i in 8:
+			var edge := Vector3(span * .414214, 0., span)
+			var turn := Basis(Vector3.UP, i * PI * .25)
+			f.tri(center, center + turn * edge, center + turn * (edge * Vector3(-1, 1, 1)))
+	else:
+		f.box(Vector3(0, -.106, 0), Vector3(32, .2, 32), "080f18")
 	f.finish(self, g)
 
 
@@ -281,11 +292,11 @@ func balconies(barrier, beam, angle, side, detailed, rows):
 	var warm = side % 2 == 1
 	var accent = "fc6737" if warm else "26bdff"
 	for level in 2:
-		var y = [2.69, 6.31][level]
+		var y = [3.19, 6.38][level]
 		var z = [10.83, 16.97][level] - RADIUS
 		var half_width = (RADIUS + z) * .414214
 		var width = 2. * half_width
-		var height = .51 if level == 0 else .704
+		var height = .45 if level == 0 else .657
 		barrier.box(Vector3(0, y, z + .119), Vector3(width + .05, height, .234), "081323")
 		barrier.box(Vector3(0, y - height * .53, z + .3), Vector3(width, .084, .73), "040914")
 		# A curved LED ribbon around the bowl, with the moving strips
@@ -308,12 +319,12 @@ func balconies(barrier, beam, angle, side, detailed, rows):
 					Vector3(length, .025, .04), "324660")
 		var led = Label3D.new()
 		led.font = preload("res://pitlane.ttf")
-		led.pixel_size = .0064 if level == 0 else .0091
-		led.position = barrier.trans * Vector3(0, y - led.pixel_size * 28., z - .065)
+		led.pixel_size = .0059 if level == 0 else .0089
+		led.position = barrier.trans * Vector3(0, y, z - .065)
 		led.rotation.y = angle + PI
 		led.font_size = 42
 		led.outline_size = 0
-		fence[-1].add_child(led)
+		stands.sections[-1].add_child(led)
 		sponsor.append(led)
 	# Ascending aisle lamps run all the way to the overhead gantry.
 	barrier.fine = false
@@ -350,6 +361,8 @@ func balconies(barrier, beam, angle, side, detailed, rows):
 
 func arena(detailed := true):
 	deck(true)
+	stands = preload("res://venues/stands.gd").new(detailed)
+	add_child(stands)
 	var rows = seating(detailed)
 	surface.set_shader_parameter("radius", RADIUS)
 	var links = ShaderMaterial.new()
@@ -419,7 +432,11 @@ func arena(detailed := true):
 					b.box(Vector3(x, y, -.14), Vector3(.017, .059, .019), "adc9e2", 0., Vector3.ZERO, 1., true)
 		b.fine = detailed
 		b.box(Vector3(0, 1.96, 0), Vector3(HALF * 2., .106, .108), "141a25", .024)
+		b.box(Vector3(0, .081, 0), Vector3(HALF * 2., .16, .13), "101622", 0, Vector3.ZERO, 1, true)
+		b.box(Vector3(0, .16, 0), Vector3(HALF * 2., .019, .081),
+			"f34b21" if i % 2 else "35aaff", 0, Vector3.ZERO, 1, true)
 		fence.append(b.finish(self, links))
+		var bank = stands.section()
 		# Batch the fixtures with the removable fence section. On high
 		# tracking shots these lamps can pass directly in front of the lens.
 		var barrier = Forge.new(-1, detailed)
@@ -464,33 +481,26 @@ func arena(detailed := true):
 		halo(beam, Vector3(0, .165, -.081), Vector2(HALF * 2., .29), tint, 9.)
 		halo(beam, Vector3(0, 1.998, -.071), Vector2(HALF * 2., .235), "60b4f1", 9.)
 		halo(beam, Vector3(-HALF, 1.04, -.163), Vector2(.51, 1.77), tint, 11.)
+		beam.finish(fence[-1], haze_mat)
+		beam = Forge.new()
+		beam.trans = b.trans
 		for x in [-2.06, 2.06]:
 			# Paired lamp bars on steel outriggers fixed to the balcony.
-			barrier.box(Vector3(x, 2.76, 1.96), Vector3(.59, .156, .207), "101727")
-			barrier.box(Vector3(x, 2.84, 1.955), Vector3(.606, .021, .24), "405465")
+			barrier.box(Vector3(x, 3.38, 1.96), Vector3(.59, .156, .207), "101727")
+			barrier.box(Vector3(x, 3.46, 1.955), Vector3(.606, .021, .24), "405465")
 			for end in [-.204, .204]:
-				barrier.box(Vector3(x + end, 2.61, 2.387), Vector3(.045, .045, .934),
+				barrier.box(Vector3(x + end, 3.23, 2.387), Vector3(.045, .045, .934),
 					"2c3f56", 0., Vector3(.35, 0., 0.))
-			halo(beam, Vector3(x, 2.76, 1.71), Vector2(2.32, 1.44), "ffb47c" if i % 2 else "78bdff", 7.)
+			halo(beam, Vector3(x, 3.38, 1.71), Vector2(2.32, 1.44), "ffb47c" if i % 2 else "78bdff", 7.)
 			for cell in range(5):
-				var lamp = Vector3(x + (cell - 2) * .103, 2.76, 1.86)
+				var lamp = Vector3(x + (cell - 2) * .103, 3.38, 1.86)
 				barrier.box(lamp, Vector3(.069, .049, .169), "ffdfb6" if i % 2 else "caf0ff", 0, Vector3.ZERO, 1, true)
 				if detailed:
 					barrier.box(lamp + Vector3(0, .026, .043), Vector3(.094, .087, .154), "273950")
 		f.trans = b.trans
-		barrier.box(Vector3(0, .081, 0), Vector3(HALF * 2., .16, .13), "101622", 0, Vector3.ZERO, 1, true)
-		barrier.box(
-			Vector3(0, .16, 0),
-			Vector3(HALF * 2., .019, .081),
-			"f34b21" if i % 2 else "35aaff",
-			0,
-			Vector3.ZERO,
-			1,
-			true
-		)
 		f.box(Vector3(0, .003, -.37), Vector3(HALF * 2. - .31, .003, .045), "aac1cc", 0, Vector3.ZERO, 1, true)
 		balconies(barrier, beam, a, i, detailed, rows)
-		beam.finish(fence[-1], haze_mat)
+		beam.finish(bank, haze_mat)
 		barrier.fine = false
 		for y in [4.53, 4.83]:
 			barrier.rod(Vector3(-2.99, y, 2.11), Vector3(2.99, y, 2.11), .043, "30435a", 6, true)
@@ -500,10 +510,10 @@ func arena(detailed := true):
 				"294057", 0., Vector3(0., 0., PI * .25 if q % 2 == 0 else -PI * .25))
 		for x in [-2.49, 2.49]:
 			barrier.box(Vector3(x, 5.94, 2.11), Vector3(.033, 2.29, .033), "233241")
-		barrier.finish(fence[-1], mat)
+		barrier.finish(bank, mat)
 		var sign = Label3D.new()
 		sign.font = preload("res://pitlane.ttf")
-		sign.position = dir * (RADIUS + .01) + Vector3.UP * .014
+		sign.position = dir * (RADIUS + .01) + Vector3.UP * .079
 		sign.rotation.y = a + PI
 		sign.font_size = 42
 		sign.pixel_size = .00235
@@ -580,7 +590,10 @@ func seat_crowd(rows, detailed):
 			continue
 		var detail = Spectators.Detail.RAIL if i%2==0 else Spectators.Detail.BANK
 		var node = Spectators.bank(near[i],people,detail if detailed else Spectators.Detail.ECO)
-		add_child(node)
+		if stands:
+			stands.bowl.add_child(node)
+		else:
+			add_child(node)
 		terraces.append(node)
 		if sections[i].vertices:
 			sections[i].finish(node, upper)
@@ -606,10 +619,14 @@ func set_event(label, color):
 		sign.modulate = Color(color).lightened(.28)
 
 
-func sight(cam, cheer, clock = 0.):
+func sight(cam, cheer, clock = 0., focus_distance := 6.6):
+	if stands:
+		stands.expose(cam, focus_distance)
 	for i in 8:
 		var a = TAU * i / 8.
 		fence[i].visible = cam.position.dot(Vector3(sin(a), 0, cos(a))) < RADIUS - .98
+		if stands:
+			stands.sections[i].visible = fence[i].visible
 	# Cull entire seating blocks behind the camera and leave intact
 	# silhouettes along the edges of the remaining blocks.
 	for i in terraces.size():

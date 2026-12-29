@@ -218,8 +218,8 @@ func make_train():
 	trains = [first,other]
 
 
-func sight(cam,cheer,clock=0.):
-	super.sight(cam,cheer,clock)
+func sight(cam,cheer,clock=0.,focus_distance:=6.6):
+	super.sight(cam,cheer,clock,focus_distance)
 	footing.present(clock)
 	dome.position = cam.position
 	for material in [architecture,horizon]:

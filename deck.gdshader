@@ -109,7 +109,7 @@ void fragment(){
 		// Project both lamp bars in the same frame as the corresponding
 		// rails and posts. The weave scatters highlights on abraded patches.
 		vec2 slope=r.xz/max(.13,r.y);
-		vec3 lamps=bank_frame(p+slope*2.76);
+		vec3 lamps=bank_frame(p+slope*3.38);
 		vec2 hotspot=vec2(abs(lamps.x)-2.06,lamps.y-radius-1.86);
 		float sheen=(.34+gloss*.66)*(.65+.68*grain);
 		surface+=lamp_color(lamps.z)*pool(hotspot*vec2(1.2,.46),1.72)*sheen*.265;

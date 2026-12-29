@@ -83,7 +83,7 @@ func _init(fine):
 			shuttles.append(copy)
 
 
-func sight(cam, _response, clock):
+func sight(cam, _response, clock, _focus_distance := 6.6):
 	dome.position = cam.position
 	sky.set_shader_parameter("wind",clock)
 	surface.set_shader_parameter("beat",clock)

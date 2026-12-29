@@ -241,4 +241,4 @@ func compose(b, dt):
 		lift = clampf(lift, high - slack, slack - low)
 	cam.position = aim + up * lift + back * distance
 	cam.look_at(aim + up * lift)
-	b.venue.sight(cam, b.stand_response, b.render_time - b.delay + b.decision_time)
+	b.venue.sight(cam, b.stand_response, b.render_time - b.delay + b.decision_time, distance)
